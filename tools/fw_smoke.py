@@ -35,18 +35,25 @@ def on_read(uc, acc, addr, size, val, ud):
     elif addr == PWR + 0x18: wr32(addr, rd32(addr) | (1<<13))                                         # VOSRDY
     elif addr == 0xE0001004: cyc[0] += 50000; wr32(addr, cyc[0])                                       # DWT->CYCCNT
     elif addr == 0x5C001000: wr32(addr, 0x20036450)                                                    # DBGMCU IDCODE rev V
+    elif addr == 0x40003C14: wr32(addr, 0x1002)                                                        # SPI3 SR: TXC|TXP
+    elif addr == 0x40020000: wr32(addr, 1 << 21)                                                       # DMA1 LISR: TCIF2
+    elif addr == 0x40005C18: wr32(addr, 1 << 4)                                                        # I2C3 ISR: NACK (no touch chip)
 def on_write(uc, acc, addr, size, val, ud):
     regs[addr] = val
 mu.hook_add(UC_HOOK_MEM_READ, on_read, begin=0x40000000, end=0xE00FFFFF)
 mu.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=0x40000000, end=0x5FFFFFFF)
 
 log = []
-taps = {syms['msi001_write24']: 'MSI', syms['codec_write']: 'CODEC', syms['fe_sr_write']: 'SR', syms['fe_bpf_lines']: 'BPF'}
+taps = {syms['lcd_bus_cmd']: 'LCD', syms['msi001_write24']: 'MSI', syms['codec_write']: 'CODEC', syms['fe_sr_write']: 'SR', syms['fe_bpf_lines']: 'BPF'}
 main_loop_hit = [False]
 def on_code(uc, addr, size, ud):
     if addr in taps:
         r0, r1 = uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)
-        log.append((taps[addr], r0, r1))
+        if taps[addr] == 'LCD':
+            n = uc.reg_read(UC_ARM_REG_R2)
+            log.append(('LCD', r0, bytes(uc.mem_read(r1, n)) if n else b''))
+        else:
+            log.append((taps[addr], r0, r1))
     if addr == syms['board_button']: main_loop_hit[0] = True; uc.emu_stop()
 for a in taps: mu.hook_add(UC_HOOK_CODE, on_code, begin=a, end=a)
 mu.hook_add(UC_HOOK_CODE, on_code, begin=syms['board_button'], end=syms['board_button'])
@@ -97,5 +104,21 @@ check('MSI001 init == stock', msi[:9], ['063000','014001','201982','000003','000
 print('  MSI001 tune words for 14.062 MHz LO:', ' '.join(msi[9:]))
 print('  shift register writes:', ' '.join('%02x' % a for k, a, b in log if k == 'SR'))
 print('  band lines:', ' '.join(format(a, '06b') for k, a, b in log if k == 'BPF'))
+print('Display / touch (vs stock 1.10d):')
+lcd = [(a & 0xff, b) for k, a, b in log if k == 'LCD' and a not in (0x2a, 0x2b, 0x2c)]
+stock_lcd = [(0xe0, bytes([0,3,9,8,0x16,0xa,0x3f,0x78,0x4c,9,0xa,8,0x16,0x1a,0xf])),
+             (0xe1, bytes([0,0x16,0x19,3,0xf,5,0x32,0x45,0x46,4,0xe,0xd,0x35,0x37,0xf])),
+             (0x0e, b'\x0e'), (0xc0, b'\x17\x15'), (0xc1, b'\x41'), (0xc5, b'\x00\x12\x80'), (0x36, b'\x28'),
+             (0x3a, b'\x66'), (0xb0, b'\x81'), (0xb1, b'\xa0\x1f'), (0xb4, b'\x02'), (0xb6, b'\x02\x02'),
+             (0xe9, b'\x00'), (0xf7, b'\xa9\x51\x2c\x82'), (0x11, b''), (0x29, b'')]
+check('ILI9488 init == stock sequence', lcd[:len(stock_lcd)] == stock_lcd, True)
+check('SPI3 CFG1 (8-bit, TXDMAEN, /2)', hex(rd32(0x40003C08)), hex(0x8007))
+check('SPI3 CFG2 (mode 3, master, SSM)', hex(rd32(0x40003C0C)), hex(0x17400000))
+check('SPI123SEL (pll1_q)', (rd32(RCC+0x50) >> 12) & 7, 0)
+check('DMAMUX1 ch2 (DMA1 S2 <- SPI3_TX)', rd32(0x40020808), 62)
+check('TIM4 PSC/ARR/CCR3 (backlight)', (rd32(0x40000828), rd32(0x4000082C), rd32(0x4000083C)), (2, 1279, 639))
+check('I2C3 TIMINGR', hex(rd32(0x40005C10)), hex(0x40912732))
+nwin = sum(1 for k, a, b in log if k == 'LCD' and a == 0x2c)
+print(f'  screen drawn with {nwin} window writes before the main loop; boot continued without touch chip')
 print('ALL OK' if ok else 'MISMATCHES ABOVE')
 sys.exit(0 if ok else 1)

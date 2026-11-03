@@ -3,6 +3,7 @@
 #   make test       -> host tests (DSP, decoders, drivers vs stock golden vectors)
 #   make flash-swd  -> ST-Link on J2 (OpenOCD)      make flash-dfu -> BOOT0/JP1
 TARGET  = malahit
+PYTHON ?= python3
 BUILD   = build
 CROSS   = arm-none-eabi-
 CC      = $(CROSS)gcc
@@ -13,15 +14,15 @@ FT8     = $(TP)/ft8_lib
 
 FPU    ?= fpv5-d16
 MCU     = -mcpu=cortex-m7 -mthumb -mfpu=$(FPU) -mfloat-abi=hard
-DEFS    = -DSTM32H743xx $(EXTRA_DEFS)
-INC     = -Iapp -Ihal -Idrivers -Idsp -Idecoders -I$(FT8) \
+DEFS    = -DSTM32H743xx '-DGFX_DMA_SECTION=__attribute__((section(".d2_dma")))' $(EXTRA_DEFS)
+INC     = -Iapp -Ihal -Idrivers -Idsp -Idecoders -Iui -I$(FT8) \
           -I$(TP)/CMSIS_5/CMSIS/Core/Include -I$(TP)/cmsis_device_h7/Include
 CFLAGS  = $(MCU) $(DEFS) $(INC) -std=gnu11 -O2 -g3 -Wall -Wextra -Wno-unused-parameter \
           -ffunction-sections -fdata-sections -fsingle-precision-constant -MMD -MP
 LDFLAGS = $(MCU) -T linker/STM32H743VITx_FLASH.ld -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map \
           -specs=nano.specs -u _printf_float -Wl,--print-memory-usage
 
-SRC = $(wildcard app/*.c hal/*.c drivers/*.c decoders/*.c) dsp/rx_chain.c dsp/audio_out.c \
+SRC = $(wildcard app/*.c hal/*.c drivers/*.c decoders/*.c ui/*.c) dsp/rx_chain.c dsp/audio_out.c dsp/spec_fft.c \
       $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
       $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
       $(FT8)/common/monitor.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c \
@@ -52,7 +53,7 @@ test:
 # (single-precision FPU variant: the emulator core lacks double-precision VFP)
 smoke:
 	$(MAKE) BUILD=build-smoke FPU=fpv5-sp-d16 all
-	python3 tools/fw_smoke.py build-smoke/$(TARGET).elf build-smoke/$(TARGET).bin
+	$(PYTHON) tools/fw_smoke.py build-smoke/$(TARGET).elf build-smoke/$(TARGET).bin
 
 filters:
 	python3 tools/design_filters.py > dsp/filters_gen.h

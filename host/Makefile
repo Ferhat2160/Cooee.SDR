@@ -9,6 +9,9 @@ FW_SRC  = ../dsp/rx_chain.c ../decoders/ftx_rx.c
 
 all: test
 
+test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/screen_bench.c ../dsp/spec_fft.c
+	$(CC) $(CFLAGS) -I../drivers -I../ui $^ $(FT8)/fft/kiss_fft.c -lm -o $@
+
 test_frontend: test_frontend.c ../drivers/frontend.c
 	$(CC) $(CFLAGS) -I../drivers $^ -o $@
 
@@ -19,11 +22,12 @@ test_timesync: test_timesync.c ../decoders/utc_clock.c ../decoders/ft8_timesync.
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 	$(CC) $(CFLAGS) $^ $(FT8_SRC) -lm -o $@
-test: test_frontend test_msi001 test_ftx_chain test_timesync
+test: test_display test_frontend test_msi001 test_ftx_chain test_timesync
+	./test_display
 	./test_frontend
 	./test_msi001
 	./test_timesync
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 clean:
-	rm -f test_frontend test_ftx_chain test_timesync test_msi001
+	rm -f test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001
 .PHONY: all test clean

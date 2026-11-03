@@ -31,4 +31,9 @@ void     app_tick_1khz(void);
  * TX buffer that is free to be refilled with audio (stereo int16). */
 void     app_sai_block(const int16_t *iq, int16_t *audio_out, uint32_t frames);
 void     sai_dma_start(void);        /* stock order: DMA, then SAI B (slave), then SAI A */
+
+/* ---- display + touch (hal/lcd_bus.c, hal/touch_i2c.c) ---- */
+void     lcd_bus_init(void);
+void     lcd_backlight(uint8_t percent);
+void     touch_bus_init(void);
 #endif

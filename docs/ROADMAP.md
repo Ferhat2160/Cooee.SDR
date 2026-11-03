@@ -19,10 +19,15 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - 🔶 Flash backup + restore test, first boot, Fs on PE4, IQ level, SSB audio, FT8
 
 ## M3 — display & input
-- ⬜ ILI9488 on SPI3 (18-bit colour over SPI), DMA, partial updates
-- ⬜ Capacitive touch on I2C3 (identify the controller from stock I2C3 code @0x08020334)
+- ✅ ILI9488 driver: stock init sequence (golden test + emulated boot), SPI3 mode 3 @60 MHz,
+  18 bpp, DMA1 S2 strips; frame-buffer-less gfx with anti-aliased DejaVu fonts
+- ✅ Touch: FocalTech FT6236/FT6336U @0x38 identified from stock; init, rotation mapping,
+  jitter filter as stock (host tests); I2C3 with timeouts (boots fine with no touch chip)
+- ✅ Backlight TIM4 CH3 62.5 kHz as stock
+- ✅ Bench screen: frequency, mode, UTC + sync colour, 160 kHz spectrum + waterfall, FT8 lines
+- 🔶 All of the above on the real panel (colour order, orientation, touch axes)
 - ⬜ Encoders (PC0–3, EXTI), button, long-press grammar
-- ⬜ Spectrum + waterfall (160 kHz span, 1×/2×/4× zoom), S-meter/SNR
+- ⬜ Zoom 1×/2×/4×, S-meter/SNR, stock VISUAL settings (FFT ave/scale/colour, WTF speed/gain)
 
 ## M4 — receiver feature parity (feature-parity doc §D)
 - ⬜ NFM, WFM (mono → stereo → RDS), SAM, variable filters, notch

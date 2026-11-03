@@ -15,6 +15,13 @@
 #include "ftx_rx.h"
 #include "ft8_timesync.h"
 #include "utc_clock.h"
+#include "ili9488.h"
+#include "ft6x36.h"
+#include "gfx.h"
+#include "spectrum.h"
+#include "screen_bench.h"
+#include "spec_fft.h"
+#include <stdio.h>
 
 #include <math.h>
 #include <string.h>
@@ -31,6 +38,12 @@ __attribute__((section(".axisram"))) static float s_dring[DRING];
 static volatile uint32_t s_dw;                       /* total samples written (wraps) */
 static volatile int64_t  s_dw_utc;                   /* UTC ms at the end of the last block */
 static volatile uint32_t s_dw_seq;
+
+/* panorama snapshot: ISR copies SPEC_FFT_N IQ frames when the main loop asks */
+static int16_t s_snap[SPEC_FFT_N * 2];
+static volatile bool s_snap_req, s_snap_ready;
+__attribute__((section(".axisram"))) static spec_t s_spec;
+static uint32_t s_dial_hz;
 
 /* stats */
 static volatile uint32_t s_isr_cycles, s_isr_blocks;
@@ -55,6 +68,11 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     s_dw_utc = utc_now_ms();
     s_dw_seq++;
 
+    if (s_snap_req && !s_snap_ready) {
+        memcpy(s_snap, iq, sizeof s_snap);              /* frames >= SPEC_FFT_N */
+        s_snap_req = false; s_snap_ready = true;
+    }
+
     aout_push(&s_aout, audio, n);
     aout_render(&s_aout, out, frames);
 
@@ -71,6 +89,8 @@ static void tune(uint32_t dial_hz, rx_mode_t mode)
     /* signal at dial appears at (dial - real_LO) in the IQ: shift exactly that */
     rx_set_shift(&s_rx, (float)(dial_hz - real));
     rx_set_mode(&s_rx, mode, 100.0f, 3200.0f);
+    s_dial_hz = dial_hz;
+    s_spec.marker_x = 240 + (int)lroundf((float)(dial_hz - real) / spec_fft_hz_per_col());
     rtt_printf("tune dial %lu Hz, LO %lu (realised %lu), shift %ld Hz\n",
                (unsigned long)dial_hz, (unsigned long)lo, (unsigned long)real, (long)(dial_hz - real));
 }
@@ -80,7 +100,10 @@ static void on_decode(const ftx_decode_t *d, void *u)
     (void)u;
     int64_t t = d->slot_start_ms / 1000;
     int hh = (int)((t / 3600) % 24), mm = (int)((t / 60) % 60), ss = (int)(t % 60);
-    rtt_printf("%02d%02d%02d %+3d %+4.1f %4.0f ~ %s\n", hh, mm, ss, (int)lroundf(d->snr_db), d->dt_s, d->freq_hz, d->text);
+    char line[80];
+    snprintf(line, sizeof line, "%02d%02d%02d %+3d %+4.1f %4.0f ~ %s", hh, mm, ss, (int)lroundf(d->snr_db), d->dt_s, d->freq_hz, d->text);
+    rtt_printf("%s\n", line);
+    screen_decode(line);
     ts_add_dt(d->dt_s);
 }
 
@@ -93,6 +116,18 @@ int main(void)
     rtt_printf("\nMalahit open firmware (milestone 1) - CPU %lu MHz, SAI Fs %lu Hz\n",
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
 
+    lcd_bus_init();
+    ili9488_init();
+    lcd_backlight(50);                       /* stock power-on value (CCR3 639/1279) */
+    gfx_init();
+    screen_init();
+    spec_init(&s_spec);
+    spec_fft_init();
+    touch_bus_init();
+    uint8_t tid = ft6x36_init();
+    rtt_printf("touch controller: %s (id 0x%02x)\n", tid ? "FT6x36 found" : "NOT FOUND", tid);
+    screen_status(tid ? "touch ok" : "touch NOT found");
+
     fe_init();
     fe_set_attenuator_db(0);
     fe_preamp(false);
@@ -101,6 +136,7 @@ int main(void)
     rx_init(&s_rx);
     aout_init(&s_aout);
     tune(14074000u, RX_MODE_USB);
+    screen_freq(s_dial_hz, "USB");
 
     sai_dma_start();                  /* stock order: DMA + SAI first (MCLK running) ... */
     board_delay_ms(10);
@@ -113,7 +149,9 @@ int main(void)
     ts_init();
     if (!ftx_rx_start(FTX_RX_FT8, RX_FS_OUT, 200.0f, 3000.0f)) rtt_printf("FT8 start failed (heap)\n");
 
-    uint32_t rd = 0, last_report = 0;
+    uint32_t rd = 0, last_report = 0, last_spec = 0, last_clock = 0, last_touch = 0;
+    bool was_down = false;
+    touch_t tp = {0};
     bool btn_prev = false;
     static float buf[1024];
     for (;;) {
@@ -137,6 +175,27 @@ int main(void)
                        (unsigned long)(board_millis() - c0),
                        ts_state() == TS_LOCKED ? "LOCKED" : ts_state() == TS_ACQUIRING ? "acquiring" : "unsynced",
                        (long)corr);
+        }
+
+        /* display: panorama ~10 fps, clock 4 Hz, touch 50 Hz */
+        uint32_t now_ms = board_millis();
+        if (s_snap_ready) {
+            static float cols[SPEC_COLS];
+            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, cols);
+            s_snap_ready = false;
+            spec_push(&s_spec, cols);
+        }
+        if (now_ms - last_spec >= 100) { last_spec = now_ms; screen_spectrum(&s_spec); s_snap_req = true; }
+        if (now_ms - last_clock >= 250) { last_clock = now_ms; screen_clock(utc_now_ms(), (int)ts_state()); }
+        if (tid && now_ms - last_touch >= 20) {
+            last_touch = now_ms;
+            bool down = ft6x36_poll(&tp);
+            if (down && !was_down) {
+                rtt_printf("touch %d,%d\n", tp.x, tp.y);
+                if (screen_hit_text_area(tp.x, tp.y)) screen_clear_decodes();
+            }
+            if (down != was_down || down) screen_touch_mark(tp.x, tp.y, down);
+            was_down = down;
         }
 
         /* button: set clock to the top of the minute */

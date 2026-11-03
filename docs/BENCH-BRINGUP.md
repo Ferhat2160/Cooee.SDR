@@ -53,7 +53,23 @@ stat: SAI blocks 390 (expect 390), DSP load ~5%, IQ peak -xx dBFS, ...
 | SSB voices sound garbled/inverted | Sideband orientation: set `s_rx.q_invert = 1` in `app/main.c`. |
 | `audio underruns` rising | Report it (audio FIFO sizing). |
 
-## 3. FT8
+## 3. Display and touch
+About 1.3 s after power-up (stock's reset timing) the screen should show a large
+frequency `14.074.000`, `USB` in amber, a clock (red = unsynced, amber = acquiring,
+green = locked), a moving spectrum with a red dial marker, a waterfall, and an
+empty text area at the bottom.
+
+| Observation | Meaning / next step |
+|---|---|
+| Backlight on, screen white or black | Panel init not accepted. Check RTT for a hang; scope PC10/PC12 for the 60 MHz SPI clock. |
+| Picture OK but red and blue swapped | Rebuild with `make EXTRA_DEFS=-DLCD_SWAP_RB`. |
+| Picture mirrored or upside down | Report it (MADCTL is stock's 0x28; mounting may differ). |
+| RTT says `touch controller: NOT FOUND` | Report the line; stock accepts only chip IDs 0x36/0x64. |
+| `touch x,y` shows wrong axes | Report touches at the top-left and bottom-right corners. |
+
+Tap the decoder text area to clear it.
+
+## 4. FT8
 Press the encoder button exactly when your phone shows hh:mm:00. When the band
 is busy you should see WSJT-X-style lines:
 ```
