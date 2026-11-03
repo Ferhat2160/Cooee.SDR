@@ -1,0 +1,205 @@
+# Malahit open-firmware package — review & corrections
+
+Independent review of `malahit-project.tar.gz` (prior session's work), checked against the
+stock image `reference/Malahit_FW_1_10d_STOCK_recovery.hex` (Capstone disassembly + Unicorn
+emulation of stock init routines), the published schematic text, the real UHSDR source
+(github.com/df8oe/UHSDR @ dcbebe5, Nov 2021) and a real arm-none-eabi-gcc 13.2 build.
+Licence/activation code was not examined (out of scope, as in the original package).
+
+## 1. What checks out
+
+| Claim | Result |
+|---|---|
+| Vector table SP `0x20020000`, reset `0x0800e99d`, `main` `0x0800e2f8` | Confirmed |
+| HSE 22 MHz (`22000000` present once, `24000000` absent) | Confirmed |
+| SPI1/SPI6 never referenced; SPI2 = FRAM, SPI3 = LCD | Confirmed |
+| Codec control bit-banged on PB3 (SCLK) / PB5 (SDIO) / PB6 (CSB), 16-bit `reg<<9 \| data`, MSB first | Confirmed (`0x0800a100`) |
+| MSI001 bit-banged on PA4/PA5/PA7, 24-bit MSB first | Confirmed (`0x0800a1b0`) |
+| SAI1 config at `0x08009d2c`: 16-bit, 2 slots, 32-bit frame, FSOFF, CKSTR | Confirmed |
+| Audio-out buffers `0x30023de0` / `0x30025de0`, NDTR 4096 | Confirmed |
+| `make linkcheck` passes | Confirmed |
+
+## 2. The "one unmeasured fact" is resolved: Fs = 160 kHz
+
+- `D2CCIP1R.SAI1SEL = 001` → SAI1 kernel clock = **PLL2P** (`0x08007b06`).
+- SAI1_A `MCKDIV=0, NODIV=0, OSR=0` → **Fs = PLL2P / 256**.
+- PLL2 routine `0x0800786c(rate)`: DIVM2 = 11 (2 MHz ref), then per rate:
+
+| rate | DIVN2 | DIVP2 | PLL2P | Fs |
+|---|---|---|---|---|
+| 100000 | 256 | 20 | 25.60 MHz | 100.000 kHz |
+| 110000 | 352 | 25 | 28.16 MHz | 110.000 kHz |
+| 120000 | 384 | 25 | 30.72 MHz | 120.000 kHz |
+| 130000 | 416 | 25 | 33.28 MHz | 130.000 kHz |
+| 140000 | 448 | 25 | 35.84 MHz | 140.000 kHz |
+| 150000 | 384 | 20 | 38.40 MHz | 150.000 kHz |
+| **160000** | **512** | **25** | **40.96 MHz** | **160.000 kHz** |
+| other | 256 | 40 | 12.80 MHz | 50.000 kHz |
+
+- The only caller (`0x08007e1e`) passes **`0x27100` = 160000**, and nothing else writes PLL2.
+  So 1.10d runs **Fs = 160 kHz, MCLK = 40.96 MHz, BCLK = 5.12 MHz** (one scope check on PE4
+  is still a good idea). Stock VCO2 is 1024 MHz, above the RM's 960 MHz limit.
+- The codec runs with R7 SMPLR = 48 kHz code at this rate (see §4).
+
+## 3. Hardware the package missed: PD10/PD12/PD13 serial bus
+
+The 2020 schematic marks PD10–PD15 **RESERVED**, but 1.10d drives an 8-bit serial
+shift-register bus on **PD10 = latch/CS (active low), PD12 = data, PD13 = clock**
+(`0x0800a05c`, rising-edge, MSB first), every main-loop pass (`0x0800e84e`):
+
+- **Bits 1–4: low-frequency preselector**, set from tuned frequency (`0x080076f0`):
+  ≤ 540 kHz → `0x1c`; 540 kHz–1.5 MHz → `0x16`; 1.5–4.5 MHz → `0x02`; > 4.5 MHz → `0x08`
+  (field mask `0x1e`).
+- **Bits 5/6/7 bit-bang a 6-bit word to a second device** (`0x0800776c`: Q5 = latch,
+  Q6 = clock, Q7 = data). The value comes from a settings byte. *Inferred:* a 6-bit serial
+  digital step attenuator (stock ATT).
+- So the owner's board is likely a later revision than the published schematic. Check the
+  board for the shift register near the RF front end before trusting the 2020 schematic for
+  the front end.
+
+## 4. Stock codec init (recovered by emulating `0x080091e0`)
+
+Order in stock: DMA → SAI enabled (MCLK running) → codec init → 300 ms.
+
+```
+R0 =1FF reset          R49=006 SPKBOOST|TSEN    R1 =10D (+DCBUFEN)
+R2 =1BF ADC+PGA+BST+HP R3 =06F                  R4 =010 I2S 16-bit
+R6 =000 slave/MCLK     R7 =000 (48k code)       R10=000
+R14=108                R43=010 speaker BTL invert
+R9 =050  R13=0DE  jack-detect speaker/headphone switching
+R50=001  R51=001       R44=033
+R45=180  R46=180  PGA gain 0 = -12 dB, ZC, update
+R65=114  (vendor reg)
+R52/53/55/54 = 180 (min) ... later 1BF
+R11=1FF R12=1FF (DAC 0 dB)  R15=1FF R16=1FF (ADC 0 dB)
+R47/R48 not written (reset default)
+```
+
+### Bugs in `drivers/codec_nau88c22.c` (same file in both trees)
+
+1. **R2 = 0x1B3 leaves both input PGAs powered off** (bits 2/3); the I/Q has no path.
+   Stock 0x1BF. *Critical.*
+2. **R45/R46 = 0x13F = +35.25 dB PGA** (comment says ~0 dB); stock is −12 dB, so this is
+   47 dB hotter. **R47/R48 = 0x100 adds +20 dB boost** (comment says 0 dB); stock leaves
+   the reset default.
+3. Missing **R43 = 0x010** (BTL speaker invert); a mono speaker on LSPK/RSPK may be near
+   silent. Missing R49, R9/R13 (jack detect), R65, R1 bit 8, and R11/R12/R15/R16.
+4. The scaffold calls `codec_init()` before the SAI is running; stock starts MCLK first.
+
+**Fix:** replace the hand-written init with the stock table above.
+
+## 5. SAI / DMA: scaffold vs stock
+
+| Item | Stock | Scaffold | |
+|---|---|---|---|
+| Block B mode | `MODE=11` slave RX, **`SYNCEN=01`** (sync to A) | `MODE=01` master RX, no sync | **bug:** B must be a synchronous slave |
+| TX DMA | DMA2 **Stream1**, DMAMUX ch9 = 87, DBM, no IRQ | Stream1 but **ch8 = 87** | **bug** |
+| RX DMA | DMA2 **Stream5**, DMAMUX ch13 = 88, DBM, TC IRQ only | Stream0, **ch9 = 88** | **bug:** mux channels swapped vs streams (Stream0 = ch8, Stream1 = ch9) |
+| RX buffers | **`0x30027de0` / `0x30029de0`** (double) | — | the doc lists only one |
+| HT IRQ | off | HTIE on, ISR treats HT as buffer done | **bug:** processes or overwrites the live half |
+| TCXO | HSEON, then HSEBYP written after HSERDY (no effect) | HSEON | leave as is; stock effectively uses oscillator mode |
+
+## 6. Clock (`src/system_clock.c`)
+
+Stock PLL1: **DIVM1 = 11, DIVN1 = 480, DIVP1 = 2** (VCO 960 MHz), Q = 8, R = 2, wide VCO,
+RGE = 2–4 MHz. The scaffold uses DIVN1 = 240 / DIVP1 = 1; DIVP1 = 1 is not a permitted
+PLL1 P divider on H743. Copy stock. Add PLL2 (M = 11, N = 512, P = 25) and SAI1SEL = PLL2P.
+Stock USB uses HSI48 (`D2CCIP2R.USBSEL = 11`).
+
+## 7. Band filters (`PE10–PE15`) are encoded, not one-hot
+
+Stock `0x08007eb4` (exact thresholds by emulated sweep; bits shown PE15..PE10):
+
+| f | PE15..PE10 |
+|---|---|
+| < 12 MHz | `010100` |
+| 12 – 27 MHz | `001100` |
+| 27 – 60 MHz | `110000` |
+| 60 – 120 MHz | `001000` |
+| 120 – 250 MHz | `001011` |
+| 250 MHz – 1 GHz | `001001` |
+| ≥ 1 GHz | `001010` |
+
+These pins drive RF switch control lines (PE42641 / PE4259 are on the schematic).
+`board_set_band_filter()` ("exactly one high") and the `osc_msi001.c` edges
+(12/30/60/120/250) are wrong. Use this table. PE0 (preamp) is set from the tune struct.
+
+## 8. MSI001 driver vs stock
+
+The "0 Hz error" test only round-trips the driver's own math, so it isn't validation.
+Stock differs:
+
+- Init: stock writes `063000, 014001, 201982, 000003, 000004, 000205, 1F4286, 023E10,
+  014001`. The driver writes `0x0E, 0x03` (Linux values). Stock **reg6 = 0x1F4286** vs
+  Linux 0x3FFFF6.
+- **IF bandwidth code 0 (200 kHz)** in stock; the driver hard-codes 600 kHz. With Fs = 160 kHz,
+  200 kHz is the right choice.
+- Stock first band edge is **< 60 MHz** with div 16 and a **132 MHz (6 × F_REF)** constant.
+  The driver uses ≤ 50 MHz and f_if1 = 5 × F_REF = 110 MHz. Verify which is right on a
+  signal generator.
+- Stock reg0 sets bits 17/18 differently from Linux's `2<<17`.
+- Stock latch idles **low** and pulses high after 24 bits. The driver idles high; it's
+  probably equivalent but differs from stock.
+- Stale comments in `msi001.h` ("not yet pinned", 24 MHz) and `msi001.c` ("96 MHz with
+  24 MHz ref").
+
+## 9. UHSDR port: blocking issues
+
+1. **UHSDR hard-codes `IQ_SAMPLE_RATE 48000` / `AUDIO_SAMPLE_RATE 48000`** ("for now:
+   These are fixed") and `IQ_INTERRUPT_FREQ 1500`. The Malahit runs 160 kHz. Options:
+   - run the SAI at 48 kHz: PLL2 with FRACN for 12.288 MHz. This loses the stock ~160 kHz
+     span, which conflicts with "keep every stock feature";
+   - or do a substantial DSP rework of a dormant codebase (last commit Nov 2021).
+   The roadmap's "days–2 weeks" estimate doesn't account for this.
+2. **No usable LCD driver.** UHSDR has ILI9486 *parallel* only; its SPI drivers are
+   ILI932x (HY28) and RPi-SPI. ILI9488 over SPI needs 18-bit (RGB666) pixels, so a new
+   driver is required.
+3. Config macros **`CODEC_AUDIO_FREQ`, `IQ_SWAP_DEFAULT`, `RX_ONLY`, `USE_TX`,
+   `CODEC_SAI`, `POWER_HOLD` don't exist in UHSDR**; those lines do nothing.
+4. `osc_msi001.c` won't link as shipped: `uhsdr-port/drivers/` has no `msi001_write24`
+   / `msi001_gpio_init` (the transport file exists only in the scaffold), and it includes
+   the scaffold's `board.h`.
+5. The `OscillatorInterface_t` and `Codec_*` signatures match UHSDR. The `Osc_Init()`
+   patch point is correct.
+6. Neither the PD-bus preselector/attenuator (§3) nor the encoded BPF table (§7) is
+   handled.
+
+## 10. Scaffold build / DSP issues (verified with arm-none-eabi-gcc 13.2 + ST CMSIS)
+
+- **Doesn't link:** `drivers/msi001_transport_example.c` is missing from `Makefile` `SRC`.
+  `dsp/ft8_rx.c` fails to compile because `DECIM_BLOCK` is defined only in `decimate.c`.
+  With those two fixed (and the decimator stubbed), everything links (5.3 KB text).
+- `RCC_AHB1ENR_USB1OTGHSEN`: the PA11/PA12 port is **USB2 OTG_FS** (`USB2OTGFSEN`).
+- **`utc_clock.c`: `SLEW_STEP_MS = 2` per 1 ms tick.** While slewing, the clock runs at 3×,
+  or **backwards** for negative corrections (t + 1 − 2). Backwards phase trips
+  `phase < s_last_phase` in `ft8_rx_poll()` and fakes a new window. Use about 1 ms per
+  N ticks. Also: non-atomic `+=` from main, and torn 64-bit reads.
+- **`DECIM_M = CODEC_FS/12000`** becomes 13 at 160 kHz (silently wrong). Decimate
+  160 kHz → 16 kHz (÷10) and run ft8_lib at `sample_rate = 16000`, or resample.
+  The tap ring holds 0.1 s at 160 kHz, not 0.34 s.
+- **The scaffold taps the RX IQ buffer's left channel (= Q only) into FT8.** Without
+  complex demod to USB, the sidebands fold. Tap demodulated audio, or mix I/Q first.
+- FT8 DT: current ft8_lib candidates use `time_offset` (symbols) + `time_sub`. WSJT-X DT
+  is relative to the nominal 0.5 s start. As written, the median would push the clock
+  about 0.5 s off.
+
+## 11. Recovery image caveats
+
+`Malahit_FW_1_10d_STOCK_recovery.hex` has, besides code (`0x08000000–0x080b1fa4`):
+- a **32 KB zero segment at `0x30023de0`** (RAM DMA buffers emitted into the hex), which
+  DFU/ST-Link programming may reject;
+- a **12-byte record at `0x080E0000`** (separate flash sector), probably device-specific.
+  Keep it private.
+
+Before any flash: **read out the whole 2 MB flash with ST-Link on J2** as the real backup,
+and test restoring from it. Don't rely on the .hex as-is.
+
+## Suggested next steps (revised)
+
+1. Decide the base. UHSDR's fixed 48 kHz and missing ILI9488/cap-touch support make it
+   much less of a shortcut than the roadmap says. Compare with HFTRX (also H7) or the
+   scaffold.
+2. Apply the codec table (§4), SAI/DMA corrections (§5), clocks (§6), BPF + PD-bus
+   front-end (§3, §7) and MSI001 stock values (§8). These come straight from stock.
+3. Back up full flash via SWD, then bench: Fs on PE4 (expect 160 kHz), then tune a
+   known carrier.

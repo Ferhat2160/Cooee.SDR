@@ -1,0 +1,7 @@
+build/
+build-smoke/
+host/test_*
+!host/test_*.c
+*.o
+*.d
+__pycache__/

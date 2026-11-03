@@ -1,0 +1,34 @@
+/* hal.h — Malahit DSP1 board support (STM32H743VIT6). Register-level CMSIS. */
+#ifndef HAL_H
+#define HAL_H
+#include <stdint.h>
+#include <stdbool.h>
+#include "stm32h7xx.h"
+
+/* ---- clocks (hal/clock.c) ----
+ * HSE 22 MHz TCXO, PLL1 M11 N480 P2 -> 480 MHz (400 MHz on rev Y silicon)
+ * PLL2 M11 N512 P25 -> 40.96 MHz -> SAI1 kernel -> Fs = 160 kHz (stock 1.10d)
+ * USB from HSI48 (stock). */
+#define HAL_SAI_FS_HZ 160000u
+void     clock_init(void);
+uint32_t clock_cpu_hz(void);
+
+/* ---- board (hal/board.c) ---- */
+void     board_init(void);           /* GPIO for every confirmed pin */
+void     board_delay_us(uint32_t us);/* DWT cycle counter */
+void     board_delay_ms(uint32_t ms);
+uint32_t board_millis(void);
+bool     board_button(void);         /* encoder push button PA1 (active low assumed) */
+void     board_speaker(bool on);     /* PE1 Vspk_ON */
+void     mpu_cache_init(void);       /* I/D cache on, D2 SRAM DMA region non-cacheable */
+
+/* SysTick 1 kHz hook (app) */
+void     app_tick_1khz(void);
+
+/* ---- SAI1 + DMA2 (hal/sai_dma.c) ---- */
+#define SAI_FRAMES 2048u             /* per DMA buffer (stock NDTR 4096 halfwords) */
+/* Called from the RX DMA IRQ with the IQ buffer just filled (L=Q, R=I) and the
+ * TX buffer that is free to be refilled with audio (stereo int16). */
+void     app_sai_block(const int16_t *iq, int16_t *audio_out, uint32_t frames);
+void     sai_dma_start(void);        /* stock order: DMA, then SAI B (slave), then SAI A */
+#endif
