@@ -26,8 +26,13 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ Backlight TIM4 CH3 62.5 kHz as stock
 - ✅ Bench screen: frequency, mode, UTC + sync colour, 160 kHz spectrum + waterfall, FT8 lines
 - 🔶 All of the above on the real panel (colour order, orientation, touch axes)
-- ⬜ Encoders (PC0–3, EXTI), button, long-press grammar
-- ⬜ Zoom 1×/2×/4×, S-meter/SNR, stock VISUAL settings (FFT ave/scale/colour, WTF speed/gain)
+- ✅ Encoders: stock quadrature table + EXTI setup (host test, emulated boot); tuning
+  with acceleration, volume; debounced button with short/long press
+- ✅ Stock tap grammar: S-meter tap clears decodes, spectrum tap cycles zoom 1×/2×/4×
+- ✅ Spectrum 2048-pt FFT (78 Hz/bin), zoom verified; S-meter bar (relative dBFS)
+- 🔶 Encoder detent size and direction, power-button polarity (bench)
+- ⬜ S-meter calibration to dBm/S-units; stock VISUAL settings (FFT ave/scale/colour, WTF speed/gain)
+- ⬜ Power button: settings save + power-off via PC6 (stock saves FRAM settings on PC13)
 
 ## M4 — receiver feature parity (feature-parity doc §D)
 - ⬜ NFM, WFM (mono → stereo → RDS), SAM, variable filters, notch

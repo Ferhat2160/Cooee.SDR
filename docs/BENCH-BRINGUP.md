@@ -69,12 +69,30 @@ empty text area at the bottom.
 
 Tap the decoder text area to clear it.
 
-## 4. FT8
-Press the encoder button exactly when your phone shows hh:mm:00. When the band
-is busy you should see WSJT-X-style lines:
+## 4. Controls (bench build)
+| Control | Action |
+|---|---|
+| Tuning knob (ENC1, PC0/PC1) | Tune by the current step; turn fast for ×10 |
+| Encoder button short press | Cycle tuning step 10 / 100 / 1k / 10k / 100k Hz (shown next to the mode) |
+| Encoder button long press (1 s) | Toggle USB ↔ LSB |
+| Volume knob (ENC2, PC2/PC3) | Volume (shown on the status line) |
+| Tap the clock | Set it to the top of the current minute |
+| Tap the S-meter | Clear the decoder text (stock grammar) |
+| Tap spectrum or waterfall | Zoom 1× / 2× / 4× (stock grammar) |
+| Power button (SW3, PC13) | Only logged to RTT for now (`power button (PC13) level …`) |
+
+Things to report:
+- **One knob click should move exactly one step.** If it moves 2 or ½ steps, the detent
+  size differs: rebuild with `make EXTRA_DEFS=-DENC_COUNTS_PER_DETENT=2` (or 8).
+- **Wrong tuning direction:** say which knob; it becomes the "EN reverse" setting.
+- The two `power button` log lines (press and release) tell us its polarity.
+
+## 5. FT8
+Tap the clock exactly when your phone shows hh:mm:00. When the band is busy you
+should see WSJT-X-style lines on screen and in RTT:
 ```
 123015 -12 +0.2 1234 ~ CQ K1ABC FN42
 -- 9 decodes in 640 ms, time sync acquiring, correction -180 ms
 ```
-Within about a minute the sync state should read `LOCKED`. Send the RTT log back
+Within about a minute the clock should turn green (locked). Send the RTT log back
 either way: every line is diagnostic.

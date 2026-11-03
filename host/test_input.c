@@ -1,0 +1,52 @@
+/* Encoder decode (stock table) and button debounce/long-press. */
+#include "encoder.h"
+#include <stdio.h>
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL " __VA_ARGS__); printf("\n"); fails++; } } while (0)
+static void turn(encoder_t *e, int detents)
+{
+    static const uint8_t CW[4] = { 0, 2, 3, 1 };            /* B (PC1/PC3) leads: positive in the stock table */
+    static int pos;
+    for (int k = 0; k < (detents > 0 ? detents : -detents) * ENC_COUNTS_PER_DETENT; ++k) {
+        pos = (pos + (detents > 0 ? 1 : 3)) % 4;
+        enc_edge(e, CW[pos]);
+    }
+}
+int main(void)
+{
+    encoder_t e; enc_init(&e, 0, false);
+    turn(&e, 3);  int d1 = enc_take_detents(&e);
+    turn(&e, -5); int d2 = enc_take_detents(&e);
+    CHECK(d1 == 3 && d2 == -5, "direction/detents %d %d", d1, d2);
+    /* contact bounce: A toggles back and forth -> must net to zero */
+    enc_init(&e, 0, false);
+    for (int i = 0; i < 7; ++i) { enc_edge(&e, 1); enc_edge(&e, 0); }
+    CHECK(enc_take_detents(&e) == 0 && e.residue == 0, "bounce not cancelled (residue %d)", (int)e.residue);
+    /* half detent stays as residue, completes later */
+    enc_init(&e, 0, false);
+    enc_edge(&e, 2); enc_edge(&e, 3);
+    int h = enc_take_detents(&e);
+    enc_edge(&e, 1); enc_edge(&e, 0);
+    int h2 = enc_take_detents(&e);
+    CHECK(h == 0 && h2 == 1, "half-detent handling %d %d", h, h2);
+    enc_init(&e, 0, true); turn(&e, 2);
+    CHECK(enc_take_detents(&e) == -2, "reverse flag");
+
+    button_t b = {0}; int ev_short = 0, ev_long = 0;
+    uint32_t t = 0;
+    /* 10 ms of bounce, 200 ms press, release */
+    for (; t < 10; ++t) { btn_event_t v = btn_update(&b, t & 1, t); ev_short += v == BTN_SHORT; }
+    for (; t < 210; ++t) { btn_event_t v = btn_update(&b, 1, t); ev_short += v == BTN_SHORT; ev_long += v == BTN_LONG; }
+    for (; t < 300; ++t) { btn_event_t v = btn_update(&b, 0, t); ev_short += v == BTN_SHORT; ev_long += v == BTN_LONG; }
+    CHECK(ev_short == 1 && ev_long == 0, "short press: %d short %d long", ev_short, ev_long);
+    ev_short = ev_long = 0;
+    for (; t < 1600; ++t) { btn_event_t v = btn_update(&b, 1, t); ev_short += v == BTN_SHORT; ev_long += v == BTN_LONG; }
+    for (; t < 1700; ++t) { btn_event_t v = btn_update(&b, 0, t); ev_short += v == BTN_SHORT; ev_long += v == BTN_LONG; }
+    CHECK(ev_short == 0 && ev_long == 1, "long press: %d short %d long", ev_short, ev_long);
+    /* glitch shorter than debounce ignored */
+    ev_short = 0;
+    for (; t < 1720; ++t) { btn_event_t v = btn_update(&b, t < 1705, t); ev_short += v == BTN_SHORT; }
+    CHECK(ev_short == 0, "5 ms glitch produced a press");
+    printf(fails ? "FAILED\n" : "PASSED (encoder + button)\n");
+    return fails;
+}

@@ -95,9 +95,11 @@ int main(void)
     /* 2. render the bench screen */
     gfx_init();
     screen_init();
-    screen_freq(14074000, "USB");
+    screen_freq(14074000);
+    screen_mode_step("USB", 100);
+    screen_smeter(-81.0f);
     screen_clock(12LL * 3600000 + 30 * 60000 + 15000, 2);
-    screen_status("FT8  CPU 6%  IQ -31 dBFS");
+    screen_status("ZOOM x1  VOL 48  FT8  touch 123,45");
     static spec_t sp; spec_init(&sp);
     spec_fft_init();
     static int16_t iq[SPEC_FFT_N * 2];
@@ -113,17 +115,16 @@ int main(void)
             I += 0.0005 * ((rand() % 2001) - 1000) / 1000.0; Q += 0.0005 * ((rand() % 2001) - 1000) / 1000.0;
             iq[2 * k] = (int16_t)(Q * 32767); iq[2 * k + 1] = (int16_t)(I * 32767);
         }
-        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, col);
+        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, 1, col);
         spec_push(&sp, col);
     }
-    sp.marker_x = 240 + (int)lroundf(12000 / spec_fft_hz_per_col());
+    sp.marker_x = 240 + (int)lroundf(12000 / spec_fft_hz_per_col(1));
     pixels_written = 0;
     screen_spectrum(&sp);
     int spec_px = pixels_written;
     screen_decode("123000 -12 +0.2 1000 ~ CQ K1ABC FN42");
     screen_decode("123000 -17 +0.3 1500 ~ W9XYZ K1ABC -11");
     screen_decode("123000  -6 +0.1  600 ~ K1ABC W9XYZ RR73");
-    screen_touch_mark(123, 45, true);
     write_ppm("bench_screen.ppm");
     printf("%s spectrum+waterfall = %d pixels (480x180 expected)\n", spec_px == 480 * 180 ? "OK  " : "FAIL", spec_px);
     fails += spec_px != 480 * 180;
@@ -131,6 +132,23 @@ int main(void)
     int best = 0; for (int i = 1; i < 480; ++i) if (sp.avg_db[i] > sp.avg_db[best]) best = i;
     printf("%s strongest spectrum column x=%d (expect ~150 for -30 kHz)\n", abs(best - 150) <= 1 ? "OK  " : "FAIL", best);
     fails += abs(best - 150) > 1;
+
+    /* zoom: a +15 kHz tone must sit at 240 + 15000/(333/zoom) columns */
+    for (int z = 1; z <= 4; z *= 2) {
+        for (int k = 0; k < SPEC_FFT_N; ++k) {
+            double ph = 2 * M_PI * 15000.0 * k / 160000.0;
+            iq[2 * k] = (int16_t)(0.3 * sin(ph) * 32767); iq[2 * k + 1] = (int16_t)(0.3 * cos(ph) * 32767);
+        }
+        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, z, col);
+        int bx = 0; for (int i = 1; i < SPEC_COLS; ++i) if (col[i] > col[bx]) bx = i;
+        int want = 240 + (int)lroundf(15000.0f / spec_fft_hz_per_col(z));
+        printf("%s zoom x%d: +15 kHz tone at column %d (expect %d), peak %.1f dBFS\n", abs(bx - want) <= 1 ? "OK  " : "FAIL", z, bx, want, col[bx]);
+        fails += abs(bx - want) > 1;
+    }
+    int hits_ok = screen_hit(400, 10) == HIT_CLOCK && screen_hit(300, 30) == HIT_SMETER &&
+                  screen_hit(100, 100) == HIT_SPECTRUM && screen_hit(100, 250) == HIT_TEXT && screen_hit(100, 10) == HIT_NONE;
+    printf("%s tap regions (clock / S-meter / spectrum / text)\n", hits_ok ? "OK  " : "FAIL");
+    fails += !hits_ok;
 
     /* 3. touch */
     treg[0xA3] = 0x64;

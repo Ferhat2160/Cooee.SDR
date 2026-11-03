@@ -14,7 +14,7 @@ FT8     = $(TP)/ft8_lib
 
 FPU    ?= fpv5-d16
 MCU     = -mcpu=cortex-m7 -mthumb -mfpu=$(FPU) -mfloat-abi=hard
-DEFS    = -DSTM32H743xx '-DGFX_DMA_SECTION=__attribute__((section(".d2_dma")))' $(EXTRA_DEFS)
+DEFS    = -DSTM32H743xx '-DGFX_DMA_SECTION=__attribute__((section(".d2_dma")))' '-DBULK_RAM_SECTION=__attribute__((section(".d2_ram")))' $(EXTRA_DEFS)
 INC     = -Iapp -Ihal -Idrivers -Idsp -Idecoders -Iui -I$(FT8) \
           -I$(TP)/CMSIS_5/CMSIS/Core/Include -I$(TP)/cmsis_device_h7/Include
 CFLAGS  = $(MCU) $(DEFS) $(INC) -std=gnu11 -O2 -g3 -Wall -Wextra -Wno-unused-parameter \

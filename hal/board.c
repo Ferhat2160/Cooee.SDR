@@ -69,7 +69,6 @@ void board_init(void)
     NVIC_SetPriority(SysTick_IRQn, 2);
 }
 
-bool board_button(void) { return !(GPIOA->IDR & (1u << 1)); }
 void board_speaker(bool on) { set(GPIOE, 1, on); }
 
 /* ---- bus transports used by the portable drivers ------------------------- */

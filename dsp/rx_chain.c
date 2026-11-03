@@ -152,7 +152,26 @@ size_t rx_process(rx_t *rx, const int16_t *lr, size_t frames, float *audio, size
         rx_cf32 y2 = fir_cplx_real(&rx->d2[rx->d2_pos], DEC2, DEC2_TAPS);
 
         float a = demod_sample(rx, y2);
+        rx->lvl_acc += a * a; rx->lvl_n++;
         if (out < cap) audio[out++] = a;
     }
     return out;
+}
+
+float rx_take_level_db(rx_t *rx)
+{
+    float p = rx->lvl_n ? rx->lvl_acc / rx->lvl_n : 0.0f;
+    rx->lvl_acc = 0; rx->lvl_n = 0;
+    /* a real tone through Re{h x} keeps half the power of the complex tone: x2 */
+    return 10.0f * log10f(2.0f * p + 1e-20f);
+}
+
+void rx_copy_mode(rx_t *dst, const rx_t *src)
+{
+    dst->mode = src->mode; dst->bw_lo_hz = src->bw_lo_hz; dst->bw_hi_hz = src->bw_hi_hz;
+    memcpy(dst->hr, src->hr, sizeof dst->hr);
+    memcpy(dst->hi, src->hi, sizeof dst->hi);
+    dst->ntaps = src->ntaps;
+    memset(dst->fh, 0, sizeof dst->fh);
+    dst->f_pos = 0;
 }

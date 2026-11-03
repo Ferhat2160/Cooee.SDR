@@ -18,7 +18,6 @@ void     board_init(void);           /* GPIO for every confirmed pin */
 void     board_delay_us(uint32_t us);/* DWT cycle counter */
 void     board_delay_ms(uint32_t ms);
 uint32_t board_millis(void);
-bool     board_button(void);         /* encoder push button PA1 (active low assumed) */
 void     board_speaker(bool on);     /* PE1 Vspk_ON */
 void     mpu_cache_init(void);       /* I/D cache on, D2 SRAM DMA region non-cacheable */
 
@@ -36,4 +35,12 @@ void     sai_dma_start(void);        /* stock order: DMA, then SAI B (slave), th
 void     lcd_bus_init(void);
 void     lcd_backlight(uint8_t percent);
 void     touch_bus_init(void);
+
+/* ---- input (hal/input.c) ---- */
+#include "encoder.h"
+extern encoder_t g_enc_tune, g_enc_vol;
+void     input_init(bool reverse_tune, bool reverse_vol);
+int32_t  input_take(encoder_t *e);          /* detents since last call, IRQ-safe */
+bool     input_enc_button(void);            /* PA1, true = pressed */
+bool     input_power_button(void);          /* PC13 WAKEUP level (polarity TBC on bench) */
 #endif

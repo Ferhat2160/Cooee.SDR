@@ -80,19 +80,34 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     s_isr_blocks++;
 }
 
-static void tune(uint32_t dial_hz, rx_mode_t mode)
+static rx_mode_t s_mode = RX_MODE_USB;
+static const char *mode_name(rx_mode_t m) { return m == RX_MODE_LSB ? "LSB" : m == RX_MODE_AM ? "AM" : m == RX_MODE_CW ? "CW" : "USB"; }
+
+static void set_mode(rx_mode_t mode)
 {
+    static rx_t staging;                         /* filter design outside the ISR */
+    rx_set_mode(&staging, mode, 100.0f, 3200.0f);
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+    rx_copy_mode(&s_rx, &staging);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    s_mode = mode;
+}
+
+static int s_zoom = 1;
+
+static void tune(uint32_t dial_hz)
+{
+    if (dial_hz < 100000u) dial_hz = 100000u;
+    if (dial_hz > 2000000000u) dial_hz = 2000000000u;
     uint32_t lo = dial_hz - IF_SHIFT_HZ;
     msi001_gain_t g = { .if_gain_db = 40 };
     uint32_t real = msi001_tune(lo, &g);
     fe_set_frequency(dial_hz);
     /* signal at dial appears at (dial - real_LO) in the IQ: shift exactly that */
     rx_set_shift(&s_rx, (float)(dial_hz - real));
-    rx_set_mode(&s_rx, mode, 100.0f, 3200.0f);
     s_dial_hz = dial_hz;
-    s_spec.marker_x = 240 + (int)lroundf((float)(dial_hz - real) / spec_fft_hz_per_col());
-    rtt_printf("tune dial %lu Hz, LO %lu (realised %lu), shift %ld Hz\n",
-               (unsigned long)dial_hz, (unsigned long)lo, (unsigned long)real, (long)(dial_hz - real));
+    s_spec.marker_x = 240 + (int)lroundf((float)(dial_hz - real) / spec_fft_hz_per_col(s_zoom));
+    if (s_spec.marker_x < 0 || s_spec.marker_x >= 480) s_spec.marker_x = -1;
 }
 
 static void on_decode(const ftx_decode_t *d, void *u)
@@ -126,7 +141,6 @@ int main(void)
     touch_bus_init();
     uint8_t tid = ft6x36_init();
     rtt_printf("touch controller: %s (id 0x%02x)\n", tid ? "FT6x36 found" : "NOT FOUND", tid);
-    screen_status(tid ? "touch ok" : "touch NOT found");
 
     fe_init();
     fe_set_attenuator_db(0);
@@ -135,24 +149,32 @@ int main(void)
 
     rx_init(&s_rx);
     aout_init(&s_aout);
-    tune(14074000u, RX_MODE_USB);
-    screen_freq(s_dial_hz, "USB");
+    set_mode(RX_MODE_USB);
+    tune(14074000u);
+    rtt_printf("tune dial %lu Hz (LO %lu Hz below)\n", (unsigned long)s_dial_hz, (unsigned long)IF_SHIFT_HZ);
+    screen_freq(s_dial_hz);
+    static const uint32_t STEPS[] = { 10, 100, 1000, 10000, 100000 };
+    unsigned step_i = 1;
+    screen_mode_step(mode_name(s_mode), STEPS[step_i]);
+    input_init(false, false);
 
     sai_dma_start();                  /* stock order: DMA + SAI first (MCLK running) ... */
     board_delay_ms(10);
     codec_init();                     /* ... then the codec */
     board_delay_ms(300);
-    codec_set_volume(0x30);
+    int vol = 0x30;
+    codec_set_volume((uint8_t)vol);
     board_speaker(true);
     s_running = true;
 
     ts_init();
     if (!ftx_rx_start(FTX_RX_FT8, RX_FS_OUT, 200.0f, 3000.0f)) rtt_printf("FT8 start failed (heap)\n");
 
-    uint32_t rd = 0, last_report = 0, last_spec = 0, last_clock = 0, last_touch = 0;
-    bool was_down = false;
+    uint32_t rd = 0, last_report = 0, last_spec = 0, last_clock = 0, last_touch = 0, last_input = 0;
+    bool was_down = false, status_dirty = true, pwr_prev = input_power_button();
     touch_t tp = {0};
-    bool btn_prev = false;
+    button_t btn = {0};
+    char touch_txt[16] = "-";
     static float buf[1024];
     for (;;) {
         /* drain decoder ring */
@@ -181,32 +203,78 @@ int main(void)
         uint32_t now_ms = board_millis();
         if (s_snap_ready) {
             static float cols[SPEC_COLS];
-            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, cols);
+            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_zoom, cols);
             s_snap_ready = false;
             spec_push(&s_spec, cols);
         }
         if (now_ms - last_spec >= 100) { last_spec = now_ms; screen_spectrum(&s_spec); s_snap_req = true; }
-        if (now_ms - last_clock >= 250) { last_clock = now_ms; screen_clock(utc_now_ms(), (int)ts_state()); }
+        if (now_ms - last_clock >= 250) {
+            last_clock = now_ms;
+            screen_clock(utc_now_ms(), (int)ts_state());
+            __disable_irq(); float lvl = rx_take_level_db(&s_rx); __enable_irq();
+            screen_smeter(lvl);
+        }
+
+        /* encoders + button (20 ms) */
+        if (now_ms - last_input >= 20) {
+            last_input = now_ms;
+            int32_t d = input_take(&g_enc_tune);
+            if (d) {
+                int32_t mult = (d > 2 || d < -2) ? 10 : 1;          /* simple acceleration */
+                int64_t f = (int64_t)s_dial_hz + (int64_t)d * mult * (int64_t)STEPS[step_i];
+                f -= f % (int64_t)STEPS[step_i];                    /* snap to the step grid */
+                tune((uint32_t)(f < 0 ? 0 : f));
+                screen_freq(s_dial_hz);
+            }
+            int32_t v = input_take(&g_enc_vol);
+            if (v) {
+                vol += v; if (vol < 0) vol = 0; if (vol > 63) vol = 63;
+                codec_set_volume((uint8_t)vol);
+                status_dirty = true;
+            }
+            btn_event_t ev = btn_update(&btn, input_enc_button(), now_ms);
+            if (ev == BTN_SHORT) {                                  /* cycle tuning step */
+                step_i = (step_i + 1) % (sizeof STEPS / sizeof STEPS[0]);
+                screen_mode_step(mode_name(s_mode), STEPS[step_i]);
+            } else if (ev == BTN_LONG) {                            /* USB <-> LSB */
+                set_mode(s_mode == RX_MODE_USB ? RX_MODE_LSB : RX_MODE_USB);
+                screen_mode_step(mode_name(s_mode), STEPS[step_i]);
+                rtt_printf("mode %s\n", mode_name(s_mode));
+            }
+            bool pwr = input_power_button();
+            if (pwr != pwr_prev) { rtt_printf("power button (PC13) level %d\n", pwr); pwr_prev = pwr; }
+        }
+
+        /* touch (20 ms): stock tap grammar */
         if (tid && now_ms - last_touch >= 20) {
             last_touch = now_ms;
             bool down = ft6x36_poll(&tp);
             if (down && !was_down) {
                 rtt_printf("touch %d,%d\n", tp.x, tp.y);
-                if (screen_hit_text_area(tp.x, tp.y)) screen_clear_decodes();
+                switch (screen_hit(tp.x, tp.y)) {
+                case HIT_SMETER: screen_clear_decodes(); break;                 /* stock: S-meter tap clears */
+                case HIT_SPECTRUM:                                              /* stock: cycle 1x/2x/4x */
+                    s_zoom = s_zoom == 4 ? 1 : s_zoom * 2;
+                    tune(s_dial_hz);                                            /* recompute marker */
+                    break;
+                case HIT_CLOCK: {
+                    int64_t now = utc_now_ms(), m = (now + 30000) / 60000 * 60000;
+                    utc_set_ms(m);
+                    rtt_printf("clock set to top of minute (was %+ld ms off grid)\n", (long)(now - m));
+                    break; }
+                default: break;
+                }
             }
-            if (down != was_down || down) screen_touch_mark(tp.x, tp.y, down);
+            if (down) snprintf(touch_txt, sizeof touch_txt, "%d,%d", tp.x, tp.y);
+            if (down != was_down || down) status_dirty = true;
             was_down = down;
         }
-
-        /* button: set clock to the top of the minute */
-        bool b = board_button();
-        if (b && !btn_prev) {
-            int64_t now = utc_now_ms();
-            int64_t m = (now + 30000) / 60000 * 60000;
-            utc_set_ms(m);
-            rtt_printf("clock set to top of minute (was %+ld ms off grid)\n", (long)(now - m));
+        if (status_dirty) {
+            char st[64];
+            snprintf(st, sizeof st, "ZOOM x%d  VOL %d  %s  touch %s", s_zoom, vol, tid ? "" : "(no touch)", was_down ? touch_txt : "-");
+            screen_status(st);
+            status_dirty = false;
         }
-        btn_prev = b;
 
         if (board_millis() - last_report >= 5000) {
             last_report = board_millis();

@@ -5,9 +5,13 @@
 #include <math.h>
 #include <string.h>
 
-static float s_win[SPEC_FFT_N], s_norm;
-static kiss_fft_cpx s_in[SPEC_FFT_N], s_out[SPEC_FFT_N];
-static char s_cfg_mem[SPEC_FFT_N * 16 + 512];
+#ifndef BULK_RAM_SECTION
+#define BULK_RAM_SECTION                     /* target: D2 SRAM (".d2_ram") */
+#endif
+BULK_RAM_SECTION static float s_win[SPEC_FFT_N];
+static float s_norm;
+BULK_RAM_SECTION static kiss_fft_cpx s_in[SPEC_FFT_N], s_out[SPEC_FFT_N];
+BULK_RAM_SECTION static char s_cfg_mem[SPEC_FFT_N * 16 + 512];
 static kiss_fft_cfg s_cfg;
 
 void spec_fft_init(void)
@@ -23,9 +27,9 @@ void spec_fft_init(void)
     s_cfg = kiss_fft_alloc(SPEC_FFT_N, 0, s_cfg_mem, &len);
 }
 
-float spec_fft_hz_per_col(void) { return (float)RX_FS_IN / SPEC_COLS; }
+float spec_fft_hz_per_col(int zoom) { return (float)RX_FS_IN / zoom / SPEC_COLS; }
 
-void spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, float *col_db)
+void spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, int zoom, float *col_db)
 {
     const float sc = 1.0f / 32768.0f;
     for (int i = 0; i < SPEC_FFT_N; ++i) {
@@ -36,8 +40,11 @@ void spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, float *col_d
         s_in[i].i = q * s_win[i] * s_norm;
     }
     kiss_fft(s_cfg, s_in, s_out);
+    if (zoom != 2 && zoom != 4) zoom = 1;
+    const int span = SPEC_FFT_N / zoom, first = (SPEC_FFT_N - span) / 2;   /* bins around the LO */
     for (int c = 0; c < SPEC_COLS; ++c) {
-        int b0 = c * SPEC_FFT_N / SPEC_COLS, b1 = (c + 1) * SPEC_FFT_N / SPEC_COLS;
+        int b0 = first + c * span / SPEC_COLS, b1 = first + (c + 1) * span / SPEC_COLS;
+        if (b1 <= b0) b1 = b0 + 1;
         float pk = 1e-20f;
         for (int b = b0; b < b1; ++b) {
             int k = (b + SPEC_FFT_N / 2) % SPEC_FFT_N;     /* fftshift: column 0 = -80 kHz */

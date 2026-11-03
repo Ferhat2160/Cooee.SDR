@@ -203,3 +203,32 @@ and test restoring from it. Don't rely on the .hex as-is.
    front-end (§3, §7) and MSI001 stock values (§8). These come straight from stock.
 3. Back up full flash via SWD, then bench: Fs on PE4 (expect 160 kHz), then tune a
    known carrier.
+
+## 12. Display, touch, input (added with the display milestone)
+
+All recovered from stock 1.10d and enforced by host tests and `make smoke`.
+
+- **LCD ILI9488** (init 0x0801cbf8): reset 520 ms settle, RST high 5 ms / low 20 ms / high 150 ms;
+  16-command sequence (gamma E0/E1, `0E 0E`, C0 17 15, C1 41, C5 00 12 80, **36 28**, **3A 66**,
+  B0 81, B1 A0 1F, B4 02, B6 02 02, E9 00, F7 A9 51 2C 82, 11 +120 ms, 29 +120 ms).
+  18 bpp (3 bytes/pixel). Stock keeps a 480×320×3 = 450 KB frame buffer in AXI-SRAM.
+- **SPI3** (0x0801cb0a): CFG1 0x8007 (8-bit, TXDMAEN, MBR /2), CFG2 0x17400000 (master, mode 3,
+  SSM, SSIOP); SPI123SEL = pll1_q (120 MHz) by default -> 60 MHz SCK (per_ck optional).
+  Cmd/data via PD0 (DC), PA15 (CS). Pixels: DMA1 Stream2, DMAMUX1 ch2 = 62 (SPI3_TX).
+- **Backlight** (0x08009880): TIM4 CH3 on PB8 (AF2), PSC 2, ARR 1279 (62.5 kHz), CCR3 639 at
+  power-on; brightness = percent × 1279 / 100.
+- **Touch: FocalTech FT6236 / FT6336U**, I2C3 7-bit address 0x38 (PA8 SCL, PC9 SDA, AF4),
+  TIMINGR 0x40912732; RST PC7 (high, low 20 ms, high, 300 ms); INT PC8 input with pull-up.
+  Chip ID register 0xA3 must be 0x36 or 0x64. Init writes 86=01 87=02 89=1E 88=04 A5=01 A4=00.
+  Poll (0x08020488): INT high -> no touch; reg 02 = points (1..2); screen x = panel Y (regs 05/06),
+  screen y = 320 − panel X (regs 03/04); a coordinate only moves if it changes by > 5 px;
+  valid if 1 ≤ x ≤ 478 and 1 ≤ y ≤ 318.
+- **Encoders** (0x0800f778, handlers 0x08010470/0x080104a4/0x0800f990/0x0800f9c0):
+  ENC1 PC0/PC1 (EXTI0/1), ENC2 PC2/PC3 (EXTI2/3), pull-ups, both edges, SYSCFG port C.
+  Decode `count += TABLE[prev*4+new]`, TABLE (0x0803ef24) = 0,-1,1,0, 1,0,0,-1, -1,0,0,1,
+  0,1,-1,0; sign flipped by the reverse flags at 0x2001f034 (bit0 ENC1, bit1 ENC2).
+  A periodic consumer (0x0800f9f0) adds 2×count to the position and keeps a 4-slot sum of
+  |count| (speed, for acceleration).
+- **Buttons:** ENC_BUT = PA1 (read low at boot: 0x08007a34). **PC13 = WAKEUP net from SW3
+  (power button)**, not in the original pin map; stock runs its FRAM settings save
+  (0x080113c8) when it reads high, and checks PA1 + PC13 together (both-buttons reset).
