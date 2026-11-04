@@ -5,3 +5,4 @@ host/test_*
 *.o
 *.d
 __pycache__/
+host/*.ppm
