@@ -733,7 +733,7 @@ int main(void)
 
         wdg_kick();
         apply_settings();
-        if (s_changed_at && now_ms - s_changed_at >= SAVE_DELAY_MS) { s_changed_at = 0; if (memcmp(&s_set, &s_saved, sizeof s_set)) save_settings("auto"); }
+        if (s_changed_at && (int32_t)(board_millis() - s_changed_at) >= (int32_t)SAVE_DELAY_MS) { s_changed_at = 0; if (memcmp(&s_set, &s_saved, sizeof s_set)) save_settings("auto"); }
         ui_draw();
 
         if (board_millis() - last_report >= 5000) {
