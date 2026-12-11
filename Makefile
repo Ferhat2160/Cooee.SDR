@@ -3,7 +3,8 @@
 #   make test       -> host tests (DSP, decoders, drivers vs stock golden vectors)
 #   make flash-swd  -> ST-Link on J2 (OpenOCD)      make flash-dfu -> BOOT0/JP1
 TARGET  = malahit
-PYTHON ?= python3
+# make smoke needs python unicorn: use ~/venv if present, else python3
+PYTHON ?= $(if $(wildcard $(HOME)/venv/bin/python),$(HOME)/venv/bin/python,python3)
 BUILD   = build
 CROSS   = arm-none-eabi-
 CC      = $(CROSS)gcc
