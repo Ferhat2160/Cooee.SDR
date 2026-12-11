@@ -78,7 +78,14 @@ wspr_m7: test_wspr
 	$(M7CC) -I../decoders -T wspr_m7/bench.ld wspr_m7/bench.c $(WSPR_SRC:../decoders/wspr_rx.c=) -lm -o wspr_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary wspr_m7/out/bench.elf wspr_m7/out/bench.bin
 	$(PYTHON) wspr_m7/count.py wspr_m7/out/bench.elf wspr_m7/out/bench.bin wspr_m7/out/slot*.iq
+SOAK_SRC = ../dsp/rx_chain.c ../dsp/rds.c ../dsp/noise_blanker.c ../dsp/audio_proc.c ../dsp/ap_nr.c ../dsp/audio_out.c \
+           ../decoders/ftx_rx.c ../decoders/cw_rx.c ../decoders/rtty_rx.c $(WSPR_SRC)
+# whole DSP + decoder path under ASan/UBSan on clipped IQ with mode/config churn (~10 s)
+soak: test_soak.c $(SOAK_SRC)
+	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -I../dsp -I../decoders \
+	  -I../third_party/ft8_lib test_soak.c $(SOAK_SRC) $(FT8_SRC) -lm -o test_soak
+	./test_soak 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 clean:
-	rm -f test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
+	rm -f test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
 	rm -rf wspr_m7/out
-.PHONY: all test clean wspr_m7
+.PHONY: all test clean wspr_m7 soak
