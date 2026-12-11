@@ -1,9 +1,35 @@
 # Bench bring-up (milestone 1 build)
 
-You need: an ST-Link on **J2 (SWD)**, OpenOCD 0.12 or newer, a phone with an
-accurate clock, and an HF antenna or a signal generator at 14.074 MHz.
+You need: a USB cable (`dfu-util` 0.9 or newer), a phone with an accurate clock, and
+an HF antenna or a signal generator at 14.074 MHz. An ST-Link on **J2 (SWD)** with
+OpenOCD 0.12+ is optional (debugging, RTT); USB alone is enough to flash and to read
+the log.
 
 ## 0. Back up the stock flash first (do not skip)
+
+### Over USB (DFU)
+Enter DFU as the stock manual says: switch off, hold the **volume-encoder button**,
+connect USB, press the power button, release the knob. `dfu-util -l` then shows
+`0483:df11` with `@Internal Flash /0x08000000/16*128Kg`. Read the whole 2 MB, twice,
+and compare:
+
+```bash
+dfu-util -a 0 -s 0x08000000:2097152 -U stock_full_2MB.bin
+dfu-util -a 0 -s 0x08000000:2097152 -U check.bin && cmp stock_full_2MB.bin check.bin
+```
+
+Keep the file **outside the repository** (it is vendor firmware and may hold
+per-device data). To leave DFU without writing anything:
+`dfu-util -a 0 -s 0x08000000:1024:leave -U /tmp/leave.bin` (a "get_status" error at
+the end is normal; the radio restarts after ~15 s). The power button alone does
+not leave DFU.
+
+To restore: `dfu-util -a 0 -s 0x08000000:leave -D stock_full_2MB.bin`.
+
+If the open firmware ever fails to start far enough to see the button, DFU is
+still reachable by fitting **JP1 and JP3** (BOOT0) with the power off.
+
+### With an ST-Link
 The recovery `.hex` in `reference/` contains a RAM segment (0x30023de0) that
 programmers may reject, and a per-device record at 0x080E0000. Your own readout
 of the flash is the real backup:
@@ -23,6 +49,27 @@ openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c "program stock_bank0.b
 ```
 
 ## 1. Flash and watch the log
+
+### Over USB
+With the radio in DFU (knob held at power-on; later just `make dfu`):
+```bash
+make flash-dfu
+```
+The radio restarts into the open firmware and shows up as `1209:0001`
+"Malahit-DSP (open firmware)" with one serial port. Open it with any terminal,
+for example:
+```bash
+picocom /dev/serial/by-id/usb-Malahit_open_firmware_*-if00
+```
+Everything logged since power-on is kept (8 KB) until a terminal opens the port,
+so the boot lines are not lost. If text had to be dropped you see
+`[log: N bytes dropped]`. Type `help` for the commands: `ver` (build), `dfu`
+(restart into the bootloader, which is what `make dfu` sends).
+
+Expected extra line: `USB serial: started (...)`. If the port never appears but
+the screen works, report it; DFU still works with the knob.
+
+### With an ST-Link
 ```bash
 make flash-swd
 ```
@@ -35,9 +82,10 @@ In a third:
 nc localhost 9090
 ```
 
-Expected first lines:
+Expected first lines (on USB and RTT alike):
 ```
-Malahit open firmware (milestone 1) - CPU 480 MHz, SAI Fs 160000 Hz
+Malahit open firmware (milestone 1) <git rev> - CPU 480 MHz, SAI Fs 160000 Hz
+USB serial: started (log/console on the 'Malahit-DSP (open firmware)' port)
 tune dial 14074000 Hz, LO 14062000 (realised 14061999), shift 12001 Hz
 stat: SAI blocks 390 (expect 390), DSP load ~5%, IQ peak -xx dBFS, ...
 ```
@@ -79,13 +127,17 @@ Tap the decoder text area to clear it.
 | Tap the clock | Set it to the top of the current minute |
 | Tap the S-meter | Clear the decoder text (stock grammar) |
 | Tap spectrum or waterfall | Zoom 1× / 2× / 4× (stock grammar) |
-| Power button (SW3, PC13) | Only logged to RTT for now (`power button (PC13) level …`) |
+| Power button (SW3, PC13) | Only logged for now (`power button (PC13) level …`) |
+| Volume-encoder button held while switching on | USB DFU bootloader (as stock) |
 
 Things to report:
 - **One knob click should move exactly one step.** If it moves 2 or ½ steps, the detent
   size differs: rebuild with `make EXTRA_DEFS=-DENC_COUNTS_PER_DETENT=2` (or 8).
 - **Wrong tuning direction:** say which knob; it becomes the "EN reverse" setting.
 - The two `power button` log lines (press and release) tell us its polarity.
+- **Which knob's button is PA1?** Stock's DFU test reads PA1 and the manual calls it the
+  volume-encoder button. If a short press of the *volume* knob cycles the tuning step,
+  that confirms it; if neither knob's button reaches DFU, report it.
 
 ## 5. FT8
 Tap the clock exactly when your phone shows hh:mm:00. When the band is busy you

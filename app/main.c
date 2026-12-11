@@ -1,7 +1,8 @@
 /* main.c — Malahit open firmware, milestone 1: SSB receiver + FT8/FT4 decoder.
  *
  * Bench build: tunes 14.074 MHz USB, plays audio on the speaker, decodes FT8
- * and logs to SEGGER RTT (ST-Link + OpenOCD). No LCD/UI yet.
+ * and logs to SEGGER RTT (ST-Link + OpenOCD) and to the USB serial port.
+ * Hold the volume-encoder button at power-on for USB DFU (as stock).
  * Clock bootstrap: press the encoder button exactly at the top of a UTC minute
  * (watch a synced phone clock); FT8 DT time-sync then fine-tunes it.
  */
@@ -22,6 +23,10 @@
 #include "screen_bench.h"
 #include "spec_fft.h"
 #include <stdio.h>
+
+#ifndef FW_GIT_REV
+#define FW_GIT_REV "unknown"
+#endif
 
 #include <math.h>
 #include <string.h>
@@ -124,12 +129,14 @@ static void on_decode(const ftx_decode_t *d, void *u)
 
 int main(void)
 {
+    dfu_boot_check();                 /* stock: volume-encoder button held at power-on -> USB DFU */
     clock_init();
     mpu_cache_init();
     board_init();
     utc_init(0);
-    rtt_printf("\nMalahit open firmware (milestone 1) - CPU %lu MHz, SAI Fs %lu Hz\n",
+    rtt_printf("\nMalahit open firmware (milestone 1) %s - CPU %lu MHz, SAI Fs %lu Hz\n", FW_GIT_REV,
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
+    usb_init();
 
     lcd_bus_init();
     ili9488_init();

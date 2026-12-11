@@ -43,4 +43,13 @@ void     input_init(bool reverse_tune, bool reverse_vol);
 int32_t  input_take(encoder_t *e);          /* detents since last call, IRQ-safe */
 bool     input_enc_button(void);            /* PA1, true = pressed */
 bool     input_power_button(void);          /* PC13 WAKEUP level (polarity TBC on bench) */
+
+/* ---- DFU bootloader entry (hal/dfu_boot.c) ---- */
+void     dfu_boot_check(void);       /* first thing in main: PA1 held (or dfu_reboot) -> ROM DFU */
+void     dfu_reboot(void);           /* restart straight into the ROM DFU bootloader */
+
+/* ---- USB serial log + console (hal/usb_cdc.c) ---- */
+void     usb_init(void);             /* after board_init (needs SysTick) */
+void     usb_tick_1khz(void);        /* from SysTick */
+void     usb_log_write(const char *s, unsigned n);
 #endif

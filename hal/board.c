@@ -28,11 +28,12 @@ void board_delay_us(uint32_t us)
 void board_delay_ms(uint32_t ms) { while (ms--) board_delay_us(1000); }
 uint32_t board_millis(void) { return s_ms; }
 
-void SysTick_Handler(void) { s_ms++; app_tick_1khz(); }
+void SysTick_Handler(void) { s_ms++; app_tick_1khz(); usb_tick_1khz(); }
 
 void board_init(void)
 {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->LAR = 0xC5ACCE55u;           /* Cortex-M7: CYCCNT may stay locked without a debugger */
     DWT->CYCCNT = 0; DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
     RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN | RCC_AHB4ENR_GPIOBEN | RCC_AHB4ENR_GPIOCEN

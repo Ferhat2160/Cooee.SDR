@@ -16,7 +16,13 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - 🔶 Bench build: tunes 14.074 USB, speaker audio, FT8 log over RTT
 
 ## M2 — bench bring-up (owner + assistant) → `docs/BENCH-BRINGUP.md`
-- 🔶 Flash backup + restore test, first boot, Fs on PE4, IQ level, SSB audio, FT8
+- ✅ Flash backup over USB DFU (owner's radio, read twice, identical); restore not yet tested
+- ✅ DFU entry as stock (volume-encoder button / PA1 at power-on → ROM bootloader), plus a
+  `dfu` console command (`make dfu`); emulated boot checks all three paths
+- ✅ USB serial log + console (TinyUSB CDC ACM on USB2_OTG_FS, stock pin/clock set-up);
+  log buffered until a terminal opens the port
+- 🔶 First flash over DFU, USB port enumerates, DFU entry from the open firmware
+- 🔶 First boot, Fs on PE4, IQ level, SSB audio, FT8
 
 ## M3 — display & input
 - ✅ ILI9488 driver: stock init sequence (golden test + emulated boot), SPI3 mode 3 @60 MHz,
@@ -50,7 +56,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 ## M6 — USB, storage, system
 - ⬜ USB composite: CAT (Kenwood TS-480), IQ stream, audio (stock also has RNDIS/ECM)
 - ⬜ FRAM (SPI2) settings + BAND memories; battery monitor (PA0); RTC + VBAT clock
-- ⬜ DFU entry, power hold (PC6), sleep/LCD timers
+- ⬜ Power off via PC6, sleep/LCD timers (DFU entry done in M2)
 
 ## M7 — UI parity
 - ⬜ Six menus (HARD/CLOCK/VISUAL/AUDIO/BAND/MODE) and every indicator, stock grammar

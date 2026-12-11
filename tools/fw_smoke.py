@@ -16,33 +16,68 @@ for line in subprocess.check_output(['arm-none-eabi-nm', elf], text=True).splitl
     if len(p) == 3: syms[p[2]] = int(p[0], 16)
 img = open(binf, 'rb').read()
 
-mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
-mu.mem_map(0x08000000, 0x200000); mu.mem_write(0x08000000, img)
-for base, size in [(0x20000000,0x20000),(0x24000000,0x80000),(0x30000000,0x48000),(0x38000000,0x10000),
-                   (0x40000000,0x100000),(0x48000000,0x100000),(0x50000000,0x10000),(0x52000000,0x10000),
-                   (0x58000000,0x30000),(0x5c000000,0x10000),(0xe0000000,0x100000),(0x0,0x10000)]:
-    mu.mem_map(base, size)
+RCC, PWR, GPIOA, GPIOC, RTC_BKP0R = 0x58024400, 0x58024800, 0x58020000, 0x58020800, 0x58004050
+OTG = 0x40080000                      # USB2_OTG_FS
+ROM, ROM_SP, ROM_ENTRY = 0x1FF09800, 0x2001fff0, 0x1FF0A001   # fake ROM bootloader vector
 
-regs = {}
-def rd32(a): return struct.unpack('<I', mu.mem_read(a, 4))[0]
-def wr32(a, v): mu.mem_write(a, struct.pack('<I', v & 0xffffffff))
-cyc = [0]
-RCC, PWR = 0x58024400, 0x58024800
-def on_read(uc, acc, addr, size, val, ud):
-    if addr == RCC + 0x00: wr32(addr, rd32(addr) | (1<<17)|(1<<25)|(1<<27)|(1<<13)|(1<<2)|(1<<29))  # HSERDY PLL1/2RDY HSI48RDY
-    elif addr == RCC + 0x10: v = rd32(addr); wr32(addr, (v & ~0x38) | ((v & 7) << 3))                # SWS = SW
-    elif addr == PWR + 0x04: wr32(addr, rd32(addr) | (1<<13))                                         # ACTVOSRDY
-    elif addr == PWR + 0x18: wr32(addr, rd32(addr) | (1<<13))                                         # VOSRDY
-    elif addr == 0xE0001004: cyc[0] += 50000; wr32(addr, cyc[0])                                       # DWT->CYCCNT
-    elif addr == 0x5C001000: wr32(addr, 0x20036450)                                                    # DBGMCU IDCODE rev V
-    elif addr == 0x40003C14: wr32(addr, 0x1002)                                                        # SPI3 SR: TXC|TXP
-    elif addr == 0x40020000: wr32(addr, 1 << 21)                                                       # DMA1 LISR: TCIF2
-    elif addr == 0x40005C18: wr32(addr, 1 << 4)                                                        # I2C3 ISR: NACK (no touch chip)
-def on_write(uc, acc, addr, size, val, ud):
-    regs[addr] = val
-mu.hook_add(UC_HOOK_MEM_READ, on_read, begin=0x40000000, end=0xE00FFFFF)
-mu.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=0x40000000, end=0x5FFFFFFF)
+def make_emu(pa1_held=False, bkp0=0):
+    mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    mu.mem_map(0x08000000, 0x200000); mu.mem_write(0x08000000, img)
+    for base, size in [(0x20000000,0x20000),(0x24000000,0x80000),(0x30000000,0x48000),(0x38000000,0x10000),
+                       (0x40000000,0x100000),(0x48000000,0x100000),(0x50000000,0x10000),(0x52000000,0x10000),
+                       (0x58000000,0x30000),(0x5c000000,0x10000),(0xe0000000,0x100000),(0x0,0x10000),
+                       (0x1FF00000,0x20000)]:
+        mu.mem_map(base, size)
+    mu.mem_write(ROM, struct.pack('<II', ROM_SP, ROM_ENTRY))
+    mu.mem_write(0x1FF1E800, bytes(range(12)))                  # UID
+    regs = {}
+    orw = {}                          # OR of every write: BSRR and NVIC ISER are write-1-to-act
+    rd32 = lambda a: struct.unpack('<I', mu.mem_read(a, 4))[0]
+    wr32 = lambda a, v: mu.mem_write(a, struct.pack('<I', v & 0xffffffff))
+    wr32(RTC_BKP0R, bkp0)
+    cyc = [0]
+    def on_read(uc, acc, addr, size, val, ud):
+        if addr == RCC + 0x00: wr32(addr, rd32(addr) | (1<<17)|(1<<25)|(1<<27)|(1<<13)|(1<<2)|(1<<29))  # HSERDY PLL1/2RDY HSI48RDY
+        elif addr == RCC + 0x10: v = rd32(addr); wr32(addr, (v & ~0x38) | ((v & 7) << 3))                # SWS = SW
+        elif addr == PWR + 0x04: wr32(addr, rd32(addr) | (1<<13))                                         # ACTVOSRDY
+        elif addr == PWR + 0x0C: wr32(addr, rd32(addr) | (1<<26))                                         # USB33RDY
+        elif addr == PWR + 0x18: wr32(addr, rd32(addr) | (1<<13))                                         # VOSRDY
+        elif addr == 0xE0001004: cyc[0] += 50000; wr32(addr, cyc[0])                                       # DWT->CYCCNT
+        elif addr == 0x5C001000: wr32(addr, 0x20036450)                                                    # DBGMCU IDCODE rev V
+        elif addr == 0x40003C14: wr32(addr, 0x1002)                                                        # SPI3 SR: TXC|TXP
+        elif addr == 0x40020000: wr32(addr, 1 << 21)                                                       # DMA1 LISR: TCIF2
+        elif addr == 0x40005C18: wr32(addr, 1 << 4)                                                        # I2C3 ISR: NACK (no touch chip)
+        elif addr == GPIOA + 0x10: wr32(addr, 0 if pa1_held else 1 << 1)                                   # PA1 encoder button
+        elif addr == OTG + 0x10: wr32(addr, (rd32(addr) & ~0x31) | (1 << 31))                              # GRSTCTL: AHBIDL, resets done
+        elif addr == OTG + 0x40: wr32(addr, 0x4F54330A)                                                    # GSNPSID 3.30a (H743)
+    def on_write(uc, acc, addr, size, val, ud):
+        regs[addr] = val
+        orw[addr] = orw.get(addr, 0) | val
+    mu.hook_add(UC_HOOK_MEM_READ, on_read, begin=0x40000000, end=0xE00FFFFF)
+    mu.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=0x40000000, end=0x5FFFFFFF)
+    mu.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=0xE000E100, end=0xE000E11F)
+    regs['or'] = orw
+    sp, reset = struct.unpack('<II', img[:8])
+    mu.reg_write(UC_ARM_REG_SP, sp)
+    return mu, regs, rd32, reset
 
+def boot_to_rom(**kw):
+    """Run from reset; report whether the firmware jumped to the ROM bootloader."""
+    mu, regs, rd32, reset = make_emu(**kw)
+    hit = {}
+    def on_rom(uc, addr, size, ud):
+        hit['sp'] = uc.reg_read(UC_ARM_REG_SP); uc.emu_stop()
+    mu.hook_add(UC_HOOK_CODE, on_rom, begin=ROM_ENTRY & ~1, end=(ROM_ENTRY & ~1) + 1)
+    def on_main_loop(uc, addr, size, ud): uc.emu_stop()
+    mu.hook_add(UC_HOOK_CODE, on_main_loop, begin=syms['ftx_rx_decode_pending'], end=syms['ftx_rx_decode_pending'])
+    try:
+        mu.emu_start(reset, 0xFFFFFFFF, count=60_000_000)
+    except UcError as e:
+        return {'error': f'{e} at {mu.reg_read(UC_ARM_REG_PC):#x}'}
+    pc6_out_high = ((rd32(GPIOC) >> 12) & 3) == 1 and (regs['or'].get(GPIOC + 0x18, 0) & (1 << 6)) != 0
+    return {'jumped': 'sp' in hit, 'sp': hit.get('sp'), 'pc6': pc6_out_high, 'bkp0': rd32(RTC_BKP0R)}
+
+mu, regs, rd32, reset = make_emu()
 log = []
 taps = {syms['lcd_bus_cmd']: 'LCD', syms['msi001_write24']: 'MSI', syms['codec_write']: 'CODEC', syms['fe_sr_write']: 'SR', syms['fe_bpf_lines']: 'BPF'}
 main_loop_hit = [False]
@@ -58,8 +93,6 @@ def on_code(uc, addr, size, ud):
 for a in taps: mu.hook_add(UC_HOOK_CODE, on_code, begin=a, end=a)
 mu.hook_add(UC_HOOK_CODE, on_code, begin=syms['ftx_rx_decode_pending'], end=syms['ftx_rx_decode_pending'])
 # Unicorn does not deliver IRQs: fake one SAI block so the DSP path runs once
-sp, reset = struct.unpack('<II', img[:8])
-mu.reg_write(UC_ARM_REG_SP, sp)
 try:
     mu.emu_start(reset, 0xFFFFFFFF, count=60_000_000)
 except UcError as e:
@@ -124,6 +157,25 @@ check('EXTI falling edges lines 0-3', rd32(0x58000004) & 0xf, 0xf)
 check('EXTI CPU mask lines 0-3', rd32(0x58000080) & 0xf, 0xf)
 check('SYSCFG EXTICR1 (port C)', hex(rd32(0x58000408) & 0xffff), hex(0x2222))
 check('PC0..PC3 pull-up', hex(rd32(0x5802080C) & 0xff), hex(0x55))
+print('USB (vs stock 1.10d 0x0800c78c / 0x0800a87c):')
+check('PA11/PA12 alternate function', hex(rd32(GPIOA) >> 22 & 0xf), hex(0xa))
+check('PA11/PA12 AF10', hex(rd32(GPIOA + 0x24) >> 12 & 0xff), hex(0xaa))
+check('RCC AHB1ENR USB2OTGFSEN', rd32(RCC + 0xD8) >> 27 & 1, 1)
+check('PWR CR3 USB33DEN', rd32(PWR + 0x0C) >> 24 & 1, 1)
+check('USB core: device mode forced', rd32(OTG + 0x0C) >> 30 & 1, 1)
+check('TinyUSB device stack started', mu.mem_read(syms['s_ready'], 1)[0], 1)
+check('OTG_FS IRQ 101 enabled', regs['or'].get(0xE000E100 + 4 * (101 // 32), 0) >> (101 % 32) & 1, 1)
+check('PC6 power hold output, set high', (rd32(GPIOC) >> 12 & 3, regs['or'].get(GPIOC + 0x18, 0) >> 6 & 1), (1, 1))
+print('DFU entry (vs stock 0x08007a34 -> 0x0800e2ac):')
+r = boot_to_rom(pa1_held=True)
+check('PA1 held at boot -> ROM bootloader', r.get('jumped'), True)
+check('  MSP from 0x1FF09800', hex(r.get('sp') or 0), hex(ROM_SP))
+check('  PC6 power hold set before jump', r.get('pc6'), True)
+r = boot_to_rom(bkp0=0xDF00B007)
+check('dfu command (BKP0R magic) -> ROM', r.get('jumped'), True)
+check('  magic cleared', r.get('bkp0'), 0)
+r = boot_to_rom()
+check('PA1 released -> normal boot', r.get('jumped'), False)
 nwin = sum(1 for k, a, b in log if k == 'LCD' and a == 0x2c)
 print(f'  screen drawn with {nwin} window writes before the main loop; boot continued without touch chip')
 print('ALL OK' if ok else 'MISMATCHES ABOVE')

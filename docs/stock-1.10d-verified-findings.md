@@ -251,3 +251,24 @@ traced to stock addresses. Unverified against the image until then.
   | 7 | IN  | 0x82 | 2 | 160 kHz | raw I/Q (matches Fs = 160 kHz, §2) |
   | 9 | OUT | 0x01 | 1 | 40 kHz  | audio to the radio (purpose unknown) |
   All 16-bit (2-byte subframes), one fixed rate each, alt setting 1 = streaming.
+
+## 14. USB DFU entry and USB pins (disassembly of 1.10d)
+- **Boot-time DFU test, before the clock set-up:** `0x080092fc` makes PC6 and PA1
+  outputs; `0x080093a0` sets PC6 (3V3_ON power hold) and PD9 high, then waits ~250 ms
+  (`0x08002cfc`, argument 250); `0x080093c8` drives PA1 high; `0x08007a34` makes PA1 an
+  input and reads it once. **Low -> `0x0800e2ac`**: cpsid, SysTick CTRL = 0, RCC de-init
+  (`0x08001830`), NVIC ICER/ICPR[0..4] = 0xffffffff, cpsie, MSP = *(0x1FF09800), jump to
+  *(0x1FF09804): the STM32H7 ROM bootloader (USB DFU on PA11/PA12, `0483:df11`).
+  The manual's gesture is "hold the volume encoder while switching on", so the PA1
+  switch is (per the manual) the volume encoder's. Bench: confirm.
+- PD9 is `RESERVED_PD9` on the schematic (expansion); its role at boot is unknown and
+  the open firmware leaves it alone.
+- **USB device hardware** (MSP init `0x0800c78c`, pins `0x0800a87c`): PWR_CR3.USB33DEN,
+  RCC_AHB1ENR.USB2OTGFSEN (bit 27), PA11/PA12 alternate function 10, very-high speed;
+  OTG_FS IRQ 101 at NVIC priority 1. A second branch handles USB1_OTG_HS
+  (`0x40040000`, AHB1ENR bits 25/26), not used by the board's single connector.
+- **Owner's radio (2026-12-11):** DFU entry by the knob works; the ROM bootloader lists
+  `@Internal Flash /0x08000000/16*128Kg` and `@Option Bytes /0x5200201C`, and the
+  flash reads back over DFU (no read-out protection). The radio runs a different
+  (reseller-modified, probably 1.10c-based) build, not this 1.10d image: same strings
+  and USB layout, code at shifted addresses. Addresses in this document are 1.10d's.

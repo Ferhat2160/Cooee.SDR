@@ -1,5 +1,6 @@
 /* rtt.c — see rtt.h. Control-block layout per SEGGER RTT (public format). */
 #include "rtt.h"
+#include "hal.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +26,7 @@ static void rtt_init_id(void)
 
 void rtt_write(const char *s, unsigned n)
 {
+    usb_log_write(s, n);                           /* same text on the USB serial port */
     rtt_init_id();
     rtt_ring_t *r = &_SEGGER_RTT.up[0];
     for (unsigned i = 0; i < n; ++i) {
