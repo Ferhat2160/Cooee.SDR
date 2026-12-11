@@ -16,9 +16,23 @@ static const struct { uint32_t f; uint32_t w[5]; } V[] = {
     {  435000000, { 0x023c80, 0x000131, 0x282195, 0x1319e2, 0x00f453 } },
     { 1296000000, { 0x023d00, 0x000131, 0x284325, 0x5d1e82, 0x002e83 } },
 };
+/* reg1 with the gain-reduction flags, stock tune 0x08008430 emulated with tune-struct
+ * byte 15 (IF gain) = 30, byte 8 (LNA/MIX1 GR), byte 9 (MIX/MIX2 GR). Below 60 MHz
+ * stock sets "LNA/MIX1 GR" as reg1 bits 10-11 (0x08008668: 0xc01), above as bit 13. */
+static const struct { uint32_t f; bool lna, mix; uint32_t reg1; } G[] = {
+    {   774000, false, false, 0x0001d1 }, {   774000, true, false, 0x000dd1 }, {   774000, false, true, 0x0011d1 },
+    { 14074000, true,  false, 0x000dd1 }, { 14074000, false, true, 0x0011d1 },
+    { 59999999, true,  false, 0x000dd1 }, { 60000000, true, false, 0x0021d1 }, { 60000000, false, true, 0x0011d1 },
+    {145000000, true,  false, 0x0021d1 }, {145000000, false, true, 0x0011d1 },
+};
 int main(void)
 {
     int fails = 0;
+    for (unsigned i = 0; i < sizeof G / sizeof G[0]; ++i) {
+        msi001_gain_t gg = { 30, G[i].lna, G[i].mix };
+        uint32_t w[5]; msi001_words(G[i].f, &gg, w);
+        if (w[1] != G[i].reg1) { printf("FAIL reg1 %u Hz lna %d mix %d: got %06x want %06x\n", G[i].f, G[i].lna, G[i].mix, w[1], G[i].reg1); fails++; }
+    }
     msi001_gain_t g = { 40, false, false };
     for (unsigned i = 0; i < sizeof V / sizeof V[0]; ++i) {
         uint32_t w[5]; msi001_words(V[i].f, &g, w);

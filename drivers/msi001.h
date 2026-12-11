@@ -25,8 +25,9 @@
 
 typedef struct {
     uint8_t if_gain_db;     /* 0..59 (stock default 40) */
-    bool    lna_reduce;     /* stock tune-struct flag -> reg1 bit 13 (0x2000 path) */
-    bool    mixer_reduce;   /* -> reg1 bit 12 */
+    bool    lna_reduce;     /* "LNA/MIX1 GR": reg1 bits 10-11 below 60 MHz (first mixer of
+                             * the AM path), bit 13 (LNA) above; stock 0x08008668 */
+    bool    mixer_reduce;   /* "MIX/MIX2 GR": reg1 bit 12 (stock S-meter allows 19 dB) */
 } msi001_gain_t;
 
 /* transport (board): shift 24 bits MSB first, latch pulse. */

@@ -81,6 +81,11 @@ int main(void)
     CHECK(feed(&c, "OUT Both\r") == CMD_OUT && c.arg == 2, "out both");
     CHECK(feed(&c, "out hp\r") == CMD_OUT && c.arg == 0, "out hp");
     CHECK(feed(&c, "out loud\r") == CMD_BADARG, "out bad");
+    CHECK(feed(&c, "preamp on\r") == CMD_PREAMP && c.arg == 1, "preamp on");
+    CHECK(feed(&c, "mode USB\r") == CMD_MODE && c.arg == 1, "mode usb");
+    CHECK(feed(&c, "mode fm\r") == CMD_BADARG, "mode bad");
+    CHECK(feed(&c, "utc 86399999\r") == CMD_UTC && c.arg == 86399999, "utc max");
+    CHECK(feed(&c, "utc 86400000\r") == CMD_BADARG, "utc range");
 
     printf("console: %s\n", fails ? "FAILED" : "ring + commands OK");
     return fails != 0;

@@ -287,3 +287,30 @@ traced to stock addresses. Unverified against the image until then.
   headphones, 0x022 speaker, 0x033 both) after init (R13 = 0x0DE, R9 = 0x050).
   On the owner's radio the codec jack-sense input never changes, so the init value
   left the speaker silent; the selector alone gives correct output (bench-verified).
+
+### 14.y Tuner gain flags, preamp and attenuator (emulation + bench 2026-12-12)
+Stock tune 0x08008430, emulated with each tune-struct byte set (vectors in
+host/test_msi001.c):
+- byte 15 = IF gain -> reg1 = 1 | (59 - g) << 4.
+- byte 8 "LNA/MIX1 GR": f <= 59.999999 MHz -> reg1 |= 0xC00 (bits 10-11, first mixer of
+  the AM/up-conversion path, S-meter -24 dB); above -> reg1 |= 0x2000 (LNA). The open
+  driver had used bit 13 at all frequencies, which did nothing on MW/HF.
+- byte 9 "MIX/MIX2 GR": reg1 |= 0x1000 (S-meter -19 dB). byte 11: reg1 |= 0x14000
+  (purpose unknown, not used).
+- byte 14 -> PE0 (GPIOE ODR bit 0): the "PREAMP" / "built-in UHF" switch (Russian УВЧ =
+  RF amplifier).
+- The PD shift-register byte is touched only by the LF preselector (0x080076f0) and the
+  attenuator (0x0800776c); no antenna-select bit was found there. The manual says the
+  attenuator and the SW antenna select need the optional HF board.
+
+Bench, 14.074 MHz, owner's HF antenna, IF gain 30, 90 s (6 FT8 cycles) per setting:
+
+| Setting | I/Q rms | Clipped samples | FT8 decodes | Median SNR |
+|---|---|---|---|---|
+| Baseline | 4402 | 0 | 37 | -7 |
+| LNA/MIX1 GR on | 302 (-23 dB) | 0 | 43 | -7 |
+| Preamp on, IF gain 18 | 9354 | 11748 | 37 | -7 |
+| Baseline again | 5250 | 50 | 43 | -10 |
+
+Attenuator 0/10/20 dB: no change at 774 kHz or 14 MHz (optional board absent, or not
+in the external-antenna path: unverified).

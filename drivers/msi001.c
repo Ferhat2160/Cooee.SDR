@@ -32,7 +32,7 @@ int msi001_words(uint32_t f, const msi001_gain_t *g, uint32_t w[5])
     w[0] = b->reg0;
     w[1] = 1u | ((uint32_t)(59u - ifg) << 4)
               | ((g && g->mixer_reduce) ? (1u << 12) : 0)
-              | ((g && g->lna_reduce)   ? (1u << 13) : 0);
+              | ((g && g->lna_reduce) ? (f < 60000000u ? 0xc00u : 0x2000u) : 0);   /* stock 0x08008668 */
     w[2] = 5u | ((thresh << 4) & 0xffffu) | 0x280000u;
     w[3] = 2u | ((frac << 4) & 0xffffu) | ((n << 16) & 0x3f0000u) | b->reg2_extra;
     w[4] = 3u | ((rem << 4) & 0xffffu);

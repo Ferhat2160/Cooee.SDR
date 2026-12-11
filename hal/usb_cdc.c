@@ -29,14 +29,20 @@ static cring_t s_log = { s_logbuf, sizeof s_logbuf, 0, 0, 0 };
 static cline_t s_cmd;
 static bool    s_ready;
 static volatile uint32_t s_dfu_at;           /* board_millis() deadline, 0 = none */
-static volatile cmd_t    s_req;              /* radio command for the main loop, CMD_NONE = none */
-static volatile int32_t  s_req_arg, s_req_arg2;
+/* radio commands for the main loop: single-producer (this IRQ) / single-consumer
+ * (main loop) queue, so several lines sent at once are all applied in order */
+#define REQ_N 8u
+static struct { cmd_t c; int32_t a, a2; } s_rq[REQ_N];
+static volatile uint32_t s_rq_wr, s_rq_rd;
 
 bool usb_take_request(int *cmd, int32_t *arg, int32_t *arg2)
 {
-    if (s_req == CMD_NONE) return false;
-    *arg = s_req_arg; *arg2 = s_req_arg2; *cmd = (int)s_req;
-    s_req = CMD_NONE;
+    uint32_t rd = s_rq_rd;
+    if (rd == s_rq_wr) return false;
+    __DMB();
+    *cmd = (int)s_rq[rd % REQ_N].c; *arg = s_rq[rd % REQ_N].a; *arg2 = s_rq[rd % REQ_N].a2;
+    __DMB();
+    s_rq_rd = rd + 1;
     return true;
 }
 
@@ -96,11 +102,15 @@ static void do_command(cmd_t c)
     case CMD_UNKNOWN: reply("unknown command, type help\n"); break;
     case CMD_BADARG:  reply("missing or out-of-range value, type help\n"); break;
     case CMD_GAIN: case CMD_ATT: case CMD_LNA: case CMD_MIXER: case CMD_TUNE:
-    case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT:
-        if (s_req != CMD_NONE) { reply("busy, try again\n"); break; }
-        s_req_arg = s_cmd.arg; s_req_arg2 = s_cmd.arg2;
-        s_req = c;                                 /* the main loop applies it and logs the result */
+    case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT: case CMD_PREAMP: case CMD_MODE: case CMD_UTC:
+    {
+        uint32_t wr = s_rq_wr;
+        if (wr - s_rq_rd >= REQ_N) { reply("busy, try again\n"); break; }
+        s_rq[wr % REQ_N].c = c; s_rq[wr % REQ_N].a = s_cmd.arg; s_rq[wr % REQ_N].a2 = s_cmd.arg2;
+        __DMB();
+        s_rq_wr = wr + 1;                          /* the main loop applies it and logs the result */
         return;                                    /* prompt follows the main loop's log line */
+    }
     default: break;
     }
     if (c != CMD_NONE) reply("> ");

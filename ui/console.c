@@ -15,7 +15,10 @@ const char CONSOLE_HELP[] =
     "  tone on|off   1 kHz test tone to the codec instead of the receiver audio\r\n"
     "  spk on|off    speaker amplifier enable (PE1)\r\n"
     "  codec R V     write codec register R (0..79) = V (0..0x1ff); 0x.. accepted\r\n"
-    "  out hp|spk|both  audio output (as the stock output selector)\r\n";
+    "  out hp|spk|both  audio output (as the stock output selector)\r\n"
+    "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
+    "  mode am|usb|lsb  demodulator\r\n"
+    "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n";
 
 void cring_init(cring_t *r, char *buf, uint32_t size_pow2)
 {
@@ -107,6 +110,11 @@ static cmd_t parse(cline_t *c)
     if (*sp) { *sp = 0; argp = sp + 1; while (*argp == ' ') argp++; if (!*argp) argp = NULL; }
     const char *w = c->line;
 
+    if (argp && eq(w, "mode")) {          /* arg: 0 AM, 1 USB, 2 LSB */
+        if (eq(argp, "am")) c->arg = 0; else if (eq(argp, "usb")) c->arg = 1;
+        else if (eq(argp, "lsb")) c->arg = 2; else return CMD_BADARG;
+        return CMD_MODE;
+    }
     if (argp && eq(w, "out")) {
         if (eq(argp, "hp")) c->arg = 0; else if (eq(argp, "spk")) c->arg = 1;
         else if (eq(argp, "both")) c->arg = 2; else return CMD_BADARG;
@@ -121,7 +129,9 @@ static cmd_t parse(cline_t *c)
         { "gain", CMD_GAIN, 0, 59, false }, { "att", CMD_ATT, 0, 31, false },
         { "lna", CMD_LNA, 0, 1, true }, { "mixer", CMD_MIXER, 0, 1, true },
         { "tune", CMD_TUNE, 100, 2000000, false },
+        { "utc", CMD_UTC, 0, 86399999, false },
         { "tone", CMD_TONE, 0, 1, true }, { "spk", CMD_SPK, 0, 1, true },
+        { "preamp", CMD_PREAMP, 0, 1, true },
         { "codec", CMD_CODEC, 0, 79, false },
     };
     for (unsigned i = 0; i < sizeof T / sizeof T[0]; ++i) {
