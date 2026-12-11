@@ -1,0 +1,71 @@
+/* ui.h — the stock-style user interface (manual §4-§5, feature-parity doc §A-§C).
+ *
+ * Layout (480 x 320, as the stock screen photos in the manual):
+ *   y   0..21  indicator boxes: SQL NB NR AGC ANT PRE <mode> AGC nn VOL nn FLT lo-hi battery
+ *   y  22..67  S-meter + SNR (left; tap = HARD menu), step + frequency (right; tap = keypad),
+ *              audio-output icon, settings-saved dot
+ *   y  70..263 main: info strip (zoom, decoder, clock), spectrum, frequency scale,
+ *              waterfall, decoder text; or a menu (title + tiles); or the keypad
+ *   y 266..319 buttons HARD AUDIO VISUAL NR MODE BAND
+ *
+ * The UI edits a settings_t in place; the application compares it with what it
+ * last applied (radio layer) and reprograms the hardware. Actions that are not
+ * settings (save memory, reset, set clock) come back as ui_action_t. Portable:
+ * drawing via gfx, no hardware access. */
+#ifndef UI_H
+#define UI_H
+#include <stdint.h>
+#include <stdbool.h>
+#include "settings.h"
+#include "spectrum.h"
+
+typedef struct {                   /* live values the UI shows (owned by the application) */
+    float    smeter_dbm;           /* calibrated signal level */
+    float    snr_db;
+    int64_t  utc_ms;
+    int      sync_state;           /* 0 unsynced, 1 acquiring, 2 locked */
+    int      batt_pct;             /* -1 unknown */
+    bool     charging;
+    float    agc_gain_db;
+    bool     stereo;               /* WFM pilot locked */
+    bool     squelch_open;
+    bool     dirty_settings;       /* changed since the last save (orange dot) */
+    uint32_t saved_flash_ms;       /* green dot until this time */
+    bool     decoder_busy;         /* activity indicator */
+    uint32_t lo_hz;                /* tuner LO = centre of the spectrum */
+    float    hz_per_col;           /* spectrum scale at the current zoom */
+    const char *decoder_name;      /* label on the MODE-menu decoder tile */
+    uint32_t now_ms;
+} ui_status_t;
+
+typedef enum {
+    UIA_NONE = 0,
+    UIA_SAVE_MEM,                  /* arg = cell */
+    UIA_RECALL_MEM,                /* arg = cell */
+    UIA_RESET_SETTINGS,
+    UIA_SET_CLOCK,                 /* arg = seconds of day (UTC) */
+    UIA_CLEAR_DECODES,
+    UIA_SAVE_NOW,
+} ui_action_kind_t;
+typedef struct { ui_action_kind_t kind; int32_t arg; } ui_action_t;
+
+typedef enum { UIB_NONE = 0, UIB_SHORT, UIB_LONG } ui_btn_t;
+
+void ui_init(settings_t *s, ui_status_t *st, spec_t *spec);
+/* events; each may return an action for the application */
+ui_action_t ui_touch(int x, int y, bool down);         /* call every poll (down/up), long press inside */
+ui_action_t ui_encoders(int tune_detents, int vol_detents);
+ui_action_t ui_knob_button(int knob, ui_btn_t ev);      /* knob 1 = tuning, 2 = volume, 3 = both (long = reset) */
+void        ui_tick(void);                              /* long-press timing; uses st->now_ms */
+/* drawing: call often; redraws only what changed */
+void ui_draw(void);
+void ui_full_redraw(void);
+void ui_spectrum_updated(void);                         /* new spectrum row pushed */
+void ui_decode_line(const char *line);
+void ui_clear_decodes(void);
+/* step table shared with the application */
+extern const uint32_t ui_steps[7];
+const char *ui_mode_name(int dm);
+/* hit regions for tests */
+bool ui_in_menu(void);
+#endif

@@ -1,0 +1,808 @@
+/* ui.c — see ui.h. Stock look from the manual's screen photos (§4, §5). */
+#include "ui.h"
+#include "gfx.h"
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------------------------------------------------------------- colours */
+#define BG       RGB(0, 0, 0)
+#define FG       RGB(235, 235, 235)
+#define DIM      RGB(120, 120, 128)
+#define GRID     RGB(70, 72, 84)
+#define CYAN     RGB(60, 200, 230)
+#define GREEN    RGB(60, 210, 70)
+#define YELLOW   RGB(240, 210, 40)
+#define RED      RGB(235, 60, 50)
+#define ORANGE   RGB(250, 140, 30)
+#define FREQ_C   RGB(250, 150, 40)          /* stock frequency digits: amber */
+#define TILE_BG  RGB(78, 82, 96)
+#define TILE_LBL RGB(235, 200, 60)
+#define BTN_BG   RGB(96, 100, 116)
+#define BTN_ON   RGB(150, 156, 176)
+
+/* ---------------------------------------------------------------- layout */
+#define TOP_H     22
+#define HDR_Y     22
+#define SM_X      2
+#define SM_Y      24
+#define SM_W      224
+#define SM_H      42
+#define FQ_RIGHT  452
+#define FQ_Y      24
+#define ICON_X    456
+#define CONT_Y    70
+#define CONT_H    194                        /* 70 .. 263 */
+#define INFO_H    18
+#define SCALE_H   14
+#define DEC_LINES 3
+#define DEC_LH    18
+#define BTN_Y     266
+#define BTN_H     54
+#define BTN_W     80
+
+const uint32_t ui_steps[7] = { 10, 100, 1000, 5000, 9000, 10000, 100000 };
+
+static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WFM", "CW", "SAM" };
+const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
+
+/* ---------------------------------------------------------------- state */
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD } view_t;
+
+static settings_t  *S;
+static ui_status_t *ST;
+static spec_t      *SP;
+static view_t s_view;
+static int    s_sel = -1;                    /* selected tile in a menu */
+static int    s_band_page;
+static bool   s_flt_focus;                   /* FLT box tapped: knobs edit the filter */
+static char   s_dec[DEC_LINES][56];
+static int    s_ndec;
+static bool   s_dec_dirty = true, s_full = true, s_content_dirty = true, s_spec_dirty;
+static char   s_keys[16];                    /* keypad entry */
+static int    s_clock[3];                    /* CLOCK menu: h, m, s */
+
+/* touch / long press */
+static bool     s_down;
+static int      s_dx, s_dy;
+static uint32_t s_down_ms;
+static bool     s_long_done;
+
+/* draw cache: last text drawn per element */
+enum { E_SQL, E_NB, E_NR, E_AGC, E_ANT, E_PRE, E_MODE, E_AGCL, E_VOL, E_FLT, E_BAT,
+       E_SMETER, E_SNR, E_FREQ, E_ICON, E_DOT, E_INFO, E_CLOCK, E_BTNS, E_COUNT };
+static char s_cache[E_COUNT][64];
+
+static bool changed(int e, const char *now)
+{
+    if (!s_full && strncmp(s_cache[e], now, sizeof s_cache[e] - 1) == 0) return false;
+    snprintf(s_cache[e], sizeof s_cache[e], "%s", now);
+    return true;
+}
+
+/* ---------------------------------------------------------------- primitives */
+static void box(int x, int y, int w, int h, const char *t, gfx_color_t fg, gfx_color_t border, gfx_color_t bg)
+{
+    gfx_fill(x, y, w, h, bg);
+    gfx_rect(x, y, w, h, border);
+    int tw = gfx_text_width(&font_tiny, t);
+    gfx_text(x + (w - tw) / 2, y + (h - font_tiny.h) / 2, &font_tiny, t, fg, bg);
+}
+
+static int tiny_w(const char *t) { return gfx_text_width(&font_tiny, t); }
+
+/* ---------------------------------------------------------------- tiles */
+typedef enum { T_TOGGLE, T_INT, T_ENUM, T_ACTION, T_MODESEL, T_DECODER, T_MEM } tkind_t;
+typedef struct {
+    const char *label;
+    tkind_t kind;
+    uint8_t  sz;                 /* 1 u8, 2 s8, 3 u16, 4 s32, 5 int (ext) */
+    size_t   off;                /* offset in settings_t (or index into ext) */
+    int32_t  mn, mx, step;
+    const char *const *names;    /* T_ENUM / T_TOGGLE labels */
+    const char *unit;
+    int      act;                /* T_ACTION / T_MODESEL: value */
+} tile_t;
+
+#define F(field)  offsetof(settings_t, field)
+static const char *const ONOFF[] = { "Disable", "Enable" };
+static const char *const ANT[]   = { "50 Ohm", "Hi-Z" };
+static const char *const VBAT[]  = { "Standart", "Low" };
+static const char *const AGCN[]  = { "OFF", "FAST", "MEDIUM", "SLOW", "LONG" };
+static const char *const EQN[]   = { "OFF", "SOFT", "LIVE", "CLUB", "ROCK", "BASS", "JAZZ", "POP", "VOICE" };
+static const char *const COLN[]  = { "RAINBOW", "GREEN", "GREY", "BLUE" };
+static const char *const NBC[]   = { "1", "2", "3", "4" };
+static const char *const BAUDN[] = { "45.45", "50", "75" };
+static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
+
+static const tile_t T_HARD[] = {
+    { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
+    { "EN2 reverse", T_TOGGLE, 1, F(enc2_rev), 0, 1, 1, ONOFF, NULL, 0 },
+    { "Vbat control", T_TOGGLE, 1, F(vbat_low), 0, 1, 1, VBAT, NULL, 0 },
+    { "SW antenna",  T_TOGGLE, 1, F(ant_hiz), 0, 1, 1, ANT, NULL, 0 },
+    { "PREAMP",      T_TOGGLE, 1, F(preamp), 0, 1, 1, ONOFF, NULL, 0 },
+    { "ATT",         T_INT,    1, F(att_db), 0, 30, 1, NULL, "dB", 0 },
+    { "RF GAIN",     T_INT,    1, F(rf_gain), 0, 59, 1, NULL, "", 0 },
+    { "LNA/MIX1 GR", T_TOGGLE, 1, F(lna_gr), 0, 1, 1, ONOFF, NULL, 0 },
+    { "MIX/MIX2 GR", T_TOGGLE, 1, F(mix_gr), 0, 1, 1, ONOFF, NULL, 0 },
+    { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
+};
+static const tile_t T_AUDIO[] = {
+    { "NB",          T_TOGGLE, 1, F(nb_on), 0, 1, 1, ONOFF, NULL, 0 },
+    { "NB Threshold", T_INT,   1, F(nb_thresh), 1, 50, 1, NULL, "", 0 },
+    { "NB Config",   T_ENUM,   1, F(nb_config), 0, 3, 1, NBC, NULL, 0 },
+    { "AGC MODE",    T_ENUM,   1, F(agc_mode), 0, AGC_COUNT - 1, 1, AGCN, NULL, 0 },
+    { "AGC LIM",     T_INT,    1, F(agc_lim), 10, 100, 1, NULL, "%", 0 },
+    { "AGC GAIN",    T_INT,    1, F(agc_gain), 0, 100, 1, NULL, "dB", 0 },
+    { "EQ TYPE",     T_ENUM,   1, F(eq_type), 0, 8, 1, EQN, NULL, 0 },
+    { "WFM stereo",  T_TOGGLE, 1, F(wfm_stereo), 0, 1, 1, ONOFF, NULL, 0 },
+    { "NR",          T_TOGGLE, 1, F(nr_on), 0, 1, 1, ONOFF, NULL, 0 },
+    { "NR Threshold", T_INT,   1, F(nr_thresh), 0, 20, 1, NULL, "", 0 },
+    { "SQL",         T_TOGGLE, 1, F(sql_on), 0, 1, 1, ONOFF, NULL, 0 },
+    { "SQL Threshold", T_INT,  1, F(sql_thresh), 0, 100, 1, NULL, "", 0 },
+    { "Adaptive SQL", T_TOGGLE, 1, F(asql_on), 0, 1, 1, ONOFF, NULL, 0 },
+    { "Notch",       T_TOGGLE, 1, F(notch_on), 0, 1, 1, ONOFF, NULL, 0 },
+    { "Notch freq",  T_INT,    3, F(notch_hz), 100, 4000, 10, NULL, "Hz", 0 },
+};
+static const tile_t T_VISUAL[] = {
+    { "BRIGHT MIN",  T_INT,    1, F(bright_min), 1, 100, 1, NULL, "", 0 },
+    { "BRIGHT MAX",  T_INT,    1, F(bright_max), 1, 100, 1, NULL, "", 0 },
+    { "REDUCE TIME", T_INT,    1, F(reduce_time), 0, 240, 5, NULL, "sec", 0 },
+    { "SLEEP TIME",  T_INT,    1, F(sleep_time), 0, 240, 5, NULL, "sec", 0 },
+    { "LCD SLEEP",   T_TOGGLE, 1, F(lcd_sleep), 0, 1, 1, ONOFF, NULL, 0 },
+    { "FFT ave",     T_INT,    1, F(fft_ave), 0, 10, 1, NULL, "", 0 },
+    { "FFT scale",   T_INT,    1, F(fft_scale), 20, 120, 5, NULL, "dB", 0 },
+    { "FFT color",   T_ENUM,   1, F(fft_color), 0, 3, 1, COLN, NULL, 0 },
+    { "Pan percent", T_INT,    1, F(pan_percent), 10, 90, 5, NULL, "", 0 },
+    { "WTF delay",   T_INT,    1, F(wtf_delay), 0, 10, 1, NULL, "", 0 },
+    { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
+};
+static const tile_t T_MODE[] = {
+    { "USB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_USB },
+    { "LSB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_LSB },
+    { "AM",  T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_AM },
+    { "NFM", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_NFM },
+    { "WFM", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_WFM },
+    { "CW",  T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_CW },
+    { "SAM", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_SAM },
+    { "Decoder", T_DECODER, 1, F(decoder), 0, DEC_COUNT - 1, 1, NULL, NULL, 0 },
+    { "Min SNR", T_INT,     2, F(min_snr), -30, 30, 1, NULL, "dB", 0 },
+    { "RTTY baud", T_ENUM,  1, F(rtty_baud_i), 0, 2, 1, BAUDN, NULL, 0 },
+    { "RTTY shift", T_ENUM, 1, F(rtty_shift_i), 0, 4, 1, SHIFTN, NULL, 0 },
+    { "RTTY reverse", T_TOGGLE, 1, F(rtty_rev), 0, 1, 1, ONOFF, NULL, 0 },
+};
+static const tile_t T_CLOCKM[] = {
+    { "Hour",   T_INT, 5, 0, 0, 23, 1, NULL, "", 0 },
+    { "Minute", T_INT, 5, 1, 0, 59, 1, NULL, "", 0 },
+    { "Second", T_INT, 5, 2, 0, 59, 1, NULL, "", 0 },
+    { "SET (UTC)", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, UIA_SET_CLOCK },
+};
+static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR" };
+
+static const tile_t *tiles(view_t v, int *n)
+{
+    switch (v) {
+    case V_HARD:   *n = (int)(sizeof T_HARD / sizeof T_HARD[0]); return T_HARD;
+    case V_AUDIO:  *n = (int)(sizeof T_AUDIO / sizeof T_AUDIO[0]); return T_AUDIO;
+    case V_VISUAL: *n = (int)(sizeof T_VISUAL / sizeof T_VISUAL[0]); return T_VISUAL;
+    case V_MODE:   *n = (int)(sizeof T_MODE / sizeof T_MODE[0]); return T_MODE;
+    case V_CLOCK:  *n = (int)(sizeof T_CLOCKM / sizeof T_CLOCKM[0]); return T_CLOCKM;
+    default: *n = 0; return NULL;
+    }
+}
+
+static int32_t tget(const tile_t *t)
+{
+    if (t->sz == 5) return s_clock[t->off];
+    const uint8_t *p = (const uint8_t *)S + t->off;
+    switch (t->sz) {
+    case 1: return *p;
+    case 2: return *(const int8_t *)p;
+    case 3: { uint16_t v; memcpy(&v, p, 2); return v; }
+    case 4: { int32_t v; memcpy(&v, p, 4); return v; }
+    }
+    return 0;
+}
+static void tset(const tile_t *t, int32_t v)
+{
+    if (v < t->mn) v = t->mn;
+    if (v > t->mx) v = t->mx;
+    if (t->sz == 5) { s_clock[t->off] = v; return; }
+    uint8_t *p = (uint8_t *)S + t->off;
+    switch (t->sz) {
+    case 1: *p = (uint8_t)v; break;
+    case 2: *(int8_t *)p = (int8_t)v; break;
+    case 3: { uint16_t u = (uint16_t)v; memcpy(p, &u, 2); break; }
+    case 4: memcpy(p, &v, 4); break;
+    }
+}
+
+#define TILE_W 90
+#define TILE_H 50
+#define TILE_X0 8
+#define TILE_DX 94
+#define TILE_Y0 (CONT_Y + 22)
+#define TILE_DY 56
+#define TILES_PER_ROW 5
+
+static void tile_rect(int i, int *x, int *y) { *x = TILE_X0 + (i % TILES_PER_ROW) * TILE_DX; *y = TILE_Y0 + (i / TILES_PER_ROW) * TILE_DY; }
+
+static void tile_value(const tile_t *t, char *b, size_t n)
+{
+    int32_t v = tget(t);
+    switch (t->kind) {
+    case T_TOGGLE: case T_ENUM: snprintf(b, n, "%s", t->names[v]); break;
+    case T_INT:
+        if (t->unit && t->unit[0]) snprintf(b, n, "%ld %s", (long)v, t->unit); else snprintf(b, n, "%ld", (long)v);
+        if (t->off == F(reduce_time) || t->off == F(sleep_time)) { if (v == 0) snprintf(b, n, "OFF"); }
+        break;
+    case T_DECODER: snprintf(b, n, "%s", DECN[S->decoder]); break;
+    default: b[0] = 0; break;
+    }
+}
+
+static void draw_tile(view_t v, int i)
+{
+    int n; const tile_t *t = tiles(v, &n);
+    if (!t || i >= n) return;
+    int x, y; tile_rect(i, &x, &y);
+    const tile_t *ti = &t[i];
+    bool active = (ti->kind == T_MODESEL && S->mode == ti->act);
+    gfx_fill(x, y, TILE_W, TILE_H, TILE_BG);
+    gfx_rect(x, y, TILE_W, TILE_H, i == s_sel ? GREEN : GRID);
+    if (i == s_sel) gfx_rect(x + 1, y + 1, TILE_W - 2, TILE_H - 2, GREEN);
+    if (ti->kind == T_MODESEL || ti->kind == T_ACTION) {
+        int w = gfx_text_width(&font_med, ti->label);
+        gfx_text(x + (TILE_W - w) / 2, y + 8, &font_med, ti->label, FG, TILE_BG);
+        if (ti->kind == T_MODESEL) gfx_fill(x + 25, y + TILE_H - 8, TILE_W - 50, 3, active ? GREEN : RGB(40, 80, 40));
+        return;
+    }
+    char val[24]; tile_value(ti, val, sizeof val);
+    int lw = tiny_w(ti->label);
+    gfx_text(x + (TILE_W - lw) / 2, y + 6, &font_tiny, ti->label, TILE_LBL, TILE_BG);
+    int vw = gfx_text_width(&font_small, val);
+    if (vw > TILE_W - 4) { vw = tiny_w(val); gfx_text(x + (TILE_W - vw) / 2, y + 28, &font_tiny, val, FG, TILE_BG); }
+    else gfx_text(x + (TILE_W - vw) / 2, y + 24, &font_small, val, FG, TILE_BG);
+}
+
+static void title(const char *t)
+{
+    gfx_fill(0, CONT_Y, 480, CONT_H, BG);
+    gfx_fill(0, CONT_Y + 1, 480, 1, GRID);
+    int w = gfx_text_width(&font_small, t);
+    gfx_fill(0, CONT_Y + 19, 480, 1, GRID);
+    gfx_text((480 - w) / 2, CONT_Y + 2, &font_small, t, FG, BG);
+}
+
+/* ---------------------------------------------------------------- BAND */
+static void draw_mem(int cell)
+{
+    int i = cell - s_band_page * 10;
+    int x, y; tile_rect(i, &x, &y);
+    const mem_cell_t *m = &S->mem[cell];
+    gfx_fill(x, y, TILE_W, TILE_H, TILE_BG);
+    gfx_rect(x, y, TILE_W, TILE_H, (m->used && m->freq_hz == S->freq_hz) ? GREEN : GRID);
+    char l[16], v[24];
+    snprintf(l, sizeof l, "M%d", cell + 1);
+    if (m->used) snprintf(v, sizeof v, "%lu.%03lu", (unsigned long)(m->freq_hz / 1000000u), (unsigned long)(m->freq_hz / 1000u % 1000u));
+    else snprintf(v, sizeof v, "---");
+    gfx_text(x + (TILE_W - tiny_w(l)) / 2, y + 6, &font_tiny, l, TILE_LBL, TILE_BG);
+    int vw = gfx_text_width(&font_small, v);
+    gfx_text(x + (TILE_W - vw) / 2, y + 24, &font_small, v, FG, TILE_BG);
+    if (m->used) {
+        const char *mn = ui_mode_name(m->mode);
+        gfx_text(x + TILE_W - tiny_w(mn) - 3, y + 6, &font_tiny, mn, DIM, TILE_BG);
+    }
+}
+
+/* ---------------------------------------------------------------- keypad */
+static const char *const KEYS[16] = { "1", "2", "3", "MHz", "4", "5", "6", "kHz", "7", "8", "9", "CLR", ".", "0", "<", "X" };
+static void key_rect(int i, int *x, int *y, int *w, int *h)
+{
+    *w = 110; *h = 40;
+    *x = 10 + (i % 4) * 116; *y = CONT_Y + 24 + (i / 4) * 42;
+}
+static void draw_keypad(void)
+{
+    char t[40]; snprintf(t, sizeof t, "FREQUENCY: %s_", s_keys);
+    title(t);
+    for (int i = 0; i < 16; ++i) {
+        int x, y, w, h; key_rect(i, &x, &y, &w, &h);
+        gfx_fill(x, y, w, h, TILE_BG); gfx_rect(x, y, w, h, GRID);
+        int tw = gfx_text_width(&font_med, KEYS[i]);
+        gfx_text(x + (w - tw) / 2, y + 8, &font_med, KEYS[i], (i % 4 == 3) ? TILE_LBL : FG, TILE_BG);
+    }
+}
+
+/* ---------------------------------------------------------------- main view */
+static int spec_heights(int *hs, int *hw, int *y_spec, int *y_scale, int *y_wf, int *y_dec)
+{
+    int dec = S->decoder != DEC_OFF ? DEC_LINES * DEC_LH : 0;
+    int avail = CONT_H - INFO_H - SCALE_H - dec;
+    *hs = avail * S->pan_percent / 100;
+    *hw = avail - *hs;
+    if (*hw > WF_ROWS) { *hs += *hw - WF_ROWS; *hw = WF_ROWS; }
+    *y_spec = CONT_Y + INFO_H;
+    *y_scale = *y_spec + *hs;
+    *y_wf = *y_scale + SCALE_H;
+    *y_dec = *y_wf + *hw;
+    return dec;
+}
+
+static void draw_scale(int y)
+{
+    gfx_fill(0, y, 480, SCALE_H, RGB(10, 10, 18));
+    if (ST->hz_per_col <= 0) return;
+    /* a label every 120 px, at round frequencies */
+    double span = ST->hz_per_col * 480.0;
+    double stepf = span / 4.0;
+    static const double nice[] = { 1e3, 2e3, 5e3, 1e4, 2e4, 25e3, 5e4, 1e5 };
+    double st = nice[0];
+    for (unsigned i = 0; i < sizeof nice / sizeof nice[0]; ++i) if (nice[i] <= stepf) st = nice[i];
+    double f0 = ST->lo_hz - 240.0 * ST->hz_per_col;
+    double first = ((long long)(f0 / st) + 1) * st;
+    for (double f = first; f < f0 + span; f += st) {
+        int x = (int)((f - f0) / ST->hz_per_col);
+        char b[16];
+        snprintf(b, sizeof b, "%.3f", f / 1e6);
+        gfx_fill(x, y, 1, 4, YELLOW);
+        int w = tiny_w(b);
+        if (x - w / 2 >= 0 && x + w / 2 < 480) gfx_text(x - w / 2, y + 1, &font_tiny, b, YELLOW, RGB(10, 10, 18));
+    }
+}
+
+static void draw_decodes(int y)
+{
+    for (int i = 0; i < DEC_LINES; ++i)
+        gfx_text_field(2, y + i * DEC_LH, &font_small, i < s_ndec ? s_dec[i] : "", 53, FG, BG);
+}
+
+static void draw_info(void)
+{
+    char b[48];
+    char dec[16] = "";
+    if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", DECN[S->decoder], ST->decoder_busy ? " *" : "");
+    char step[12]; uint32_t st = ui_steps[S->step_i];
+    if (st >= 1000) snprintf(step, sizeof step, "%lukHz", (unsigned long)(st / 1000)); else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
+    snprintf(b, sizeof b, "x%d|%s|%s|%s", S->zoom, step, dec, S->mode == DM_WFM && ST->stereo ? "ST" : "");
+    if (changed(E_INFO, b)) {
+        gfx_fill(0, CONT_Y, 380, INFO_H, BG);
+        char z[16]; snprintf(z, sizeof z, "x%d", S->zoom);
+        gfx_text(4, CONT_Y + 1, &font_small, z, FG, BG);
+        gfx_text(40, CONT_Y + 1, &font_small, step, DIM, BG);
+        if (dec[0]) gfx_text(130, CONT_Y + 1, &font_small, dec, ST->decoder_busy ? GREEN : CYAN, BG);
+        if (S->mode == DM_WFM && ST->stereo) gfx_text(240, CONT_Y + 1, &font_small, "STEREO", GREEN, BG);
+    }
+    int64_t t = ST->utc_ms / 1000;
+    snprintf(b, sizeof b, "%02d:%02d:%02d%d", (int)((t / 3600) % 24), (int)((t / 60) % 60), (int)(t % 60), ST->sync_state);
+    if (changed(E_CLOCK, b)) {
+        b[8] = 0;
+        gfx_color_t c = ST->sync_state == 2 ? RGB(110, 170, 255) : ST->sync_state == 1 ? YELLOW : RED;
+        gfx_text_field(400, CONT_Y + 1, &font_small, b, 8, c, BG);
+    }
+}
+
+static void draw_main_content(bool all)
+{
+    int hs, hw, ys, ysc, yw, yd;
+    int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
+    if (all) {
+        gfx_fill(0, CONT_Y, 480, CONT_H, BG);
+        s_cache[E_INFO][0] = s_cache[E_CLOCK][0] = 0;
+        draw_scale(ysc);
+        s_dec_dirty = true;
+        s_spec_dirty = true;
+    }
+    draw_info();
+    if (s_spec_dirty) { spec_draw_at(SP, 0, ys, hs, yw, hw); s_spec_dirty = false; }
+    if (dec && s_dec_dirty) { draw_decodes(yd); s_dec_dirty = false; }
+}
+
+/* ---------------------------------------------------------------- header */
+static void draw_battery(int x, int y)
+{
+    char b[16]; snprintf(b, sizeof b, "%d%d", ST->batt_pct, ST->charging);
+    if (!changed(E_BAT, b)) return;
+    gfx_fill(x, y, 24, 14, BG);
+    gfx_rect(x, y, 21, 14, FG);
+    gfx_fill(x + 21, y + 4, 3, 6, FG);
+    int p = ST->batt_pct < 0 ? 0 : ST->batt_pct > 100 ? 100 : ST->batt_pct;
+    gfx_color_t c = p > 40 ? GREEN : p > 15 ? YELLOW : RED;
+    if (ST->batt_pct >= 0) gfx_fill(x + 2, y + 2, 17 * p / 100, 10, ST->charging ? CYAN : c);
+}
+
+static void indicator(int e, int x, int w, const char *t, gfx_color_t fg, gfx_color_t border)
+{
+    char key[48]; snprintf(key, sizeof key, "%.30s%06lx%06lx", t, (unsigned long)fg, (unsigned long)border);
+    if (changed(e, key)) box(x, 2, w, 18, t, fg, border, BG);
+}
+
+static int s_ind_x[E_BAT + 1], s_ind_w[E_BAT + 1];
+
+static void draw_top(void)
+{
+    char b[24];
+    int x = 2;
+#define IND(e, w, t, fg, br) do { s_ind_x[e] = x; s_ind_w[e] = (w); indicator(e, x, (w), t, fg, br); x += (w) + 3; } while (0)
+    IND(E_SQL, 30, "SQL", S->sql_on ? RED : DIM, S->sql_on ? RED : GRID);
+    IND(E_NB, 24, "NB", S->nb_on ? RED : DIM, S->nb_on ? RED : GRID);
+    IND(E_NR, 24, "NR", S->nr_on ? GREEN : DIM, S->nr_on ? GREEN : GRID);
+    static const char *const AGCI[] = { "AGC", "AGC-F", "AGC-M", "AGC-S", "AGC-L" };
+    IND(E_AGC, 44, AGCI[S->agc_mode], S->agc_mode ? YELLOW : DIM, S->agc_mode ? YELLOW : GRID);
+    IND(E_ANT, 30, "ANT", S->ant_hiz ? GREEN : DIM, S->ant_hiz ? GREEN : GRID);
+    IND(E_PRE, 30, "PRE", S->preamp ? GREEN : DIM, S->preamp ? GREEN : GRID);
+    IND(E_MODE, 38, ui_mode_name(S->mode), GREEN, GREEN);
+    if (S->agc_mode) snprintf(b, sizeof b, "AGC %d", (int)(ST->agc_gain_db + 0.5f)); else snprintf(b, sizeof b, "OFF");
+    IND(E_AGCL, 50, b, CYAN, CYAN);
+    snprintf(b, sizeof b, "VOL %d", S->volume);
+    IND(E_VOL, 50, b, CYAN, CYAN);
+    snprintf(b, sizeof b, "FLT %d-%d", S->bw_lo[S->mode], S->bw_hi[S->mode]);
+    int fw = 480 - 28 - x - 2;
+    IND(E_FLT, fw, b, s_flt_focus ? YELLOW : CYAN, s_flt_focus ? YELLOW : CYAN);
+#undef IND
+    s_ind_x[E_BAT] = 480 - 26; s_ind_w[E_BAT] = 24;
+    draw_battery(480 - 26, 4);
+}
+
+static int smx(float dbm)                       /* S-meter scale: S1 = -121 dBm .. +40 = -33 dBm */
+{
+    float v = (dbm + 127.0f) / (127.0f - 33.0f);
+    if (v < 0) v = 0; else if (v > 1) v = 1;
+    return (int)(v * 176.0f);
+}
+
+static void draw_header(void)
+{
+    char b[40];
+    if (s_full) {
+        gfx_fill(0, HDR_Y, 480, CONT_Y - HDR_Y, BG);
+        gfx_rect(SM_X, SM_Y, SM_W, SM_H, GRID);
+        static const struct { const char *t; float dbm; } L[] = {
+            { "S", -127 }, { "1", -121 }, { "3", -109 }, { "5", -97 }, { "7", -85 }, { "9", -73 }, { "+20", -53 }, { "+40", -33 } };
+        for (unsigned i = 0; i < sizeof L / sizeof L[0]; ++i)
+            gfx_text(SM_X + 6 + smx(L[i].dbm) - (i ? tiny_w(L[i].t) / 2 : 0), SM_Y + 3, &font_tiny, L[i].t, L[i].dbm > -73 ? RED : FG, BG);
+        gfx_text(SM_X + 192, SM_Y + 3, &font_tiny, "SNR", FG, BG);
+        gfx_fill(0, CONT_Y - 3, 480, 1, GRID);
+    }
+    int w = smx(ST->smeter_dbm);
+    snprintf(b, sizeof b, "%d", w);
+    if (changed(E_SMETER, b)) {
+        int s9 = smx(-73);
+        for (int i = 0; i < 180; i += 3) {
+            gfx_color_t c = i < w ? (i < s9 ? GREEN : RED) : RGB(40, 40, 48);
+            gfx_fill(SM_X + 6 + i, SM_Y + 22, 2, 12, c);
+        }
+    }
+    snprintf(b, sizeof b, "%d", (int)(ST->snr_db + 0.5f));
+    if (changed(E_SNR, b)) gfx_text_field(SM_X + 196, SM_Y + 20, &font_small, b, 3, FG, BG);
+
+    uint32_t f = S->freq_hz;
+    if (f >= 1000000000u) snprintf(b, sizeof b, "%u.%03u.%02u", (unsigned)(f / 1000000u), (unsigned)(f / 1000u % 1000u), (unsigned)(f / 10u % 100u));
+    else snprintf(b, sizeof b, "%u.%03u.%03u", (unsigned)(f / 1000000u), (unsigned)(f / 1000u % 1000u), (unsigned)(f % 1000u));
+    if (changed(E_FREQ, b)) {
+        gfx_fill(SM_X + SM_W + 2, FQ_Y, FQ_RIGHT - (SM_X + SM_W + 2), 42, BG);
+        int tw = gfx_text_width(&font_big, b);
+        gfx_text(FQ_RIGHT - tw, FQ_Y, &font_big, b, FREQ_C, BG);
+    }
+    static const char *const OUTN[] = { "HP", "SPK", "BOTH" };
+    snprintf(b, sizeof b, "%s", OUTN[S->out]);
+    if (changed(E_ICON, b)) {
+        gfx_fill(ICON_X, FQ_Y, 24, 26, BG);
+        /* headphones: arc approximated by a box; speaker: small cone */
+        if (S->out != OUT_SPK) { gfx_rect(ICON_X + 4, FQ_Y + 1, 14, 8, GREEN); gfx_fill(ICON_X + 3, FQ_Y + 6, 4, 6, GREEN); gfx_fill(ICON_X + 15, FQ_Y + 6, 4, 6, GREEN); }
+        if (S->out != OUT_HP) { gfx_fill(ICON_X + 4, FQ_Y + 17, 5, 6, FG); gfx_fill(ICON_X + 9, FQ_Y + 14, 3, 12, FG); }
+    }
+    bool flash = (int32_t)(ST->saved_flash_ms - ST->now_ms) > 0;
+    snprintf(b, sizeof b, "%d%d", ST->dirty_settings, flash);
+    if (changed(E_DOT, b)) gfx_fill(ICON_X + 6, FQ_Y + 32, 10, 8, ST->dirty_settings ? ORANGE : flash ? GREEN : BG);
+}
+
+static const char *const BTN_T[6] = { "HARD", "AUDIO", "VISUAL", "NR", "MODE", "BAND" };
+static void draw_buttons(void)
+{
+    char b[16];
+    snprintf(b, sizeof b, "%d%d", (int)s_view, S->nr_on);
+    if (!changed(E_BTNS, b)) return;
+    for (int i = 0; i < 6; ++i) {
+        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
+                  (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && s_view == V_MODE) || (i == 5 && s_view == V_BAND);
+        int x = i * BTN_W;
+        gfx_fill(x + 1, BTN_Y, BTN_W - 2, BTN_H, on ? BTN_ON : BTN_BG);
+        gfx_rect(x + 1, BTN_Y, BTN_W - 2, BTN_H, RGB(170, 175, 190));
+        int w = gfx_text_width(&font_med, BTN_T[i]);
+        gfx_text(x + (BTN_W - w) / 2, BTN_Y + 15, &font_med, BTN_T[i], FG, on ? BTN_ON : BTN_BG);
+    }
+}
+
+/* ---------------------------------------------------------------- content */
+static void draw_content(void)
+{
+    if (s_view == V_MAIN) { draw_main_content(s_content_dirty); s_content_dirty = false; return; }
+    if (!s_content_dirty) return;
+    s_content_dirty = false;
+    switch (s_view) {
+    case V_HARD:   title("HARD SETTING"); break;
+    case V_AUDIO:  title("AUDIO SETTING"); break;
+    case V_VISUAL: title("VISUAL SETTING"); break;
+    case V_MODE:   title("SELECT MODE"); break;
+    case V_CLOCK:  title("CLOCK SETTING (UTC)"); break;
+    case V_BAND: {
+        char t[32]; snprintf(t, sizeof t, "BAND PAGE %d OF %d", s_band_page + 1, (int)(SET_NMEM / 10));
+        title(t);
+        for (int i = 0; i < 10; ++i) draw_mem(s_band_page * 10 + i);
+        return; }
+    case V_KEYPAD: draw_keypad(); return;
+    default: return;
+    }
+    int n; tiles(s_view, &n);
+    for (int i = 0; i < n; ++i) draw_tile(s_view, i);
+}
+
+void ui_draw(void)
+{
+    draw_top();
+    draw_header();
+    draw_content();
+    draw_buttons();
+    s_full = false;
+}
+
+void ui_full_redraw(void)
+{
+    s_full = true; s_content_dirty = true;
+    gfx_fill(0, 0, 480, 320, BG);
+    ui_draw();
+}
+
+void ui_init(settings_t *s, ui_status_t *st, spec_t *spec)
+{
+    S = s; ST = st; SP = spec;
+    s_view = V_MAIN; s_sel = -1; s_ndec = 0;
+    ui_full_redraw();
+}
+
+void ui_spectrum_updated(void) { s_spec_dirty = true; }
+bool ui_in_menu(void) { return s_view != V_MAIN; }
+
+void ui_decode_line(const char *line)
+{
+    if (s_ndec == DEC_LINES) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_LINES - 1)); s_ndec--; }
+    snprintf(s_dec[s_ndec++], sizeof s_dec[0], "%s", line);
+    s_dec_dirty = true;
+}
+void ui_clear_decodes(void) { s_ndec = 0; s_dec_dirty = true; }
+
+/* ---------------------------------------------------------------- events */
+static void go(view_t v)
+{
+    s_view = (s_view == v) ? V_MAIN : v;
+    s_sel = -1; s_flt_focus = false;
+    s_content_dirty = true;
+    if (s_view == V_CLOCK) {
+        int64_t t = ST->utc_ms / 1000;
+        s_clock[0] = (int)((t / 3600) % 24); s_clock[1] = (int)((t / 60) % 60); s_clock[2] = (int)(t % 60);
+    }
+    if (s_view == V_BAND) s_band_page = 0;
+    if (s_view == V_KEYPAD) s_keys[0] = 0;
+}
+
+static int hit_tile(int x, int y, int n)
+{
+    for (int i = 0; i < n; ++i) {
+        int tx, ty; tile_rect(i, &tx, &ty);
+        if (x >= tx && x < tx + TILE_W && y >= ty && y < ty + TILE_H) return i;
+    }
+    return -1;
+}
+
+static void retile(int old, int now)
+{
+    if (old >= 0) draw_tile(s_view, old);
+    if (now >= 0) draw_tile(s_view, now);
+}
+
+static ui_action_t tap_menu(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    int n; const tile_t *t = tiles(s_view, &n);
+    int i = hit_tile(x, y, n);
+    if (i < 0) return a;
+    const tile_t *ti = &t[i];
+    int old = s_sel; s_sel = i;
+    switch (ti->kind) {
+    case T_TOGGLE: tset(ti, !tget(ti)); break;
+    case T_DECODER: S->decoder = (uint8_t)((S->decoder + 1) % DEC_COUNT); break;
+    case T_MODESEL: {
+        S->mode = (uint8_t)ti->act;
+        s_content_dirty = true;                  /* active bars on several tiles */
+        break; }
+    case T_ACTION:
+        if (ti->act == UIA_SET_CLOCK) { a.kind = UIA_SET_CLOCK; a.arg = s_clock[0] * 3600 + s_clock[1] * 60 + s_clock[2]; }
+        break;
+    default: break;
+    }
+    retile(old, i);
+    return a;
+}
+
+static ui_action_t tap_keypad(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    for (int i = 0; i < 16; ++i) {
+        int kx, ky, w, h; key_rect(i, &kx, &ky, &w, &h);
+        if (x < kx || x >= kx + w || y < ky || y >= ky + h) continue;
+        size_t n = strlen(s_keys);
+        const char *k = KEYS[i];
+        if (!strcmp(k, "X")) { go(V_KEYPAD); return a; }
+        if (!strcmp(k, "CLR")) s_keys[0] = 0;
+        else if (!strcmp(k, "<")) { if (n) s_keys[n - 1] = 0; }
+        else if (!strcmp(k, "MHz") || !strcmp(k, "kHz")) {
+            double v = atof(s_keys) * (k[0] == 'M' ? 1e6 : 1e3);
+            if (v >= 50000.0 && v <= 2e9) S->freq_hz = (uint32_t)(v + 0.5);
+            go(V_KEYPAD);
+            return a;
+        } else if (n < 12) { s_keys[n] = k[0]; s_keys[n + 1] = 0; }
+        char t[40]; snprintf(t, sizeof t, "FREQUENCY: %s_", s_keys);
+        gfx_fill(0, CONT_Y + 2, 480, 17, BG);
+        int w2 = gfx_text_width(&font_small, t);
+        gfx_text((480 - w2) / 2, CONT_Y + 2, &font_small, t, FG, BG);
+        return a;
+    }
+    return a;
+}
+
+static ui_action_t tap(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (y >= BTN_Y) {                                    /* bottom buttons */
+        int b = x / BTN_W;
+        if (b == 0) go(V_HARD); else if (b == 1) go(V_AUDIO); else if (b == 2) go(V_VISUAL);
+        else if (b == 3) S->nr_on ^= 1; else if (b == 4) go(V_MODE); else if (b == 5) go(V_BAND);
+        return a;
+    }
+    if (y < TOP_H) {                                     /* indicator boxes */
+        for (int e = E_SQL; e <= E_FLT; ++e) {
+            if (x < s_ind_x[e] || x >= s_ind_x[e] + s_ind_w[e]) continue;
+            switch (e) {
+            case E_SQL: S->sql_on ^= 1; break;
+            case E_NB:  S->nb_on ^= 1; break;
+            case E_NR:  S->nr_on ^= 1; break;
+            case E_AGC: S->agc_mode = (uint8_t)((S->agc_mode + 1) % AGC_COUNT); break;
+            case E_ANT: S->ant_hiz ^= 1; break;
+            case E_PRE: S->preamp ^= 1; break;
+            case E_MODE: go(V_MODE); break;
+            case E_FLT: s_flt_focus = !s_flt_focus; break;
+            default: break;
+            }
+        }
+        return a;
+    }
+    if (y < CONT_Y) {
+        if (x < SM_X + SM_W) go(V_HARD);                 /* stock: signal level -> HARD */
+        else if (x < ICON_X) go(V_KEYPAD);              /* stock: frequency -> direct entry */
+        else S->out = (uint8_t)((S->out + 2) % 3);       /* output icon cycles */
+        return a;
+    }
+    switch (s_view) {
+    case V_MAIN: {
+        int hs, hw, ys, ysc, yw, yd;
+        int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
+        if (dec && y >= yd) { a.kind = UIA_CLEAR_DECODES; ui_clear_decodes(); }
+        else if (y >= ys && y < yd) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }
+        return a; }
+    case V_BAND: {
+        int i = hit_tile(x, y, 10);
+        if (i >= 0 && S->mem[s_band_page * 10 + i].used) { a.kind = UIA_RECALL_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
+        return a; }
+    case V_KEYPAD: return tap_keypad(x, y);
+    default: return tap_menu(x, y);
+    }
+}
+
+static ui_action_t long_press(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (y >= BTN_Y && x < BTN_W) { s_view = V_MAIN; go(V_CLOCK); return a; }       /* stock: long HARD -> CLOCK */
+    if (s_view == V_BAND && y >= CONT_Y && y < BTN_Y) {
+        int i = hit_tile(x, y, 10);
+        if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
+        return a;
+    }
+    if (s_view == V_MAIN && y >= CONT_Y && y < BTN_Y && ST->hz_per_col > 0) {      /* tune to the tapped signal */
+        int hs, hw, ys, ysc, yw, yd;
+        spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
+        if (y >= ys && y < yd) {
+            double f = ST->lo_hz + (x - 240) * (double)ST->hz_per_col;
+            uint32_t st = ui_steps[S->step_i] < 1000 ? ui_steps[S->step_i] : 1000;
+            if (f > 50000) S->freq_hz = (uint32_t)(f / st + 0.5) * st;
+        }
+    }
+    return a;
+}
+
+ui_action_t ui_touch(int x, int y, bool down)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (down && !s_down) {
+        s_down = true; s_dx = x; s_dy = y; s_down_ms = ST->now_ms; s_long_done = false;
+    } else if (down && s_down) {
+        if (!s_long_done && ST->now_ms - s_down_ms >= 800u && abs(x - s_dx) < 20 && abs(y - s_dy) < 20) {
+            s_long_done = true;
+            a = long_press(s_dx, s_dy);
+        }
+    } else if (!down && s_down) {
+        s_down = false;
+        if (!s_long_done) a = tap(s_dx, s_dy);
+    }
+    return a;
+}
+
+void ui_tick(void) {}
+
+ui_action_t ui_encoders(int dt, int dv)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (s_view == V_KEYPAD) return a;
+    if (s_flt_focus) {
+        int m = S->mode;
+        int stepw = m == DM_WFM ? 500 : 50;
+        S->bw_hi[m] = (int16_t)(S->bw_hi[m] + dv * stepw);
+        S->bw_lo[m] = (int16_t)(S->bw_lo[m] + dt * 50);
+        settings_sanitize(S);
+        return a;
+    }
+    if (dv) {
+        if (s_view == V_MAIN || s_view == V_BAND || s_sel < 0) {
+            int v = S->volume + dv; S->volume = (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
+        } else {
+            int n; const tile_t *t = tiles(s_view, &n);
+            if (t && s_sel < n && (t[s_sel].kind == T_INT || t[s_sel].kind == T_ENUM || t[s_sel].kind == T_TOGGLE)) {
+                const tile_t *ti = &t[s_sel];
+                int32_t v = tget(ti) + dv * ti->step;
+                if (ti->kind == T_ENUM) { int32_t span = ti->mx - ti->mn + 1; v = ti->mn + ((v - ti->mn) % span + span) % span; }
+                tset(ti, v);
+                draw_tile(s_view, s_sel);
+            } else if (t && s_sel < n && t[s_sel].kind == T_DECODER) {
+                S->decoder = (uint8_t)((S->decoder + DEC_COUNT + (dv > 0 ? 1 : -1)) % DEC_COUNT);
+                draw_tile(s_view, s_sel);
+            }
+        }
+    }
+    if (dt) {
+        if (s_view == V_BAND) {
+            int p = s_band_page + (dt > 0 ? 1 : -1), np = (int)(SET_NMEM / 10);
+            s_band_page = (p % np + np) % np;
+            s_content_dirty = true;
+        } else {
+            int32_t mult = (dt > 2 || dt < -2) ? 10 : 1;             /* acceleration */
+            int64_t st = ui_steps[S->step_i];
+            int64_t f = (int64_t)S->freq_hz + (int64_t)dt * mult * st;
+            f -= f % st;
+            if (f < 50000) f = 50000;
+            if (f > 2000000000) f = 2000000000;
+            S->freq_hz = (uint32_t)f;
+        }
+    }
+    return a;
+}
+
+ui_action_t ui_knob_button(int knob, ui_btn_t ev)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (knob == 3 && ev == UIB_LONG && s_view == V_MAIN) { a.kind = UIA_RESET_SETTINGS; return a; }   /* manual §6.1 */
+    if (s_view != V_MAIN || s_flt_focus) {                             /* stock: a knob press leaves a menu */
+        if (ev == UIB_SHORT) { s_view = V_MAIN; s_flt_focus = false; s_sel = -1; s_content_dirty = true; }
+        return a;
+    }
+    if (knob == 1) {
+        if (ev == UIB_SHORT) S->step_i = (uint8_t)((S->step_i + 1) % 7);
+        else if (ev == UIB_LONG) {                                     /* AM -> USB -> LSB -> AM (bench) */
+            S->mode = S->mode == DM_AM ? DM_USB : S->mode == DM_USB ? DM_LSB : DM_AM;
+        }
+    } else if (knob == 2) {
+        if (ev == UIB_SHORT) S->out = (uint8_t)((S->out + 2) % 3);   /* SPK -> HP -> BOTH */
+        else if (ev == UIB_LONG) a.kind = UIA_SAVE_NOW;
+    }
+    return a;
+}

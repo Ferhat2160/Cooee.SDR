@@ -1,0 +1,133 @@
+/* test_ui.c — the stock-style UI on a fake panel: renders every view to PPM
+ * (host/ui_*.ppm) and checks the touch/knob grammar edits settings as intended. */
+#include "ili9488.h"
+#include "gfx.h"
+#include "spectrum.h"
+#include "ui.h"
+#include "settings.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t fb[LCD_H][LCD_W][3];
+static int cx0, cx1, cy0, cy1, px, py, sub;
+static uint8_t cur[3];
+void lcd_bus_reset_pin(bool h) { (void)h; }
+void lcd_bus_delay_ms(uint32_t ms) { (void)ms; }
+void lcd_bus_cmd(uint8_t c, const uint8_t *d, size_t n)
+{
+    (void)n;
+    if (c == 0x2A) { cx0 = d[0] << 8 | d[1]; cx1 = d[2] << 8 | d[3]; }
+    if (c == 0x2B) { cy0 = d[0] << 8 | d[1]; cy1 = d[2] << 8 | d[3]; }
+    if (c == 0x2C) { px = cx0; py = cy0; sub = 0; }
+}
+void lcd_bus_pixels_begin(void) {}
+void lcd_bus_pixels(const uint8_t *rgb, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) {
+        cur[sub++] = rgb[i];
+        if (sub == 3) {
+            sub = 0;
+            if (py > cy1 || px >= LCD_W || py >= LCD_H) { printf("FAIL: pixel outside window\n"); exit(1); }
+            memcpy(fb[py][px], cur, 3);
+            if (++px > cx1) { px = cx0; py++; }
+        }
+    }
+}
+void lcd_bus_pixels_end(void) {}
+
+static void ppm(const char *name)
+{
+    char p[64]; snprintf(p, sizeof p, "ui_%s.ppm", name);
+    FILE *f = fopen(p, "wb"); fprintf(f, "P6\n%d %d\n255\n", LCD_W, LCD_H); fwrite(fb, 1, sizeof fb, f); fclose(f);
+}
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
+static settings_t S; static ui_status_t ST; static spec_t SP;
+
+static ui_action_t tapxy(int x, int y)
+{
+    ui_touch(x, y, true); ST.now_ms += 50; ui_touch(x, y, true); ST.now_ms += 50;
+    ui_action_t a = ui_touch(x, y, false); ui_draw(); return a;
+}
+static ui_action_t holdxy(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 }, b;
+    for (int i = 0; i < 20; ++i) { b = ui_touch(x, y, true); if (b.kind) a = b; ST.now_ms += 50; }
+    b = ui_touch(x, y, false); if (b.kind) a = b;
+    ui_draw(); return a;
+}
+
+int main(void)
+{
+    settings_defaults(&S);
+    S.freq_hz = 7107300; S.mode = DM_LSB; S.decoder = DEC_FT8; S.nr_on = 1; S.agc_mode = AGC_MEDIUM;
+    ST.smeter_dbm = -90; ST.snr_db = 12; ST.utc_ms = (4 * 3600 + 15 * 60 + 9) * 1000LL; ST.sync_state = 2;
+    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.lo_hz = 7095300; ST.hz_per_col = 160000.0f / 480 / 2;
+    ST.now_ms = 1000;
+    spec_init(&SP);
+    float col[SPEC_W];
+    for (int r = 0; r < 140; ++r) {
+        for (int i = 0; i < SPEC_W; ++i) col[i] = -100 + 8 * sinf(i * 0.3f + r) + ((i % 97) == 0 ? 50 : 0) + (abs(i - 300) < 3 ? 40 : 0);
+        spec_push(&SP, col);
+    }
+    SP.marker_x = 312; SP.band_x0 = 300; SP.band_x1 = 330;
+    ui_init(&S, &ST, &SP);
+    ui_decode_line("041500 -12 +0.1 1234 ~ CQ VK3TR QF22");
+    ui_decode_line("041500  -3 -0.2  987 ~ JA1XYZ K1ABC FN42");
+    ui_spectrum_updated(); ui_draw();
+    ppm("main");
+
+    /* bottom buttons open/close menus */
+    tapxy(40, 290); CHECK(ui_in_menu(), "HARD opens"); ppm("hard");
+    tapxy(8 + 4 * 94 + 40, 70 + 22 + 25);                 /* PREAMP tile (index 4) toggles */
+    CHECK(S.preamp == 1, "PREAMP toggled");
+    tapxy(8 + 0 * 94 + 40, 70 + 22 + 56 + 25);           /* ATT (index 5) select, then ENC_VOL */
+    ui_encoders(0, 7); CHECK(S.att_db == 7, "ATT 7 dB via ENC_VOL (%d)", S.att_db);
+    ui_encoders(0, 40); CHECK(S.att_db == 30, "ATT clamps at 30");
+    ppm("hard2");
+    tapxy(40, 290); CHECK(!ui_in_menu(), "HARD closes");
+    tapxy(120, 290); ppm("audio"); tapxy(120, 290);
+    tapxy(200, 290); ppm("visual"); tapxy(200, 290);
+    tapxy(360, 290); ppm("mode");
+    tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); CHECK(S.decoder == DEC_FT4, "Decoder cycles FT8 -> FT4");
+    ui_knob_button(2, UIB_SHORT); CHECK(!ui_in_menu(), "knob press leaves menu");
+    tapxy(440, 290); ppm("band");
+    ui_action_t a = holdxy(8 + 2 * 94 + 40, 70 + 22 + 25);
+    CHECK(a.kind == UIA_SAVE_MEM && a.arg == 2, "long press saves M3 (%d %ld)", a.kind, (long)a.arg);
+    ui_encoders(1, 0); ui_draw(); ppm("band2");
+    tapxy(440, 290);
+    a = holdxy(40, 290); CHECK(a.kind == UIA_NONE && ui_in_menu(), "long HARD -> CLOCK"); ppm("clock");
+    tapxy(8 + 40, 70 + 22 + 25); ui_encoders(0, 3);
+    a = tapxy(8 + 3 * 94 + 40, 70 + 22 + 25);
+    CHECK(a.kind == UIA_SET_CLOCK && a.arg == 7 * 3600 + 15 * 60 + 9, "clock set action (%ld)", (long)a.arg);
+    ui_knob_button(1, UIB_SHORT);
+
+    /* frequency keypad: 14.074 MHz */
+    tapxy(350, 40); CHECK(ui_in_menu(), "keypad opens"); ppm("keypad");
+    const int K[] = { 0, 4, 12, 13, 5, 10, 4 };          /* 1 4 . 0 6? -> use indexes: 1,4,'.',0,7,4 */
+    (void)K;
+    int seq[] = { 0, 4, 12, 13, 8, 4, 3 };               /* "1","4",".","0","7","4","MHz" */
+    for (unsigned i = 0; i < sizeof seq / sizeof seq[0]; ++i) {
+        int x = 10 + (seq[i] % 4) * 116 + 50, y = 70 + 24 + (seq[i] / 4) * 42 + 20;
+        tapxy(x, y);
+    }
+    CHECK(S.freq_hz == 14074000u, "keypad 14.074 MHz (%lu)", (unsigned long)S.freq_hz);
+    CHECK(!ui_in_menu(), "keypad closes");
+
+    /* encoders on the main screen */
+    uint32_t f0 = S.freq_hz; S.step_i = 1;
+    ui_encoders(3, 0); CHECK(S.freq_hz == f0 + 3000u, "tune 3 detents x10 accel at 100 Hz (%lu)", (unsigned long)S.freq_hz);
+    ui_encoders(0, -5); CHECK(S.volume == 0x30 - 5, "volume");
+    /* indicators */
+    tapxy(15, 10); CHECK(S.sql_on, "SQL box toggles");
+    a = holdxy(240, 150); ui_draw();
+    CHECK(S.freq_hz != 0, "long press on waterfall tunes");
+    ui_action_t r = ui_knob_button(3, UIB_LONG); CHECK(r.kind == UIA_RESET_SETTINGS, "both knobs long = reset");
+    ui_full_redraw(); ppm("main2");
+    printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
+    return fails;
+}

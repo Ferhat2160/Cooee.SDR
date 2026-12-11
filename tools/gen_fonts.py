@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate ui/fonts_gen.c — 4-bit anti-aliased bitmap fonts from DejaVu (Bitstream
 Vera licence, permissive; notice in ui/FONTS-LICENSE.txt).
+   FONT_TINY   DejaVu Sans Mono 11 px   (indicator boxes, menu tiles)
    FONT_SMALL  DejaVu Sans Mono 15 px   (text, decoder lines)
    FONT_MED    DejaVu Sans Mono Bold 20 px (labels, mode)
    FONT_BIG    DejaVu Sans Mono Bold 34 px, digits and '.' only (frequency)
@@ -8,7 +9,8 @@ Run: python3 tools/gen_fonts.py > ui/fonts_gen.c"""
 from PIL import Image, ImageDraw, ImageFont
 
 D = '/usr/share/fonts/truetype/dejavu/'
-SPECS = [('font_small', D + 'DejaVuSansMono.ttf', 15, ''.join(map(chr, range(32, 127)))),
+SPECS = [('font_tiny',  D + 'DejaVuSansMono.ttf', 11, ''.join(map(chr, range(32, 127)))),
+         ('font_small', D + 'DejaVuSansMono.ttf', 15, ''.join(map(chr, range(32, 127)))),
          ('font_med',   D + 'DejaVuSansMono-Bold.ttf', 20, ''.join(map(chr, range(32, 127)))),
          ('font_big',   D + 'DejaVuSansMono-Bold.ttf', 34, ' .0123456789')]
 
