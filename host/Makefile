@@ -26,16 +26,21 @@ test_msi001: test_msi001.c ../drivers/msi001.c
 
 test_timesync: test_timesync.c ../decoders/utc_clock.c ../decoders/ft8_timesync.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
+# ap_nr.c is #included by the test (gain hook for shadow filtering)
+AP_SRC  = ../dsp/audio_proc.c ../dsp/noise_blanker.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
+test_audio_proc: test_audio_proc.c $(AP_SRC) ../dsp/ap_nr.c ../dsp/audio_proc.h ../dsp/noise_blanker.h
+	$(CC) $(CFLAGS) test_audio_proc.c $(AP_SRC) -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 	$(CC) $(CFLAGS) $^ $(FT8_SRC) -lm -o $@
-test: test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync
+test: test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc
 	./test_console
 	./test_input
 	./test_display
 	./test_frontend
 	./test_msi001
 	./test_timesync
+	./test_audio_proc
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 clean:
-	rm -f test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001
+	rm -f test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc
 .PHONY: all test clean
