@@ -55,3 +55,10 @@ void codec_set_iq_gain(uint8_t pga)
 }
 
 void codec_mute(bool on) { codec_write(10, on ? 0x040 : 0x000); }
+
+void codec_set_output(codec_out_t out)
+{
+    /* stock: mode 0 -> 0x011 (0x0800876c), 1 -> 0x022, 2 -> 0x033 (0x08009012) */
+    uint16_t n = out == CODEC_OUT_HP ? 1u : out == CODEC_OUT_SPK ? 2u : 3u;
+    codec_write(13, (uint16_t)(n << 4 | n));
+}

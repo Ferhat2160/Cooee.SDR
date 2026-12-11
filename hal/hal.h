@@ -41,15 +41,18 @@ void     touch_bus_init(void);
 extern encoder_t g_enc_tune, g_enc_vol;
 void     input_init(bool reverse_tune, bool reverse_vol);
 int32_t  input_take(encoder_t *e);          /* detents since last call, IRQ-safe */
-bool     input_enc_button(void);            /* PA1, true = pressed */
+void     knob_adc_init(void);                /* PA1 = ADC1 ch17 (knob-button ladder) */
+uint16_t knob_adc_read(void);               /* 16-bit; classify with knob_code() */
 bool     input_power_button(void);          /* PC13 WAKEUP level (polarity TBC on bench) */
 
 /* ---- DFU bootloader entry (hal/dfu_boot.c) ---- */
 void     dfu_boot_check(void);       /* first thing in main: PA1 held (or dfu_reboot) -> ROM DFU */
 void     dfu_reboot(void);           /* restart straight into the ROM DFU bootloader */
+const char *dfu_boot_pa1_reads(void);/* "1 1 1": what the power-on check read */
 
 /* ---- USB serial log + console (hal/usb_cdc.c) ---- */
 void     usb_init(void);             /* after board_init (needs SysTick) */
 void     usb_tick_1khz(void);        /* from SysTick */
 void     usb_log_write(const char *s, unsigned n);
+bool     usb_take_request(int *cmd, int32_t *arg, int32_t *arg2);   /* console radio command (ui/console.h cmd_t) */
 #endif

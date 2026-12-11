@@ -25,6 +25,13 @@ void    enc_edge(encoder_t *e, uint8_t ab);          /* ISR: A = bit0, B = bit1 
 /* Main loop: whole detents since last call (signed). */
 int32_t enc_take_detents(encoder_t *e);
 
+/* Knob push buttons: a resistor ladder on PA1 read by ADC1 channel 17 (16-bit,
+ * oversampled), classified as stock 0x08009748 does:
+ *   20000..23000 -> 2,  37000..41000 -> 1,  10000..19000 -> 3,  else 0 (none).
+ * Bench (2026-12-12): idle ~800, tuning knob ~39200 (1), volume knob ~20900 (2),
+ * both ~17100 (3). */
+int knob_code(uint16_t adc);
+
 /* Debounced push button with short / long press. */
 typedef enum { BTN_NONE = 0, BTN_SHORT, BTN_LONG } btn_event_t;
 typedef struct {

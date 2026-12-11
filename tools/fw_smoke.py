@@ -18,6 +18,7 @@ img = open(binf, 'rb').read()
 
 RCC, PWR, GPIOA, GPIOC, RTC_BKP0R = 0x58024400, 0x58024800, 0x58020000, 0x58020800, 0x58004050
 OTG = 0x40080000                      # USB2_OTG_FS
+ADC1 = 0x40022000
 ROM, ROM_SP, ROM_ENTRY = 0x1FF09800, 0x2001fff0, 0x1FF0A001   # fake ROM bootloader vector
 
 def make_emu(pa1_held=False, bkp0=0):
@@ -50,6 +51,9 @@ def make_emu(pa1_held=False, bkp0=0):
         elif addr == GPIOA + 0x10: wr32(addr, 0 if pa1_held else 1 << 1)                                   # PA1 encoder button
         elif addr == OTG + 0x10: wr32(addr, (rd32(addr) & ~0x31) | (1 << 31))                              # GRSTCTL: AHBIDL, resets done
         elif addr == OTG + 0x40: wr32(addr, 0x4F54330A)                                                    # GSNPSID 3.30a (H743)
+        elif addr == ADC1 + 0x08: wr32(addr, rd32(addr) & ~((1 << 31) | (1 << 2)))                        # ADC CR: ADCAL/ADSTART done
+        elif addr == ADC1 + 0x00: wr32(addr, rd32(addr) | 0x5)                                             # ADC ISR: ADRDY, EOC
+        elif addr == ADC1 + 0x40: wr32(addr, 65000)                                                        # ADC DR: no knob pressed
     def on_write(uc, acc, addr, size, val, ud):
         regs[addr] = val
         orw[addr] = orw.get(addr, 0) | val
@@ -134,7 +138,7 @@ stock_codec = [(0,0x1ff),(49,6),(1,0x10d),(2,0x1bf),(3,0x6f),(4,0x10),(6,0),(7,0
 check('codec init == stock sequence', codec[:len(stock_codec)] == stock_codec, True)
 msi = ['%06x' % a for k, a, b in log if k == 'MSI']
 check('MSI001 init == stock', msi[:9], ['063000','014001','201982','000003','000004','000205','1f4286','023e10','014001'])
-print('  MSI001 tune words for 14.062 MHz LO:', ' '.join(msi[9:]))
+print('  MSI001 tune words at start-up:', ' '.join(msi[9:]))
 print('  shift register writes:', ' '.join('%02x' % a for k, a, b in log if k == 'SR'))
 print('  band lines:', ' '.join(format(a, '06b') for k, a, b in log if k == 'BPF'))
 print('Display / touch (vs stock 1.10d):')
@@ -166,6 +170,17 @@ check('USB core: device mode forced', rd32(OTG + 0x0C) >> 30 & 1, 1)
 check('TinyUSB device stack started', mu.mem_read(syms['s_ready'], 1)[0], 1)
 check('OTG_FS IRQ 101 enabled', regs['or'].get(0xE000E100 + 4 * (101 // 32), 0) >> (101 % 32) & 1, 1)
 check('PC6 power hold output, set high', (rd32(GPIOC) >> 12 & 3, regs['or'].get(GPIOC + 0x18, 0) >> 6 & 1), (1, 1))
+print('Knob buttons: ADC1 ch17 on PA1 (vs stock 0x080095b0 / 0x08009700):')
+check('PA1 analog, no pull', (rd32(GPIOA) >> 2 & 3, rd32(GPIOA + 0x0C) >> 2 & 3), (3, 0))
+check('ADC12 CCR CKMODE', rd32(0x40022308) >> 16 & 3, 3)
+check('ADC1 CFGR2 (oversampling)', hex(rd32(ADC1 + 0x10)), hex(0x4000c1))
+check('ADC1 PCSEL ch17', hex(rd32(ADC1 + 0x1C)), hex(1 << 17))
+check('ADC1 SMPR2 ch16/17 = 7', hex(rd32(ADC1 + 0x18) >> 18 & 0x3f), hex(0x3f))
+check('ADC1 SQR1 (ch17)', hex(rd32(ADC1 + 0x30)), hex(0x440))
+check('ADC1 CFGR resolution 16-bit', rd32(ADC1 + 0x0C) & 0x1c, 0)
+print('Audio output (vs stock 0x08008ffc):')
+r13 = [b & 0x1ff for k, a, b in log if k == 'CODEC' and (a & 0x7f) == 13]
+check('codec R13 init then speaker selector', [hex(v) for v in r13], [hex(0x0de), hex(0x022)])
 print('DFU entry (vs stock 0x08007a34 -> 0x0800e2ac):')
 r = boot_to_rom(pa1_held=True)
 check('PA1 held at boot -> ROM bootloader', r.get('jumped'), True)

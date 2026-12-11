@@ -62,9 +62,8 @@ void board_init(void)
     for (uint32_t p = 10; p <= 15; ++p) mode(GPIOE, p, 1);
     set(GPIOE, 0, 0); mode(GPIOE, 0, 1);
     set(GPIOE, 1, 0); mode(GPIOE, 1, 1);
-    /* encoders PC0..PC3, button PA1: inputs with pull-ups (hardware TBC) */
+    /* encoders PC0..PC3: inputs with pull-ups (PA1, the knob ladder, is set up by input.c) */
     for (uint32_t p = 0; p <= 3; ++p) { mode(GPIOC, p, 0); pull(GPIOC, p, 1); }
-    mode(GPIOA, 1, 0); pull(GPIOA, 1, 1);
 
     SysTick_Config(clock_cpu_hz() / 1000u);
     NVIC_SetPriority(SysTick_IRQn, 2);

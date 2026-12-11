@@ -29,6 +29,16 @@ static cring_t s_log = { s_logbuf, sizeof s_logbuf, 0, 0, 0 };
 static cline_t s_cmd;
 static bool    s_ready;
 static volatile uint32_t s_dfu_at;           /* board_millis() deadline, 0 = none */
+static volatile cmd_t    s_req;              /* radio command for the main loop, CMD_NONE = none */
+static volatile int32_t  s_req_arg, s_req_arg2;
+
+bool usb_take_request(int *cmd, int32_t *arg, int32_t *arg2)
+{
+    if (s_req == CMD_NONE) return false;
+    *arg = s_req_arg; *arg2 = s_req_arg2; *cmd = (int)s_req;
+    s_req = CMD_NONE;
+    return true;
+}
 
 uint32_t tusb_time_millis_api(void) { return board_millis(); }
 
@@ -84,6 +94,13 @@ static void do_command(cmd_t c)
         if (!s_dfu_at) s_dfu_at = 1;
         break;
     case CMD_UNKNOWN: reply("unknown command, type help\n"); break;
+    case CMD_BADARG:  reply("missing or out-of-range value, type help\n"); break;
+    case CMD_GAIN: case CMD_ATT: case CMD_LNA: case CMD_MIXER: case CMD_TUNE:
+    case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT:
+        if (s_req != CMD_NONE) { reply("busy, try again\n"); break; }
+        s_req_arg = s_cmd.arg; s_req_arg2 = s_cmd.arg2;
+        s_req = c;                                 /* the main loop applies it and logs the result */
+        return;                                    /* prompt follows the main loop's log line */
     default: break;
     }
     if (c != CMD_NONE) reply("> ");
@@ -93,9 +110,18 @@ void PUMP_IRQHandler(void)
 {
     tud_task();
     if (s_dfu_at && (int32_t)(board_millis() - s_dfu_at) >= 0) dfu_reboot();
-    if (!tud_cdc_connected()) return;
-
+    /* A terminal has just opened the port: wait before sending. Until the host
+     * program has set raw mode it may flush its input (pyserial does) or the
+     * tty may echo our text back, and stty opens/closes the port in between. */
+    static uint32_t s_open_at;
     char tmp[64];
+    if (!tud_cdc_connected()) { s_open_at = 0; return; }
+    if (!s_open_at) s_open_at = board_millis() | 1u;
+    if (board_millis() - s_open_at < 250u) {
+        while (tud_cdc_available()) tud_cdc_read(tmp, sizeof tmp);    /* echoes, line noise */
+        return;
+    }
+
     while (tud_cdc_available()) {
         uint32_t n = tud_cdc_read(tmp, sizeof tmp);
         for (uint32_t i = 0; i < n; ++i) {

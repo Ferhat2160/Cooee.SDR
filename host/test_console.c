@@ -55,6 +55,33 @@ int main(void)
     CHECK(feed(&c, "dfuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\r") == CMD_UNKNOWN, "overflow");
     CHECK(feed(&c, "dfu\r") == CMD_DFU, "recovers after overflow");
 
+    /* radio commands with values */
+    CHECK(feed(&c, "gain 20\r") == CMD_GAIN && c.arg == 20, "gain 20 (arg %ld)", (long)c.arg);
+    CHECK(feed(&c, "GAIN  0\r") == CMD_GAIN && c.arg == 0, "gain 0");
+    CHECK(feed(&c, "gain 60\r") == CMD_BADARG, "gain out of range");
+    CHECK(feed(&c, "gain\r") == CMD_BADARG, "gain without value");
+    CHECK(feed(&c, "gain -5\r") == CMD_BADARG, "negative");
+    CHECK(feed(&c, "att 31\r") == CMD_ATT && c.arg == 31, "att 31");
+    CHECK(feed(&c, "att 32\r") == CMD_BADARG, "att 32");
+    CHECK(feed(&c, "lna on\r") == CMD_LNA && c.arg == 1, "lna on");
+    CHECK(feed(&c, "mixer OFF\r") == CMD_MIXER && c.arg == 0, "mixer OFF");
+    CHECK(feed(&c, "lna maybe\r") == CMD_BADARG, "lna bad value");
+    CHECK(feed(&c, "tune 7074\r") == CMD_TUNE && c.arg == 7074, "tune 7074");
+    CHECK(feed(&c, "tune 99999999999\r") == CMD_BADARG, "tune overflow");
+    CHECK(feed(&c, "dfu now\r") == CMD_UNKNOWN, "dfu with junk still refused");
+    CHECK(feed(&c, "tone on\r") == CMD_TONE && c.arg == 1, "tone on");
+    CHECK(feed(&c, "spk off\r") == CMD_SPK && c.arg == 0, "spk off");
+    CHECK(feed(&c, "codec 52 0x1bf\r") == CMD_CODEC && c.arg == 52 && c.arg2 == 0x1bf, "codec hex");
+    CHECK(feed(&c, "codec 0x34 447\r") == CMD_CODEC && c.arg == 52 && c.arg2 == 447, "codec dec");
+    CHECK(feed(&c, "codec 52\r") == CMD_BADARG, "codec one arg");
+    CHECK(feed(&c, "codec 80 1\r") == CMD_BADARG, "codec reg range");
+    CHECK(feed(&c, "codec 1 0x200\r") == CMD_BADARG, "codec value range");
+    CHECK(feed(&c, "gain 0x\r") == CMD_BADARG, "bare 0x");
+    CHECK(feed(&c, "out spk\r") == CMD_OUT && c.arg == 1, "out spk");
+    CHECK(feed(&c, "OUT Both\r") == CMD_OUT && c.arg == 2, "out both");
+    CHECK(feed(&c, "out hp\r") == CMD_OUT && c.arg == 0, "out hp");
+    CHECK(feed(&c, "out loud\r") == CMD_BADARG, "out bad");
+
     printf("console: %s\n", fails ? "FAILED" : "ring + commands OK");
     return fails != 0;
 }

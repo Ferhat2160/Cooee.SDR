@@ -253,10 +253,11 @@ traced to stock addresses. Unverified against the image until then.
   All 16-bit (2-byte subframes), one fixed rate each, alt setting 1 = streaming.
 
 ## 14. USB DFU entry and USB pins (disassembly of 1.10d)
-- **Boot-time DFU test, before the clock set-up:** `0x080092fc` makes PC6 and PA1
-  outputs; `0x080093a0` sets PC6 (3V3_ON power hold) and PD9 high, then waits ~250 ms
-  (`0x08002cfc`, argument 250); `0x080093c8` drives PA1 high; `0x08007a34` makes PA1 an
-  input and reads it once. **Low -> `0x0800e2ac`**: cpsid, SysTick CTRL = 0, RCC de-init
+- **Boot-time DFU test, before the clock set-up:** `0x080092fc` makes PC6 and PE1
+  outputs (literals GPIOC `0x58020800`, GPIOE `0x58021000`); `0x080093a0` sets PC6
+  (3V3_ON power hold) and PD9 high, then waits ~250 ms (`0x08002cfc`, argument 250);
+  `0x080093c8` sets PE1 (Vspk_ON, speaker amplifier) high; `0x08007a34` makes PA1
+  (GPIOA `0x58020000`) an input, no pull configured, and reads it once. **Low -> `0x0800e2ac`**: cpsid, SysTick CTRL = 0, RCC de-init
   (`0x08001830`), NVIC ICER/ICPR[0..4] = 0xffffffff, cpsie, MSP = *(0x1FF09800), jump to
   *(0x1FF09804): the STM32H7 ROM bootloader (USB DFU on PA11/PA12, `0483:df11`).
   The manual's gesture is "hold the volume encoder while switching on", so the PA1
@@ -272,3 +273,17 @@ traced to stock addresses. Unverified against the image until then.
   flash reads back over DFU (no read-out protection). The radio runs a different
   (reseller-modified, probably 1.10c-based) build, not this 1.10d image: same strings
   and USB layout, code at shifted addresses. Addresses in this document are 1.10d's.
+- **PE1 (Vspk_ON):** high at boot (`0x080093c8`), cleared at `0x08009a4e`, set again
+  at `0x08009854` followed by a 100 ms wait: high = amplifier on, as the open
+  firmware drives it. Callers of the last two not traced yet.
+
+### 14.x Knob buttons and audio output (bench 2026-12-12)
+- Knob buttons are a resistor ladder on PA1 read by ADC1 channel 17 (stock init
+  0x080095b0, read 0x08009700, decode 0x08009748: 20000..23000 -> 2,
+  37000..41000 -> 1, 10000..19000 -> 3). Measured on the owner's radio: idle ~790,
+  tuning knob 39199 (code 1), volume knob 20887 (code 2), both 17134 (code 3).
+  Reproduced with stock's ADC settings (CFGR2 0x004000C1, SMP 7, CKMODE 3, BOOST 01).
+- Audio output: stock's selector 0x08008ffc writes codec R13 = n<<4|n (0x011
+  headphones, 0x022 speaker, 0x033 both) after init (R13 = 0x0DE, R9 = 0x050).
+  On the owner's radio the codec jack-sense input never changes, so the init value
+  left the speaker silent; the selector alone gives correct output (bench-verified).

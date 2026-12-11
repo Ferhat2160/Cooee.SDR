@@ -16,4 +16,10 @@ void codec_set_volume(uint8_t vol);
 /* IQ input PGA 0..63 (0x10 = 0 dB, 0 = -12 dB stock default) */
 void codec_set_iq_gain(uint8_t pga);
 void codec_mute(bool on);
+/* Audio output (stock 0x08008ffc, manual 6.9). Stock leaves jack detection on
+ * (R9 = 0x050) but writes the same output set for both jack states into R13
+ * (R13 = n<<4 | n; bit0 = headphones, bit1 = speaker), so R13 is a plain selector.
+ * On the bench the jack-sense input never changes, so this is the only switch. */
+typedef enum { CODEC_OUT_HP = 0, CODEC_OUT_SPK = 1, CODEC_OUT_BOTH = 2 } codec_out_t;
+void codec_set_output(codec_out_t out);
 #endif

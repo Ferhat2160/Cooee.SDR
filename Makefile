@@ -69,14 +69,17 @@ filters:
 
 flash-swd: $(BUILD)/$(TARGET).elf
 	openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c "program $< verify reset exit"
+# dfu-util reports a get_status error after "leave": the chip restarts at once. Judge by the download.
 flash-dfu: $(BUILD)/$(TARGET).bin
-	dfu-util -a 0 -s 0x08000000:leave -D $<
+	@dfu-util -a 0 -s 0x08000000:leave -D $< 2>&1 | tr '\r' '\n' | grep -v -E '^(Download|Erase)[[:space:]]*\[' | tee $(BUILD)/flash-dfu.log
+	@grep -q "File downloaded successfully" $(BUILD)/flash-dfu.log && echo "flashed: the radio restarts into the new firmware"
 # the open firmware's console port; `dfu` makes it restart into the ROM bootloader
+# (it ignores input for 250 ms after the port opens, so keep the port open around the command)
 DFU_TTY ?= $(firstword $(wildcard /dev/serial/by-id/*Malahit_open_firmware*))
 dfu:
 	@if dfu-util -l 2>/dev/null | grep -q 0483:df11; then echo "already in DFU"; exit 0; fi; \
 	if [ -z "$(DFU_TTY)" ]; then echo "open-firmware serial port not found: hold the volume-encoder button while switching on"; exit 1; fi; \
-	stty -F "$(DFU_TTY)" raw 115200 && printf 'dfu\r' > "$(DFU_TTY)"; \
+	stty -F "$(DFU_TTY)" raw -echo 115200 && { sleep 0.5; printf 'dfu\r'; sleep 0.5; } > "$(DFU_TTY)"; \
 	for i in $$(seq 20); do dfu-util -l 2>/dev/null | grep -q 0483:df11 && { echo "radio is in DFU (0483:df11)"; exit 0; }; sleep 0.5; done; \
 	echo "no DFU device appeared"; exit 1
 rtt:

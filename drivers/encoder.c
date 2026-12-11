@@ -28,6 +28,15 @@ int32_t enc_take_detents(encoder_t *e)
     return d;
 }
 
+int knob_code(uint16_t adc)
+{
+    /* same order and unsigned-wrap tests as stock */
+    if ((uint16_t)(adc - 20000u) <= 3000u) return 2;
+    if ((uint16_t)(adc - 37000u) <= 4000u) return 1;
+    if ((uint16_t)(adc - 10000u) <= 9000u) return 3;
+    return 0;
+}
+
 btn_event_t btn_update(button_t *b, bool pressed, uint32_t now)
 {
     if (pressed != b->raw_prev) { b->raw_prev = pressed; b->t_change = now; }

@@ -47,6 +47,16 @@ int main(void)
     ev_short = 0;
     for (; t < 1720; ++t) { btn_event_t v = btn_update(&b, t < 1705, t); ev_short += v == BTN_SHORT; }
     CHECK(ev_short == 0, "5 ms glitch produced a press");
+    /* knob ladder thresholds (stock 0x08009748) */
+    {
+        const struct { uint16_t v; int code; } K[] = {
+            { 65535, 0 }, { 50000, 0 }, { 41001, 0 }, { 41000, 1 }, { 37000, 1 }, { 36999, 0 },
+            { 23001, 0 }, { 23000, 2 }, { 20000, 2 }, { 19999, 0 }, { 19001, 0 }, { 19000, 3 },
+            { 10000, 3 }, { 9999, 0 }, { 0, 0 },
+        };
+        for (unsigned i = 0; i < sizeof K / sizeof K[0]; ++i)
+            CHECK(knob_code(K[i].v) == K[i].code, "knob_code(%u) = %d, want %d", K[i].v, knob_code(K[i].v), K[i].code);
+    }
     printf(fails ? "FAILED\n" : "PASSED (encoder + button)\n");
     return fails;
 }

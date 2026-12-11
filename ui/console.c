@@ -6,7 +6,16 @@ const char CONSOLE_HELP[] =
     "commands:\r\n"
     "  help     this list\r\n"
     "  ver      firmware version\r\n"
-    "  dfu      restart into the STM32 USB DFU bootloader (for dfu-util)\r\n";
+    "  dfu      restart into the STM32 USB DFU bootloader (for dfu-util)\r\n"
+    "  gain N   tuner IF gain, 0..59 dB (stock default 40)\r\n"
+    "  att N    front-end attenuator, 0..31 dB\r\n"
+    "  lna on|off    tuner LNA gain reduction\r\n"
+    "  mixer on|off  tuner mixer gain reduction\r\n"
+    "  tune N   tune to N kHz (100..2000000)\r\n"
+    "  tone on|off   1 kHz test tone to the codec instead of the receiver audio\r\n"
+    "  spk on|off    speaker amplifier enable (PE1)\r\n"
+    "  codec R V     write codec register R (0..79) = V (0..0x1ff); 0x.. accepted\r\n"
+    "  out hp|spk|both  audio output (as the stock output selector)\r\n";
 
 void cring_init(cring_t *r, char *buf, uint32_t size_pow2)
 {
@@ -71,17 +80,83 @@ static bool eq(const char *a, const char *b)
     return *a == *b;
 }
 
+/* decimal or 0x-hex, non-negative, at most 8 digits */
+static bool number(const char *p, int32_t *out)
+{
+    int32_t v = 0; int nd = 0;
+    bool hex = p[0] == '0' && (p[1] == 'x' || p[1] == 'X');
+    if (hex) p += 2;
+    for (; *p; ++p, ++nd) {
+        int d = *p >= '0' && *p <= '9' ? *p - '0'
+              : hex && *p >= 'a' && *p <= 'f' ? *p - 'a' + 10
+              : hex && *p >= 'A' && *p <= 'F' ? *p - 'A' + 10 : -1;
+        if (d < 0 || nd >= 8) return false;
+        v = v * (hex ? 16 : 10) + d;
+    }
+    if (!nd) return false;
+    *out = v;
+    return true;
+}
+
+/* "word" or "word arg [arg2]": arg is a number or on/off */
+static cmd_t parse(cline_t *c)
+{
+    char *sp = c->line;
+    while (*sp && *sp != ' ') sp++;
+    const char *argp = NULL;
+    if (*sp) { *sp = 0; argp = sp + 1; while (*argp == ' ') argp++; if (!*argp) argp = NULL; }
+    const char *w = c->line;
+
+    if (argp && eq(w, "out")) {
+        if (eq(argp, "hp")) c->arg = 0; else if (eq(argp, "spk")) c->arg = 1;
+        else if (eq(argp, "both")) c->arg = 2; else return CMD_BADARG;
+        return CMD_OUT;
+    }
+    if (!argp) {
+        if (eq(w, "help") || eq(w, "?")) return CMD_HELP;
+        if (eq(w, "ver") || eq(w, "version")) return CMD_VERSION;
+        if (eq(w, "dfu")) return CMD_DFU;
+    }
+    static const struct { const char *name; cmd_t cmd; int32_t lo, hi; bool onoff; } T[] = {
+        { "gain", CMD_GAIN, 0, 59, false }, { "att", CMD_ATT, 0, 31, false },
+        { "lna", CMD_LNA, 0, 1, true }, { "mixer", CMD_MIXER, 0, 1, true },
+        { "tune", CMD_TUNE, 100, 2000000, false },
+        { "tone", CMD_TONE, 0, 1, true }, { "spk", CMD_SPK, 0, 1, true },
+        { "codec", CMD_CODEC, 0, 79, false },
+    };
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; ++i) {
+        if (!eq(w, T[i].name)) continue;
+        if (!argp) return CMD_BADARG;
+        char *a2 = NULL;
+        if (T[i].cmd == CMD_CODEC) {                     /* two numbers */
+            char *q = (char *)argp;
+            while (*q && *q != ' ') q++;
+            if (!*q) return CMD_BADARG;
+            *q = 0; a2 = q + 1; while (*a2 == ' ') a2++;
+        }
+        int32_t v;
+        if (T[i].onoff && eq(argp, "on")) v = 1;
+        else if (T[i].onoff && eq(argp, "off")) v = 0;
+        else if (!number(argp, &v)) return CMD_BADARG;
+        if (v < T[i].lo || v > T[i].hi) return CMD_BADARG;
+        if (a2) {
+            int32_t v2;
+            if (!number(a2, &v2) || v2 > 0x1ff) return CMD_BADARG;
+            c->arg2 = v2;
+        }
+        c->arg = v;
+        return T[i].cmd;
+    }
+    return CMD_UNKNOWN;
+}
+
 cmd_t cline_feed(cline_t *c, char ch)
 {
     if (ch == '\r' || ch == '\n') {
         if (c->n == 0 && !c->overflow) return ch == '\r' ? CMD_EMPTY : CMD_NONE;   /* LF after CR */
         c->line[c->n] = 0;
-        cmd_t r = c->overflow ? CMD_UNKNOWN
-                : eq(c->line, "help") || eq(c->line, "?") ? CMD_HELP
-                : eq(c->line, "ver") || eq(c->line, "version") ? CMD_VERSION
-                : eq(c->line, "dfu") ? CMD_DFU
-                : CMD_UNKNOWN;
-        cline_init(c);
+        cmd_t r = c->overflow ? CMD_UNKNOWN : parse(c);
+        c->n = 0; c->overflow = false;
         return r;
     }
     if (ch == 0x08 || ch == 0x7f) { if (c->n) c->n--; return CMD_NONE; }  /* backspace */

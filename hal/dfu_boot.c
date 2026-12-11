@@ -1,17 +1,18 @@
 /* dfu_boot.c — enter the STM32 ROM USB DFU bootloader, as stock 1.10d does.
  *
  * Stock (1.10d), very early in main, before the clock tree is set up:
- *   0x080092fc  PC6 (3V3_ON power hold) and PA1 made outputs
- *   0x080093a0  PC6 high, then a ~250 ms busy wait (0x08002cfc, 250)
- *   0x080093c8  PA1 driven high (pre-charge)
- *   0x08007a34  PA1 -> input, read once: LOW (button held) -> 0x0800e2ac
+ *   0x080092fc  PC6 (3V3_ON power hold) and PE1 (Vspk_ON) made outputs
+ *   0x080093a0  PC6 high (and PD9), then a ~250 ms busy wait (0x08002cfc, 250)
+ *   0x080093c8  PE1 high (speaker amplifier on)
+ *   0x08007a34  PA1 -> input (no pull set by stock), read once: LOW (button
+ *               held) -> 0x0800e2ac
  *   0x0800e2ac  cpsid; SysTick->CTRL = 0; RCC de-init (0x08001830); NVIC
  *               ICER/ICPR[0..4] = ~0; cpsie; MSP = *(0x1FF09800);
  *               jump *(0x1FF09804)   (ROM system memory, AN2606)
  * The manual's gesture ("hold the volume encoder while switching on") is this
- * PA1 test. Here PA1 uses the internal pull-up instead of the drive-high
- * pre-charge (same logic level, no current into a closed switch) and must read
- * low three times 10 ms apart.
+ * PA1 test. PA1 is a resistor ladder (both knob buttons, see input.c); only the
+ * volume knob pulls it below the digital threshold. No pull-up here, as stock:
+ * a pull-up would shift the ladder. Must read low three times 10 ms apart.
  *
  * Software request (new, not in stock): dfu_reboot() stores a magic word in
  * RTC backup register 0 and resets; dfu_boot_check() then jumps from the same
@@ -55,6 +56,9 @@ __attribute__((noreturn)) static void jump_to_rom(void)
     for (;;) {}
 }
 
+static char s_reads[6] = "- - -";                /* digital PA1 samples, for the boot log */
+const char *dfu_boot_pa1_reads(void) { return s_reads; }
+
 void dfu_boot_check(void)
 {
     RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN | RCC_AHB4ENR_GPIOCEN; (void)RCC->AHB4ENR;
@@ -68,13 +72,15 @@ void dfu_boot_check(void)
         jump_to_rom();
     }
 
-    GPIOA->MODER &= ~(3u << 2);                                   /* PA1 input */
-    GPIOA->PUPDR = (GPIOA->PUPDR & ~(3u << 2)) | (1u << 2);       /* pull-up */
+    GPIOA->MODER &= ~(3u << 2);                                   /* PA1 input, no pull (stock) */
+    GPIOA->PUPDR &= ~(3u << 2);
     cycle_counter_on();
     wait_ms(250);                                                 /* stock: 250 */
     int low = 0;
     for (int i = 0; i < 3; ++i) {
-        if (!(GPIOA->IDR & (1u << 1))) low++;
+        bool hi = GPIOA->IDR & (1u << 1);
+        s_reads[2 * i] = hi ? '1' : '0';
+        if (!hi) low++;
         if (i < 2) wait_ms(10);
     }
     if (low == 3) jump_to_rom();
