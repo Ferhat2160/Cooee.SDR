@@ -28,7 +28,11 @@ test_timesync: test_timesync.c ../decoders/utc_clock.c ../decoders/ft8_timesync.
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 	$(CC) $(CFLAGS) $^ $(FT8_SRC) -lm -o $@
-test: test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync
+test_cw_rx: test_cw_rx.c ../decoders/cw_rx.c
+	$(CC) $(CFLAGS) $^ -lm -o $@
+test_rtty_rx: test_rtty_rx.c ../decoders/rtty_rx.c
+	$(CC) $(CFLAGS) $^ -lm -o $@
+test: test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_cw_rx test_rtty_rx
 	./test_console
 	./test_input
 	./test_display
@@ -36,6 +40,8 @@ test: test_console test_input test_display test_frontend test_msi001 test_ftx_ch
 	./test_msi001
 	./test_timesync
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
+	./test_cw_rx
+	./test_rtty_rx
 clean:
-	rm -f test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001
+	rm -f test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_cw_rx test_rtty_rx
 .PHONY: all test clean
