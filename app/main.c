@@ -21,6 +21,7 @@
 #include "ftx_rx.h"
 #include "cw_rx.h"
 #include "rtty_rx.h"
+#include "wspr_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
 #include "rds.h"
@@ -53,8 +54,8 @@ __attribute__((section(".axisram"))) static audio_proc_t s_ap;
 static ap_config_t s_ap_cfg;                  /* main loop -> ISR */
 static volatile bool s_ap_pending;
 static volatile float s_level_dbfs = -120.0f; /* passband level for the squelch (main loop, 4 Hz) */
-static cw_rx_t   s_cw;
-static rtty_rx_t s_rtty;
+__attribute__((section(".axisram"))) static cw_rx_t   s_cw;
+__attribute__((section(".axisram"))) static rtty_rx_t s_rtty;
 static volatile bool s_running;
 
 /* decoder audio ring (16 kHz float) with time stamp of the newest sample */
@@ -232,9 +233,21 @@ static void retune(void)
 
 static void on_text(const char *t, void *u) { (void)u; ui_decode_text(t); rtt_printf("%s", t); }
 
+static void on_wspr(const wspr_decode_t *d, void *u)
+{
+    (void)u;
+    int64_t t = d->slot_start_ms / 1000;
+    char line[80];
+    snprintf(line, sizeof line, "%02d%02d %+3d %+4.1f %4.0f %+d %s", (int)((t / 3600) % 24), (int)((t / 60) % 60),
+             (int)lroundf(d->snr_db), d->dt_s, d->freq_hz, (int)lroundf(d->drift_hz), d->text);
+    rtt_printf("wspr: %s\n", line);
+    ui_decode_line(line);
+}
+
 static void start_decoder(int dec)
 {
     ftx_rx_stop();
+    wspr_rx_stop();
     ui_clear_decodes();
     if (dec == DEC_CW) {
         cw_rx_cfg_t c; cw_rx_default_cfg(&c);
@@ -243,6 +256,9 @@ static void start_decoder(int dec)
         c.pitch_hz = (m == DM_CW || m == DM_USB || m == DM_LSB) ? 0.5f * (s_set.bw_lo[m] + s_set.bw_hi[m]) : 700.0f;
         if (m != DM_CW) c.auto_pitch = true;            /* SSB passband: find the tone */
         cw_rx_init(&s_cw, &c, on_text, NULL);
+    } else if (dec == DEC_WSPR) {
+        /* WSPR: dial 1.5 kHz below the band's WSPR window (e.g. 14.0956 USB), audio 1400-1600 Hz */
+        if (!wspr_rx_start(RX_FS_OUT, 1500.0f)) rtt_printf("decoder: WSPR start failed\n");
     } else if (dec == DEC_RTTY) {
         static const float BAUD[] = { 45.45f, 50.0f, 75.0f }, SHIFT[] = { 85, 170, 425, 450, 850 };
         rtty_rx_cfg_t c; rtty_rx_default_cfg(&c);
@@ -257,7 +273,7 @@ static void start_decoder(int dec)
             rtt_printf("decoder: start failed (heap)\n");
     }
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
-               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : "WSPR (not built yet)");
+               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : "WSPR (2-minute slots, even minutes)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -549,6 +565,7 @@ int main(void)
             if (s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) ftx_rx_push(buf, n, t0);
             else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
             else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
+            else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
             rd += n;
         }
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
@@ -561,6 +578,15 @@ int main(void)
                        (unsigned long)(board_millis() - c0),
                        ts_state() == TS_LOCKED ? "LOCKED" : ts_state() == TS_ACQUIRING ? "acquiring" : "unsynced",
                        (long)corr);
+        }
+
+        if (s_set.decoder == DEC_WSPR && wspr_rx_decode_pending()) {
+            s_st.decoder_busy = true; ui_draw();
+            uint32_t c0 = board_millis();
+            wdg_kick();
+            int k = wspr_rx_decode(on_wspr, NULL, (float)s_set.min_snr);
+            s_st.decoder_busy = false;
+            rtt_printf("-- WSPR: %d decodes in %lu ms\n", k, (unsigned long)(board_millis() - c0));
         }
 
         /* panorama (~10 fps; "WTF delay" skips waterfall rows) */

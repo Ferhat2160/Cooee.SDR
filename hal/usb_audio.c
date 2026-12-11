@@ -26,8 +26,9 @@ bool g_usb_audio;                                /* this boot exposes the audio 
 /* ---------------------------------------------------------------- rings */
 #define IQ_RING  4096u                           /* frames (stereo int16 pairs packed in u32) */
 #define AU_RING  1024u                           /* mono int16 */
-static uint32_t s_iq[IQ_RING];
-static int16_t  s_au[AU_RING];
+#define AXI __attribute__((section(".axisram")))       /* DTCM is reserved for stack + hot state */
+AXI static uint32_t s_iq[IQ_RING];
+AXI static int16_t  s_au[AU_RING];
 static volatile uint32_t s_iq_w, s_iq_r, s_au_w, s_au_r;
 static volatile bool s_iq_on, s_au_on;
 static volatile uint32_t s_iq_under, s_au_under, s_iq_over, s_au_over;
@@ -91,8 +92,8 @@ const uint16_t usb_audio_desc_len = sizeof usb_audio_desc;
 
 /* ---------------------------------------------------------------- class driver */
 static uint8_t s_alt[3];
-static uint32_t s_iqbuf[2][IQ_FS / 1000u + 1u];
-static int16_t  s_aubuf[2][AU_FS / 1000u + 1u];
+AXI static uint32_t s_iqbuf[2][IQ_FS / 1000u + 1u];
+AXI static int16_t  s_aubuf[2][AU_FS / 1000u + 1u];
 static uint8_t  s_iqsel, s_ausel;
 static const tusb_desc_endpoint_t *s_ep_au, *s_ep_iq;
 
