@@ -41,13 +41,16 @@ test_audio_proc: test_audio_proc.c $(AP_SRC) ../dsp/ap_nr.c ../dsp/audio_proc.h 
 	$(CC) $(CFLAGS) test_audio_proc.c $(AP_SRC) -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 	$(CC) $(CFLAGS) $^ $(FT8_SRC) -lm -o $@
+WSPR_SRC = ../decoders/wspr_rx.c ../decoders/wspr_dec.c ../decoders/wspr_msg.c ../decoders/wspr_fano.c
+test_wspr: test_wspr.c $(WSPR_SRC) ../decoders/wspr_rx.h ../decoders/wspr_dec.h ../decoders/wspr_msg.h ../decoders/wspr_fano.h
+	$(CC) $(CFLAGS) test_wspr.c $(WSPR_SRC) -lm -o $@
 test_rx_modes: test_rx_modes.c ../dsp/rx_chain.c ../dsp/rds.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_cw_rx: test_cw_rx.c ../decoders/cw_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_rtty_rx: test_rtty_rx.c ../decoders/rtty_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
-test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes
+test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
 	./test_cat
 	./test_ui
 	./test_settings
@@ -62,6 +65,20 @@ test: test_ui test_cat test_settings test_console test_input test_display test_f
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 	./test_cw_rx
 	./test_rtty_rx
+	./test_wspr
+# Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
+# needs arm-none-eabi-gcc and python unicorn, like `make smoke`).
+PYTHON ?= $(if $(wildcard $(HOME)/venv/bin/python),$(HOME)/venv/bin/python,python3)
+M7CC = arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -std=gnu11 \
+       -fsingle-precision-constant -ffunction-sections -nostartfiles -specs=nano.specs
+wspr_m7: test_wspr
+	mkdir -p wspr_m7/out
+	rm -f wspr_m7/out/slot*.iq
+	WSPR_DUMP_DIR=wspr_m7/out WSPR_BUSY_ONLY=1 ./test_wspr > /dev/null
+	$(M7CC) -I../decoders -T wspr_m7/bench.ld wspr_m7/bench.c $(WSPR_SRC:../decoders/wspr_rx.c=) -lm -o wspr_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary wspr_m7/out/bench.elf wspr_m7/out/bench.bin
+	$(PYTHON) wspr_m7/count.py wspr_m7/out/bench.elf wspr_m7/out/bench.bin wspr_m7/out/slot*.iq
 clean:
-	rm -f test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes
-.PHONY: all test clean
+	rm -f test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
+	rm -rf wspr_m7/out
+.PHONY: all test clean wspr_m7
