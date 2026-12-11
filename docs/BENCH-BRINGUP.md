@@ -149,7 +149,7 @@ output icon = unsaved, green flash = saved) and at power-off.
 
 ### Console commands (USB serial port if00, `make dfu`/`make settime` use it)
 `help`, `ver`, `status` (boot report, last reset cause, stack use), `save`,
-`tune kHz`, `mode am|usb|lsb|nfm|wfm|cw|sam`, `dec off|cw|rtty|ft8|ft4|wspr`,
+`tune kHz`, `mode am|usb|lsb|nfm|wfm|cw|sam`, `dec off|cw|rtty|ft8|ft4|wspr`, `mycall CALL`,
 `gain`, `lna`, `mixer`, `preamp`, `att`, `out`, `tone`, `spk`, `codec`, `presel`,
 `utc` (`make settime`), `fram ADDR`, `framscan` (read only), `usbaudio`
 (one boot with USB audio), `dfu`.
