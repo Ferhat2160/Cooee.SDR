@@ -52,7 +52,10 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ CW (auto speed, optional auto pitch), RTTY (45.45/50/75 Bd, all shifts, reverse):
   host-tested; 🔶 on air
 - ✅ WSPR-2 (wsprd port, 100 % to −29 dB on the host, 143 KB static RAM); 🔶 on air
-- 🔶 FT8 a-priori decoding + signal subtraction (agent work, see the report)
+- ✅ FT8/FT4 sensitivity: fine demodulation from stored baseband, a-priori (CQ, MYCALL via
+  console `mycall`), signal subtraction, 2 passes. Host: 50 % point FT8 −18 → −20 dB, FT4
+  −13 → −16 dB; crowded band +30 % (FT8) / +80 % (FT4); 0 false decodes in 2000 noise slots.
+  🔶 decode time on the radio (estimate 1.1–2.0 s per crowded FT8 slot; 1.5 s budget set)
 - ✅ Decoder UI: MODE menu Decoder tile cycles OFF/CW/RTTY/FT8/FT4/WSPR, Min SNR, tap clears
 
 ## M6 — USB, storage, system

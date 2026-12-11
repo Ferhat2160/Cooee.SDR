@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifndef WSPR_RAM_SECTION
 #if defined(__arm__)
@@ -25,7 +26,10 @@
 #define N2P      (N2 / 3)
 #define SLOT_US  120000000LL
 
-WSPR_RAM_SECTION static wspr_iq_t s_iq;          /* 85.5 KB */
+/* 85.5 KB capture store from the heap while WSPR runs (shares the AXI-SRAM heap
+ * with FT8/FT4, which never run at the same time) */
+static wspr_iq_t *s_iqp;
+#define s_iq (*s_iqp)
 
 static struct {
     bool    active, capturing, pending;
@@ -73,13 +77,16 @@ wspr_dec_cfg_t *wspr_rx_cfg(void)
     if (!s_cfg_init) { wspr_dec_default_cfg(&s_cfg); s_cfg_init = true; }
     return &s_cfg;
 }
-wspr_iq_t *wspr_rx_iq(void) { return &s_iq; }
+wspr_iq_t *wspr_rx_iq(void) { return s_iqp; }
 
 bool wspr_rx_start(int fs, float f_center_hz)
 {
     if (fs < 8000 || fs > 1000 * MAX_D1 || fs % 1000) return false;
     if (f_center_hz < 200.0f || f_center_hz > fs / 2.0f - 200.0f) return false;
     memset(&S, 0, sizeof S);
+    if (!s_iqp) s_iqp = malloc(sizeof *s_iqp);
+    if (!s_iqp) return false;
+    memset(s_iqp, 0, sizeof *s_iqp);
     if (!s_hash_init) { wspr_hash_clear(); s_hash_init = true; }
     S.fs = fs;
     S.d1 = fs / 1000;
@@ -97,7 +104,7 @@ bool wspr_rx_start(int fs, float f_center_hz)
     return true;
 }
 
-void wspr_rx_stop(void) { memset(&S, 0, sizeof S); }
+void wspr_rx_stop(void) { memset(&S, 0, sizeof S); free(s_iqp); s_iqp = NULL; }
 
 bool wspr_rx_decode_pending(void) { return S.active && S.pending; }
 bool wspr_rx_capturing(void) { return S.active && S.capturing; }

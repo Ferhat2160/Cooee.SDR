@@ -47,7 +47,7 @@
 #define WFM_SHIFT_HZ 0u               /* WFM needs the whole 160 kHz: station at the centre */
 #define SAVE_DELAY_MS 4000u
 
-static rx_t   s_rx;
+__attribute__((section(".axisram"))) static rx_t s_rx;
 static aout_t s_aout;
 static nb_t   s_nb;
 __attribute__((section(".axisram"))) static audio_proc_t s_ap;
@@ -60,13 +60,13 @@ static volatile bool s_running;
 
 /* decoder audio ring (16 kHz float) with time stamp of the newest sample */
 #define DRING 32768u
-__attribute__((section(".axisram"))) static float s_dring[DRING];
+__attribute__((section(".d2_ram"))) static float s_dring[DRING];   /* 128 KB, D2-SRAM (non-cacheable, sequential use) */
 static volatile uint32_t s_dw;
 static volatile int64_t  s_dw_utc;
 static volatile uint32_t s_dw_seq;
 
 /* panorama snapshot: ISR copies SPEC_FFT_N IQ frames when the main loop asks */
-static int16_t s_snap[SPEC_FFT_N * 2];
+__attribute__((section(".axisram"))) static int16_t s_snap[SPEC_FFT_N * 2];
 static volatile bool s_snap_req, s_snap_ready;
 __attribute__((section(".axisram"))) static spec_t s_spec;
 
@@ -248,6 +248,14 @@ static void start_decoder(int dec)
 {
     ftx_rx_stop();
     wspr_rx_stop();
+    {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
+         * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
+        ftx_rx_opts_t o; ftx_rx_default_opts(&o);
+        o.clock_ms = board_millis;
+        o.budget_ms = dec == DEC_FT4 ? 900u : 1500u;
+        ftx_rx_set_opts(&o);
+        ftx_rx_set_mycall(s_set.mycall);
+    }
     ui_clear_decodes();
     if (dec == DEC_CW) {
         cw_rx_cfg_t c; cw_rx_default_cfg(&c);
@@ -294,6 +302,7 @@ static void apply_settings(void)
     if (CH(fft_scale)) s_spec.range_db = s_set.fft_scale;
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
+    if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
     if (CH(decoder) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
                         (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))
         start_decoder(s_set.decoder);
@@ -456,6 +465,12 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         return; }
     case CMD_MODE: { static const uint8_t M[7] = { DM_AM, DM_USB, DM_LSB, DM_NFM, DM_WFM, DM_CW, DM_SAM }; s_set.mode = M[ra]; break; }
     case CMD_DEC:  s_set.decoder = (uint8_t)ra; break;
+    case CMD_MYCALL: {
+        uint32_t a[2] = { (uint32_t)ra, (uint32_t)ra2 };
+        memset(s_set.mycall, 0, sizeof s_set.mycall);
+        for (int i = 0; i < 8; ++i) s_set.mycall[i] = (char)(a[i / 4] >> (8 * (i % 4)));
+        rtt_printf("mycall %s (FT8/FT4 a-priori)\n", s_set.mycall);
+        break; }
     case CMD_PREAMP: s_set.preamp = ra != 0; break;
     case CMD_OUT:    s_set.out = (uint8_t)ra; break;
     default: break;
