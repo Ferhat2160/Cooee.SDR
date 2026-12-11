@@ -31,6 +31,13 @@ void fe_init(void)
     s_bpf = s_lf = s_att = -1;
 }
 
+/* bench test: force the LF preselector field (bits 1..4); the next frequency change
+ * restores the automatic choice */
+void fe_force_lf(uint8_t lf)
+{
+    s_sr = (uint8_t)((s_sr & ~0x1eu) | (lf & 0x1eu)); fe_sr_write(s_sr); s_lf = -1;
+}
+
 void fe_set_frequency(uint32_t f)
 {
     uint8_t b = fe_bpf_code(f);

@@ -102,7 +102,7 @@ static void do_command(cmd_t c)
     case CMD_UNKNOWN: reply("unknown command, type help\n"); break;
     case CMD_BADARG:  reply("missing or out-of-range value, type help\n"); break;
     case CMD_GAIN: case CMD_ATT: case CMD_LNA: case CMD_MIXER: case CMD_TUNE:
-    case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT: case CMD_PREAMP: case CMD_MODE: case CMD_UTC:
+    case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT: case CMD_PREAMP: case CMD_MODE: case CMD_UTC: case CMD_PRESEL:
     {
         uint32_t wr = s_rq_wr;
         if (wr - s_rq_rd >= REQ_N) { reply("busy, try again\n"); break; }

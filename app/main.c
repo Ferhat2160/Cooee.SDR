@@ -308,6 +308,7 @@ int main(void)
                 if (t < 0) t += DAY;                /* clock had no date yet */
                 utc_set_ms(t);
                 rtt_printf("clock set from host (was %+ld ms off)\n", (long)(now - t)); break; }
+            case CMD_PRESEL: fe_force_lf((uint8_t)ra); rtt_printf("preselector forced to 0x%02lx\n", (long)ra); break;
             case CMD_MODE:
                 set_mode(ra == 0 ? RX_MODE_AM : ra == 1 ? RX_MODE_USB : RX_MODE_LSB);
                 screen_mode_step(mode_name(s_mode), STEPS[step_i]);
@@ -316,7 +317,7 @@ int main(void)
             case CMD_OUT:   s_out = (codec_out_t)ra; codec_set_output(s_out); rtt_printf("audio output: %s\n", ra == 0 ? "headphones" : ra == 1 ? "speaker" : "both"); break;
             default: break;
             }
-            if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_OUT || rc == CMD_PREAMP || rc == CMD_MODE || rc == CMD_UTC) rtt_printf("> ");
+            if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_OUT || rc == CMD_PREAMP || rc == CMD_MODE || rc == CMD_UTC || rc == CMD_PRESEL) rtt_printf("> ");
             else rtt_printf("set: dial %lu Hz, IF gain %u dB, LNA reduce %s, mixer reduce %s, att %u dB\n> ",
                        (unsigned long)s_dial_hz, s_gain.if_gain_db, s_gain.lna_reduce ? "on" : "off",
                        s_gain.mixer_reduce ? "on" : "off", s_att_db);

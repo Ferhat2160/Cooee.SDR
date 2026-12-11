@@ -31,7 +31,7 @@ typedef enum {
     CMD_NONE, CMD_EMPTY, CMD_HELP, CMD_VERSION, CMD_DFU, CMD_UNKNOWN, CMD_BADARG,
     /* radio settings, applied by the main loop; value in cline_t.arg */
     CMD_GAIN, CMD_ATT, CMD_LNA, CMD_MIXER, CMD_TUNE,
-    CMD_TONE, CMD_SPK, CMD_CODEC, CMD_OUT, CMD_PREAMP, CMD_MODE, CMD_UTC,
+    CMD_TONE, CMD_SPK, CMD_CODEC, CMD_OUT, CMD_PREAMP, CMD_MODE, CMD_UTC, CMD_PRESEL,
 } cmd_t;
 
 typedef struct {

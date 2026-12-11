@@ -18,6 +18,8 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb  demodulator\r\n"
+    "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
+    "                0x02 1.5-4.5M, 0x08 HPF 4.5M, 0 none) until the next tune\r\n"
     "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n";
 
 void cring_init(cring_t *r, char *buf, uint32_t size_pow2)
@@ -130,6 +132,7 @@ static cmd_t parse(cline_t *c)
         { "lna", CMD_LNA, 0, 1, true }, { "mixer", CMD_MIXER, 0, 1, true },
         { "tune", CMD_TUNE, 100, 2000000, false },
         { "utc", CMD_UTC, 0, 86399999, false },
+        { "presel", CMD_PRESEL, 0, 0x1e, false },
         { "tone", CMD_TONE, 0, 1, true }, { "spk", CMD_SPK, 0, 1, true },
         { "preamp", CMD_PREAMP, 0, 1, true },
         { "codec", CMD_CODEC, 0, 79, false },
