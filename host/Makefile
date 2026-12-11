@@ -5,7 +5,8 @@ CFLAGS = -O2 -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I../dsp -I../dec
 FT8_SRC = $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
           $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
           $(FT8)/common/monitor.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
-FW_SRC  = ../dsp/rx_chain.c ../dsp/rds.c ../decoders/ftx_rx.c
+FTX_SRC = ../decoders/ftx_rx.c ../decoders/ftx_dec.c ../decoders/ftx_bb.c
+FW_SRC  = ../dsp/rx_chain.c ../dsp/rds.c $(FTX_SRC)
 
 all: test
 
@@ -41,6 +42,8 @@ test_audio_proc: test_audio_proc.c $(AP_SRC) ../dsp/ap_nr.c ../dsp/audio_proc.h 
 	$(CC) $(CFLAGS) test_audio_proc.c $(AP_SRC) -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 	$(CC) $(CFLAGS) $^ $(FT8_SRC) -lm -o $@
+test_ftx_sens: test_ftx_sens.c ftx_rx_v0.c $(FTX_SRC)
+	$(CC) $(CFLAGS) -DFTX_RX_PROFILE $^ $(FT8_SRC) -lm -o $@
 WSPR_SRC = ../decoders/wspr_rx.c ../decoders/wspr_dec.c ../decoders/wspr_msg.c ../decoders/wspr_fano.c
 test_wspr: test_wspr.c $(WSPR_SRC) ../decoders/wspr_rx.h ../decoders/wspr_dec.h ../decoders/wspr_msg.h ../decoders/wspr_fano.h
 	$(CC) $(CFLAGS) test_wspr.c $(WSPR_SRC) -lm -o $@
@@ -50,7 +53,7 @@ test_cw_rx: test_cw_rx.c ../decoders/cw_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_rtty_rx: test_rtty_rx.c ../decoders/rtty_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
-test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
+test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr test_ftx_sens
 	./test_cat
 	./test_ui
 	./test_settings
@@ -66,6 +69,7 @@ test: test_ui test_cat test_settings test_console test_input test_display test_f
 	./test_cw_rx
 	./test_rtty_rx
 	./test_wspr
+	./test_ftx_sens 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 # Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
 # needs arm-none-eabi-gcc and python unicorn, like `make smoke`).
 PYTHON ?= $(if $(wildcard $(HOME)/venv/bin/python),$(HOME)/venv/bin/python,python3)
@@ -79,13 +83,29 @@ wspr_m7: test_wspr
 	arm-none-eabi-objcopy -O binary wspr_m7/out/bench.elf wspr_m7/out/bench.bin
 	$(PYTHON) wspr_m7/count.py wspr_m7/out/bench.elf wspr_m7/out/bench.bin wspr_m7/out/slot*.iq
 SOAK_SRC = ../dsp/rx_chain.c ../dsp/rds.c ../dsp/noise_blanker.c ../dsp/audio_proc.c ../dsp/ap_nr.c ../dsp/audio_out.c \
-           ../decoders/ftx_rx.c ../decoders/cw_rx.c ../decoders/rtty_rx.c $(WSPR_SRC)
+           $(FTX_SRC) ../decoders/cw_rx.c ../decoders/rtty_rx.c $(WSPR_SRC)
 # whole DSP + decoder path under ASan/UBSan on clipped IQ with mode/config churn (~10 s)
 soak: test_soak.c $(SOAK_SRC)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -I../dsp -I../decoders \
 	  -I../third_party/ft8_lib test_soak.c $(SOAK_SRC) $(FT8_SRC) -lm -o test_soak
 	./test_soak 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
+# Cortex-M7 instruction counts of a decode (new vs old receiver) in Unicorn;
+# needs arm-none-eabi-gcc and python unicorn. Not part of `make test`. Single-
+# precision FPU (Unicorn has no FP64 VFP): the few double operations are
+# counted as soft-float, slightly more than on the real fpv5-d16.
+M7FLAGS = -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -std=gnu11 -fsingle-precision-constant \
+          -ffunction-sections -fdata-sections -I../decoders -I$(FT8)
+m7bench/bench.elf: m7bench/bench.c m7bench/bench.ld ftx_rx_v0.c $(FTX_SRC)
+	arm-none-eabi-gcc $(M7FLAGS) m7bench/bench.c ftx_rx_v0.c $(FTX_SRC) $(FT8_SRC) -T m7bench/bench.ld \
+	  -nostartfiles --specs=nano.specs --specs=nosys.specs -Wl,--gc-sections -lm -o $@
+	arm-none-eabi-objcopy -O binary -R .bss $@ m7bench/bench.bin
+m7bench: m7bench/bench.elf test_ftx_sens
+	./test_ftx_sens dump m7bench/ft8_crowd.f32 ft8 crowd > /dev/null
+	./test_ftx_sens dump m7bench/ft4_crowd.f32 ft4 crowd > /dev/null
+	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft8_crowd.f32 ft8
+	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
+	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
 	rm -f test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
 	rm -rf wspr_m7/out
-.PHONY: all test clean wspr_m7 soak
+.PHONY: all test clean wspr_m7 soak m7bench
