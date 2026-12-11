@@ -232,3 +232,22 @@ All recovered from stock 1.10d and enforced by host tests and `make smoke`.
 - **Buttons:** ENC_BUT = PA1 (read low at boot: 0x08007a34). **PC13 = WAKEUP net from SW3
   (power button)**, not in the original pin map; stock runs its FRAM settings save
   (0x080113c8) when it reads high, and checks PA1 + PC13 together (both-buttons reset).
+
+## 13. Stock USB, seen from the host (live radio on stock firmware, 2026-12-11)
+Observed on the owner's radio over USB (`lsusb -v` and read-only CAT queries), not yet
+traced to stock addresses. Unverified against the image until then.
+- **Device:** VID:PID `ffff:0737`, bcdDevice 1.06, manufacturer "MicroGenSF", product
+  "Malahit reciever" (stock spelling). The serial-number string is not printable text.
+- **10 interfaces:** two CDC ACM ports (IF0/1, IF2/3) + three USB Audio class 1 functions.
+- **CDC port 1 (IF0/1, Linux `ttyACM0`) = Kenwood TS-480 CAT.** Silent until queried.
+  `ID;` -> `ID020;` (TS-480). `FA;` -> `FA00145825000;`. `MD;` -> `MD4;` (FM).
+  `IF;` -> `IF00145825000     +00000000004000000 ;` (38 chars, exact TS-480 IF layout).
+- **CDC port 2 (IF2/3, `ttyACM1`):** no unsolicited data in 2 s, and no answer to
+  `ID; FA; IF; MD;` at 115200. Purpose unknown.
+- **Audio (Radio Receiver terminal 0x0710 -> USB Streaming):**
+  | IF | Direction | EP | Channels | Rate | Likely use |
+  |---|---|---|---|---|---|
+  | 5 | IN  | 0x81 | 1 | 40 kHz  | demodulated audio |
+  | 7 | IN  | 0x82 | 2 | 160 kHz | raw I/Q (matches Fs = 160 kHz, §2) |
+  | 9 | OUT | 0x01 | 1 | 40 kHz  | audio to the radio (purpose unknown) |
+  All 16-bit (2-byte subframes), one fixed rate each, alt setting 1 = streaming.
