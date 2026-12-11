@@ -28,37 +28,43 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ ILI9488 driver: stock init sequence (golden test + emulated boot), SPI3 mode 3 @60 MHz,
   18 bpp, DMA1 S2 strips; frame-buffer-less gfx with anti-aliased DejaVu fonts
 - ✅ Touch: FocalTech FT6236/FT6336U @0x38 identified from stock; init, rotation mapping,
-  jitter filter as stock (host tests); I2C3 with timeouts (boots fine with no touch chip)
-- ✅ Backlight TIM4 CH3 62.5 kHz as stock
-- ✅ Bench screen: frequency, mode, UTC + sync colour, 160 kHz spectrum + waterfall, FT8 lines
-- 🔶 All of the above on the real panel (colour order, orientation, touch axes)
-- ✅ Encoders: stock quadrature table + EXTI setup (host test, emulated boot); tuning
-  with acceleration, volume; debounced button with short/long press
-- ✅ Stock tap grammar: S-meter tap clears decodes, spectrum tap cycles zoom 1×/2×/4×
-- ✅ Spectrum 2048-pt FFT (78 Hz/bin), zoom verified; S-meter bar (relative dBFS)
-- 🔶 Encoder detent size and direction, power-button polarity (bench)
-- ⬜ S-meter calibration to dBm/S-units; stock VISUAL settings (FFT ave/scale/colour, WTF speed/gain)
-- ⬜ Power button: settings save + power-off via PC6 (stock saves FRAM settings on PC13)
+  jitter filter as stock; bench: coordinates correct
+- ✅ Backlight TIM4 CH3 62.5 kHz as stock; VISUAL brightness min/max, reduce/sleep timers
+- ✅ Encoders + knob buttons (ADC ladder on PA1, bench-verified), encoder reverse from settings
+- ✅ Power button: short = display off/on, hold = save settings + power off via PC6 (🔶 bench)
+- 🔶 S-meter in dBm: gain-compensated passband level with a bench offset; **not calibrated
+  against a generator** (stock per-band offsets −24/−24/−24/−7/−4.5 dB not yet applied)
 
-## M4 — receiver feature parity (feature-parity doc §D)
-- 🔶 NFM, WFM (mono → stereo → RDS), SAM, variable filters, notch: portable DSP done and
-  host-tested (`dsp/rx_chain`, `dsp/rds`, `host/test_rx_modes`, notes in `docs/rx-modes-dsp.md`);
-  UI, stereo audio out and bench checks pending
-- ⬜ AGC modes (OFF/FAST/MIDDLE/SLOW/LONG), NB, adaptive NR, squelch + adaptive SQL, EQ
-- ⬜ S-meter calibration (stock per-band offsets −24/−24/−24/−7/−4.5 dB, stock 0x08008668)
-- ⬜ MSI001 gain menu (LNA/MIX GR, RF gain), preamp, ATT 0–30 dB, antenna select, F-correct
-- ⬜ Match stock's LO-offset strategy (tune struct +0x30) so the DC spike stays off-signal
+## M4 — receiver feature parity
+- ✅ NFM, WFM mono/stereo + RDS (PS on the info strip), SAM/SAM-U/SAM-L, variable filters
+  (FLT box + knobs), manual notch: host-tested (`host/test_rx_modes`), in the firmware;
+  🔶 bench: WFM/NFM need an FM antenna (stereo audio out is mono for now)
+- ✅ AGC OFF/FAST/MEDIUM/SLOW/LONG, NB (IQ blanker), NR (spectral / CW LMS), squelch +
+  adaptive SQL, EQ presets (WFM): host-tested (`host/test_audio_proc`), in the firmware.
+  Value ranges and time constants are ours (stock's not recovered)
+- ✅ HARD menu: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
+- ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
+- 🔶 ATT/preselector: protocol as stock, but no effect on the owner's radio (open question)
+- ⬜ Match stock's LO-offset strategy (tune struct +0x30); we use a fixed 12 kHz IF shift
 
 ## M5 — decoders
-- ⬜ CW (match stock behaviour), RTTY (45.45/50 Bd, shift setting)
-- ⬜ WSPR (2-min slots; port of the wsprd Fano decoder, memory-bounded)
-- ⬜ FT8 sensitivity: a-priori decoding and signal subtraction (close the 2–3 dB gap to WSJT-X)
-- ⬜ Decoder UI per feature-parity §E (Decoder-button cycle, MIN SNR, S-meter tap clears)
+- ✅ FT8/FT4 on air (bench: 40 m and 20 m); RTC + DT time sync
+- ✅ CW (auto speed, optional auto pitch), RTTY (45.45/50/75 Bd, all shifts, reverse):
+  host-tested; 🔶 on air
+- ✅ WSPR-2 (wsprd port, 100 % to −29 dB on the host, 143 KB static RAM); 🔶 on air
+- 🔶 FT8 a-priori decoding + signal subtraction (agent work, see the report)
+- ✅ Decoder UI: MODE menu Decoder tile cycles OFF/CW/RTTY/FT8/FT4/WSPR, Min SNR, tap clears
 
 ## M6 — USB, storage, system
-- ⬜ USB composite: CAT (Kenwood TS-480), IQ stream, audio (stock also has RNDIS/ECM)
-- ⬜ FRAM (SPI2) settings + BAND memories; battery monitor (PA0); RTC + VBAT clock
-- ⬜ Power off via PC6, sleep/LCD timers (DFU entry done in M2)
+- ✅ USB: console + TS-480 CAT (replies as stock) + UAC1 audio (16 kHz audio, 160 kHz I/Q;
+  HARD menu or one-shot `usbaudio`), bench: both streams record cleanly. Stock's audio-OUT
+  stream and RNDIS/ECM are not offered
+- ✅ FRAM settings + 50 BAND memories (bench: save/load across reboot)
+- ✅ RTC on LSE (bench: keeps time across reboots); battery % (🔶 divider assumed 1:2)
+- ✅ Crash/hang recovery: fault capture to backup registers, IWDG ~8 s, reset cause in the log
 
 ## M7 — UI parity
-- ⬜ Six menus (HARD/CLOCK/VISUAL/AUDIO/BAND/MODE) and every indicator, stock grammar
+- ✅ HARD / AUDIO / VISUAL / MODE / BAND (5 pages) / CLOCK menus, frequency keypad, all
+  top-row indicators, S-meter + SNR, output icon, save dot, stock tap grammar
+  (`host/test_ui` renders every screen to `host/ui_*.ppm`)
+- 🔶 Pixel-level look vs the real stock screens (built from the manual's photos)

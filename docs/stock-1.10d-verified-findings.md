@@ -314,3 +314,22 @@ Bench, 14.074 MHz, owner's HF antenna, IF gain 30, 90 s (6 FT8 cycles) per setti
 
 Attenuator 0/10/20 dB: no change at 774 kHz or 14 MHz (optional board absent, or not
 in the external-antenna path: unverified).
+
+## 15. FRAM, RTC, battery (bench 2026-12-12, open firmware on the owner's radio)
+- **FRAM = FM25W256 (32 KB):** addresses wrap at 0x8000 (0x8000 reads as 0x0000).
+  It does not answer RDID (0x9F reads `ffffffff`), as expected for this part.
+- **SPI2 set-up:** stock's CFG2 has SSM | SSIOP. With SSIOP (SS active high), CR1.SSI
+  must stay **0**. SSI = 1 asserts the internal SS on a master, which raises a mode
+  fault and clears SPE. That was our first bench result: "FRAM not answering".
+- **Stock's use of the FRAM** (console `framscan` after years of stock use, only
+  checking whether each block is blank; the contents were not analysed):
+  data in 0x0000–0x0C7F and 0x7000–0x7FFF, and 0x1000–0x6FFF all 0xFF. The open
+  firmware keeps its own 1 KB record at **0x4000** (magic "MLH1" + CRC32) and never
+  writes while that area holds anything that is not its own.
+- **RTC:** the LSE crystal is fitted and runs. The time survives a reboot (error
+  0.3 s, from the seconds resolution) and power cycles (backup battery).
+- **Battery (PA0, ADC1 ch16):** raw ~42300 of 65535 with the charger connected. That
+  is 4.26 V if the divider is 1:2, a plausible charged Li-ion value, but the divider
+  is not verified against the schematic.
+- **Local AM overload:** 774 kHz (a 50 kW station near the owner) drives the codec
+  to full scale at IF gain 30 even with LNA/MIX1 GR on. IF gain 6–10 dB is clean.

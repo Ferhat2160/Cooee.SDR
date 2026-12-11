@@ -117,34 +117,74 @@ empty text area at the bottom.
 
 Tap the decoder text area to clear it.
 
-## 4. Controls (bench build)
+## 4. Controls (full build, 2026-12-12)
+Screen layout as the stock manual's photos: indicator row, S-meter + frequency,
+info strip (zoom, step, decoder, STEREO/RDS, UTC), spectrum, frequency scale,
+waterfall, three decoder lines (when a decoder is on), buttons
+HARD / AUDIO / VISUAL / NR / MODE / BAND.
+
 | Control | Action |
 |---|---|
-| Tuning knob (ENC1, PC0/PC1) | Tune by the current step; turn fast for ×10 |
-| Encoder button short press | Cycle tuning step 10 / 100 / 1k / 10k / 100k Hz (shown next to the mode) |
-| Encoder button long press (1 s) | Toggle USB ↔ LSB |
-| Volume knob (ENC2, PC2/PC3) | Volume (shown on the status line) |
-| Tap the clock | Set it to the top of the current minute |
-| Tap the S-meter | Clear the decoder text (stock grammar) |
-| Tap spectrum or waterfall | Zoom 1× / 2× / 4× (stock grammar) |
-| Power button (SW3, PC13) | Only logged for now (`power button (PC13) level …`) |
-| Volume-encoder button held while switching on | USB DFU bootloader (as stock) |
+| Tuning knob | Tune by the step; fast turns ×10. In BAND: next/previous page |
+| Volume knob | Volume. In a menu with a tile selected: change that tile's value |
+| FLT box tapped (yellow) | Knobs edit the filter: tuning = low edge, volume = high edge |
+| Tuning-knob button short / long | Next tuning step / AM → USB → LSB |
+| Volume-knob button short / long | Output SPK → HP → BOTH / save settings now |
+| Both knob buttons held | Reset all settings to defaults (manual §6.1) |
+| Any knob button in a menu | Close the menu |
+| Indicator boxes SQL NB NR AGC ANT PRE | Toggle / cycle; MODE box opens SELECT MODE |
+| S-meter tap | HARD menu (stock) |
+| Frequency tap | Keypad: digits, ".", then MHz or kHz |
+| Output icon tap | SPK → HP → BOTH |
+| Spectrum / waterfall tap | Zoom 1× / 2× / 4× |
+| Spectrum / waterfall long press | Tune to that spot |
+| Decoder text tap | Clear it |
+| HARD button long press | CLOCK menu (set UTC by hand) |
+| BAND: tap / long press a cell | Recall / store the memory (50 cells, 5 pages) |
+| Power button short / hold 1.5 s | Display off-on / save settings and power off |
+| Volume-knob button held at power-on | USB DFU bootloader (as stock) |
 
-Things to report:
-- **One knob click should move exactly one step.** If it moves 2 or ½ steps, the detent
-  size differs: rebuild with `make EXTRA_DEFS=-DENC_COUNTS_PER_DETENT=2` (or 8).
-- **Wrong tuning direction:** say which knob; it becomes the "EN reverse" setting.
-- The two `power button` log lines (press and release) tell us its polarity.
-- **Which knob's button is PA1?** Stock's DFU test reads PA1 and the manual calls it the
-  volume-encoder button. If a short press of the *volume* knob cycles the tuning step,
-  that confirms it; if neither knob's button reaches DFU, report it.
+Settings are saved to the FRAM 4 s after the last change (orange dot under the
+output icon = unsaved, green flash = saved) and at power-off.
 
-## 5. FT8
-Tap the clock exactly when your phone shows hh:mm:00. When the band is busy you
-should see WSJT-X-style lines on screen and in RTT:
-```
-123015 -12 +0.2 1234 ~ CQ K1ABC FN42
--- 9 decodes in 640 ms, time sync acquiring, correction -180 ms
-```
-Within about a minute the clock should turn green (locked). Send the RTT log back
-either way: every line is diagnostic.
+### Console commands (USB serial port if00, `make dfu`/`make settime` use it)
+`help`, `ver`, `status` (boot report, last reset cause, stack use), `save`,
+`tune kHz`, `mode am|usb|lsb|nfm|wfm|cw|sam`, `dec off|cw|rtty|ft8|ft4|wspr`,
+`gain`, `lna`, `mixer`, `preamp`, `att`, `out`, `tone`, `spk`, `codec`, `presel`,
+`utc` (`make settime`), `fram ADDR`, `framscan` (read only), `usbaudio`
+(one boot with USB audio), `dfu`.
+
+The CAT port (if02) answers Kenwood TS-480 commands as stock (ID, FA, MD, IF, …).
+
+### USB audio
+HARD menu "USB audio" = Enable (takes effect at the next power-on), or console
+`usbaudio` for one boot only. Two capture devices appear: "USB Audio" 16 kHz mono
+(what the speaker plays) and "USB Audio #1" 160 kHz stereo I/Q (L = Q, R = I).
+Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 16000`,
+`arecord -D hw:N,1 -f S16_LE -r 160000 -c 2`).
+
+## 5. Decoders
+- **FT8/FT4:** `make settime` after the first power-on (the RTC then keeps the time
+  across power cycles: bench error 0.3 s, then FT8 DT sync locks it). Lines:
+  `123015 -12 +0.2 1234 ~ CQ K1ABC FN42`.
+- **WSPR:** dial 1.5 kHz below the WSPR window (14.0956 MHz USB on 20 m); decodes
+  after each even minute + 114 s.
+- **CW / RTTY:** text streams into the decoder lines. RTTY: baud, shift and reverse
+  in SELECT MODE; USB reception inverts mark/space automatically.
+- MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR; "Min SNR"
+  filters FT8/FT4/WSPR lines.
+
+## 6. Morning checklist (2026-12-12 overnight build)
+1. **The radio hung at about 02:45 local** (no USB task, no CAT answer) while
+   decoding FT8 on 40 m. Power-cycle it. The build that was running had no fault
+   capture, so the cause is not known.
+2. Flash the current build: hold the volume-knob button while switching on (DFU),
+   then `make flash-dfu`. From now on a fault or hang resets the radio (watchdog
+   ~8 s) and `status` / the boot log say why: `last reset: FAULT ... at PC ...`.
+   **Please send that line if it ever appears.**
+3. `make settime`, `status` (FRAM loaded, clock from RTC, stack use).
+4. Listen: AM on 774 kHz (overload protection takes the IF gain down to ~6 dB on
+   that station; the log shows `overload: IF gain ...`), SSB on 40 m, NFM and WFM
+   (WFM needs an FM antenna; the HF antenna gave only S -85 dBm on 104.3).
+5. Touch through the menus; check that the screens look like stock and that each
+   setting does what its label says (ranges are ours where stock's are unknown).
