@@ -25,7 +25,7 @@ void aout_push(aout_t *a, const float *x, size_t n)
         float g = target / (a->agc_env + 1e-4f);
         if (g > 1000.0f) g = 1000.0f;
         a->agc_gain += 0.01f * (g - a->agc_gain);
-        float y = x[i] * a->agc_gain;
+        float y = a->agc_bypass ? x[i] : x[i] * a->agc_gain;
         if (y > 1.0f) y = 1.0f; else if (y < -1.0f) y = -1.0f;
         uint32_t next = (a->w + 1) % AOUT_FIFO;
         if (next == a->r) break;         /* full: drop (should not happen) */

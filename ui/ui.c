@@ -138,7 +138,7 @@ static const tile_t T_AUDIO[] = {
     { "EQ TYPE",     T_ENUM,   1, F(eq_type), 0, 8, 1, EQN, NULL, 0 },
     { "WFM stereo",  T_TOGGLE, 1, F(wfm_stereo), 0, 1, 1, ONOFF, NULL, 0 },
     { "NR",          T_TOGGLE, 1, F(nr_on), 0, 1, 1, ONOFF, NULL, 0 },
-    { "NR Threshold", T_INT,   1, F(nr_thresh), 0, 20, 1, NULL, "", 0 },
+    { "NR Threshold", T_INT,   1, F(nr_thresh), 1, 10, 1, NULL, "", 0 },
     { "SQL",         T_TOGGLE, 1, F(sql_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "SQL Threshold", T_INT,  1, F(sql_thresh), 0, 100, 1, NULL, "", 0 },
     { "Adaptive SQL", T_TOGGLE, 1, F(asql_on), 0, 1, 1, ONOFF, NULL, 0 },
@@ -365,14 +365,15 @@ static void draw_info(void)
     if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", DECN[S->decoder], ST->decoder_busy ? " *" : "");
     char step[12]; uint32_t st = ui_steps[S->step_i];
     if (st >= 1000) snprintf(step, sizeof step, "%lukHz", (unsigned long)(st / 1000)); else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
-    snprintf(b, sizeof b, "x%d|%s|%s|%s", S->zoom, step, dec, S->mode == DM_WFM && ST->stereo ? "ST" : "");
+    snprintf(b, sizeof b, "x%d|%s|%s|%d|%.8s", S->zoom, step, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "");
     if (changed(E_INFO, b)) {
         gfx_fill(0, CONT_Y, 380, INFO_H, BG);
         char z[16]; snprintf(z, sizeof z, "x%d", S->zoom);
         gfx_text(4, CONT_Y + 1, &font_small, z, FG, BG);
         gfx_text(40, CONT_Y + 1, &font_small, step, DIM, BG);
         if (dec[0]) gfx_text(130, CONT_Y + 1, &font_small, dec, ST->decoder_busy ? GREEN : CYAN, BG);
-        if (S->mode == DM_WFM && ST->stereo) gfx_text(240, CONT_Y + 1, &font_small, "STEREO", GREEN, BG);
+        if (S->mode == DM_WFM && ST->stereo) gfx_text(220, CONT_Y + 1, &font_small, "STEREO", GREEN, BG);
+        if (S->mode == DM_WFM && ST->rds_ps[0]) gfx_text(300, CONT_Y + 1, &font_small, ST->rds_ps, YELLOW, BG);
     }
     int64_t t = ST->utc_ms / 1000;
     snprintf(b, sizeof b, "%02d:%02d:%02d%d", (int)((t / 3600) % 24), (int)((t / 60) % 60), (int)(t % 60), ST->sync_state);
@@ -569,6 +570,23 @@ void ui_decode_line(const char *line)
 {
     if (s_ndec == DEC_LINES) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_LINES - 1)); s_ndec--; }
     snprintf(s_dec[s_ndec++], sizeof s_dec[0], "%s", line);
+    s_dec_dirty = true;
+}
+void ui_decode_text(const char *t)
+{
+    const size_t W = 53;                                 /* characters per decode line */
+    if (s_ndec == 0) { s_ndec = 1; s_dec[0][0] = 0; }
+    for (; *t; ++t) {
+        char *l = s_dec[s_ndec - 1];
+        size_t n = strlen(l);
+        if (*t == '\n' || n >= W) {
+            if (s_ndec == DEC_LINES) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_LINES - 1)); s_ndec--; }
+            s_dec[s_ndec++][0] = 0;
+            if (*t == '\n') continue;
+            l = s_dec[s_ndec - 1]; n = 0;
+        }
+        if ((unsigned char)*t >= 32) { l[n] = *t; l[n + 1] = 0; }
+    }
     s_dec_dirty = true;
 }
 void ui_clear_decodes(void) { s_ndec = 0; s_dec_dirty = true; }

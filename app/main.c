@@ -19,6 +19,11 @@
 #include "rx_chain.h"
 #include "audio_out.h"
 #include "ftx_rx.h"
+#include "cw_rx.h"
+#include "rtty_rx.h"
+#include "audio_proc.h"
+#include "noise_blanker.h"
+#include "rds.h"
 #include "ft8_timesync.h"
 #include "utc_clock.h"
 #include "ili9488.h"
@@ -43,6 +48,13 @@
 
 static rx_t   s_rx;
 static aout_t s_aout;
+static nb_t   s_nb;
+__attribute__((section(".axisram"))) static audio_proc_t s_ap;
+static ap_config_t s_ap_cfg;                  /* main loop -> ISR */
+static volatile bool s_ap_pending;
+static volatile float s_level_dbfs = -120.0f; /* passband level for the squelch (main loop, 4 Hz) */
+static cw_rx_t   s_cw;
+static rtty_rx_t s_rtty;
 static volatile bool s_running;
 
 /* decoder audio ring (16 kHz float) with time stamp of the newest sample */
@@ -64,7 +76,6 @@ typedef struct { int32_t mn[2], mx[2]; int64_t sum[2]; uint64_t sq[2]; uint32_t 
 static iqstat_t s_iqs = { { 32767, 32767 }, { -32768, -32768 }, { 0, 0 }, { 0, 0 }, 0, 0 };
 static volatile int32_t s_out_peak;
 static volatile bool    s_tone;
-static volatile bool    s_mute;               /* squelch closed */
 static int16_t  s_tone_tab[160];
 static uint32_t s_tone_ph;
 static volatile bool s_iq_log = true;
@@ -83,6 +94,8 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
 {
     uint32_t c0 = DWT->CYCCNT;
     float audio[SAI_FRAMES / RX_DECIM + 4];
+    if (s_ap_pending) { audio_proc_config(&s_ap, &s_ap_cfg); s_ap_pending = false; }
+    nb_process_iq16(&s_nb, (int16_t *)iq, frames);   /* in place on our own DMA buffer (half not in use by DMA) */
     size_t n = rx_process(&s_rx, iq, frames, audio, sizeof audio / sizeof audio[0]);
 
     int16_t pk = 0;
@@ -112,7 +125,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
         s_snap_req = false; s_snap_ready = true;
     }
 
-    if (s_mute) for (size_t i = 0; i < n; ++i) audio[i] = 0.0f;
+    audio_proc_run(&s_ap, audio, n, s_level_dbfs);   /* NR, AGC, EQ, squelch */
     aout_push(&s_aout, audio, n);
     aout_render(&s_aout, out, frames);
     if (s_tone)
@@ -135,16 +148,48 @@ static rx_mode_t rx_mode_for(int dm)
     case DM_LSB: return RX_MODE_LSB;
     case DM_USB: return RX_MODE_USB;
     case DM_CW:  return RX_MODE_CW;
-    default:     return RX_MODE_AM;        /* NFM/WFM/SAM: see rx_chain (AM until those modes land) */
+    case DM_NFM: return RX_MODE_NFM;
+    case DM_WFM: return RX_MODE_WFM;
+    case DM_SAM: return RX_MODE_SAM;
+    default:     return RX_MODE_AM;
     }
 }
 
 static void set_demod(int dm, int lo, int hi)
 {
-    static rx_t staging;                    /* filter design outside the ISR */
-    rx_set_mode(&staging, rx_mode_for(dm), (float)lo, (float)hi);
+    static rx_modecfg_t staging;            /* filter design outside the ISR */
+    rx_design_mode(&staging, rx_mode_for(dm), (float)lo, (float)hi);
     NVIC_DisableIRQ(DMA2_Stream5_IRQn);
-    rx_copy_mode(&s_rx, &staging);
+    rx_apply_mode(&s_rx, &staging);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+}
+
+static void rx_locked(void (*f)(rx_t *, int), int v) { NVIC_DisableIRQ(DMA2_Stream5_IRQn); f(&s_rx, v); NVIC_EnableIRQ(DMA2_Stream5_IRQn); }
+
+/* AUDIO menu -> audio_proc + noise blanker. Value ranges are ours (stock ranges unrecovered). */
+static void apply_audio(void)
+{
+    ap_config_t c;
+    ap_config_default(&c);
+    c.nr_on = s_set.nr_on; c.nr_thresh = s_set.nr_thresh;
+    c.bw_hz = (float)(s_set.bw_hi[s_set.mode] - (s_set.mode == DM_USB || s_set.mode == DM_LSB || s_set.mode == DM_CW ? s_set.bw_lo[s_set.mode] : 0));
+    c.agc_mode = (ap_agc_mode_t)s_set.agc_mode;
+    c.agc_lim_db = 20.0f * log10f(s_set.agc_lim / 100.0f);
+    c.agc_gain_db = s_set.agc_gain;
+    c.manual_gain_db = 20.0f;
+    c.eq = s_set.mode == DM_WFM ? (ap_eq_preset_t)s_set.eq_type : AP_EQ_OFF;
+    c.sql_on = s_set.sql_on;
+    /* SQL threshold 0..100 on the S-meter scale (-127..-33 dBm) -> passband dBFS */
+    float thr_dbm = -127.0f + s_set.sql_thresh * 0.94f;
+    float g = (float)s_set.rf_gain - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
+    c.sql_thresh_db = thr_dbm + g + 45.0f;
+    c.sql_hyst_db = 3.0f;
+    c.asq_on = s_set.asql_on;
+    c.asq_kind = s_set.mode == DM_NFM ? AP_ASQ_FM_NOISE : AP_ASQ_SNR;
+    s_ap_cfg = c;
+    s_ap_pending = true;
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+    nb_set(&s_nb, s_set.nb_on, (float)s_set.nb_thresh, s_set.nb_config + 1);
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
 }
 
@@ -178,15 +223,34 @@ static void retune(void)
     s_st.lo_hz = real; s_st.hz_per_col = hpc;
 }
 
+static void on_text(const char *t, void *u) { (void)u; ui_decode_text(t); rtt_printf("%s", t); }
+
 static void start_decoder(int dec)
 {
     ftx_rx_stop();
+    ui_clear_decodes();
+    if (dec == DEC_CW) {
+        cw_rx_cfg_t c; cw_rx_default_cfg(&c);
+        c.sample_rate = RX_FS_OUT;
+        int m = s_set.mode;
+        c.pitch_hz = (m == DM_CW || m == DM_USB || m == DM_LSB) ? 0.5f * (s_set.bw_lo[m] + s_set.bw_hi[m]) : 700.0f;
+        if (m != DM_CW) c.auto_pitch = true;            /* SSB passband: find the tone */
+        cw_rx_init(&s_cw, &c, on_text, NULL);
+    } else if (dec == DEC_RTTY) {
+        static const float BAUD[] = { 45.45f, 50.0f, 75.0f }, SHIFT[] = { 85, 170, 425, 450, 850 };
+        rtty_rx_cfg_t c; rtty_rx_default_cfg(&c);
+        c.sample_rate = RX_FS_OUT;
+        c.baud = BAUD[s_set.rtty_baud_i]; c.shift_hz = SHIFT[s_set.rtty_shift_i];
+        /* defaults are for LSB reception; USB inverts mark/space */
+        c.reverse = (s_set.mode == DM_USB) ^ (s_set.rtty_rev != 0);
+        rtty_rx_init(&s_rtty, &c, on_text, NULL);
+    }
     if (dec == DEC_FT8 || dec == DEC_FT4) {
         if (!ftx_rx_start(dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4, RX_FS_OUT, 200.0f, 3000.0f))
             rtt_printf("decoder: start failed (heap)\n");
     }
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
-               dec == DEC_CW ? "CW (not built yet)" : dec == DEC_RTTY ? "RTTY (not built yet)" : "WSPR (not built yet)");
+               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : "WSPR (not built yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -207,7 +271,19 @@ static void apply_settings(void)
     if (CH(fft_scale)) s_spec.range_db = s_set.fft_scale;
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
-    if (CH(decoder)) start_decoder(s_set.decoder);
+    if (CH(decoder) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
+                        (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))
+        start_decoder(s_set.decoder);
+    if (CH(wfm_stereo)) rx_locked(rx_set_stereo, s_set.wfm_stereo);
+    if (CH(notch_on) || CH(notch_hz)) {
+        NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+        rx_set_notch(&s_rx, s_set.notch_on, (float)s_set.notch_hz, 80.0f);
+        NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    }
+    if (CH(nr_on) || CH(nr_thresh) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(eq_type) || CH(sql_on) ||
+        CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
+        CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
+        apply_audio();
     if (CH(enc1_rev) || CH(enc2_rev)) { g_enc_tune.reverse = s_set.enc1_rev; g_enc_vol.reverse = s_set.enc2_rev; }
     if (s_hw_valid && memcmp(&s_set, &s_hw, sizeof s_set) != 0) s_changed_at = board_millis() | 1u;
     s_hw = s_set;
@@ -351,7 +427,8 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         for (int i = 0; i < 32; ++i) rtt_printf(" %02x", b[i]);
         rtt_printf("%s\n> ", ok ? "" : " (bus error)");
         return; }
-    case CMD_MODE:   s_set.mode = ra == 0 ? DM_AM : ra == 1 ? DM_USB : DM_LSB; break;
+    case CMD_MODE: { static const uint8_t M[7] = { DM_AM, DM_USB, DM_LSB, DM_NFM, DM_WFM, DM_CW, DM_SAM }; s_set.mode = M[ra]; break; }
+    case CMD_DEC:  s_set.decoder = (uint8_t)ra; break;
     case CMD_PREAMP: s_set.preamp = ra != 0; break;
     case CMD_OUT:    s_set.out = (uint8_t)ra; break;
     default: break;
@@ -409,6 +486,9 @@ int main(void)
     for (int i = 0; i < 160; ++i) s_tone_tab[i] = (int16_t)(16384.0f * sinf(6.2831853f * (float)i / 160.0f));
     rx_init(&s_rx);
     aout_init(&s_aout);
+    s_aout.agc_bypass = 1;
+    nb_init(&s_nb);
+    if (audio_proc_init(&s_ap) != 0) rtt_printf("audio_proc: init FAILED (NR off)\n");
     input_init(s_set.enc1_rev, s_set.enc2_rev);
 
     sai_dma_start();                  /* stock order: DMA + SAI first (MCLK running) ... */
@@ -447,6 +527,8 @@ int main(void)
             for (uint32_t i = 0; i < n; ++i) buf[i] = s_dring[(rd + i) % DRING];
             int64_t t0 = w_utc - (int64_t)(w - rd) * 1000 / RX_FS_OUT;
             if (s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) ftx_rx_push(buf, n, t0);
+            else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
+            else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
             rd += n;
         }
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
@@ -478,13 +560,14 @@ int main(void)
             s_st.sync_state = (int)ts_state();
             __disable_irq(); float lvl = rx_take_level_db(&s_rx); __enable_irq();
             s_st.smeter_dbm = smeter_dbm(lvl);
-            s_st.agc_gain_db = 20.0f * log10f(s_aout.agc_gain + 1e-6f);
-            /* threshold squelch on the S-meter (0..100 -> -127..-33 dBm) */
-            if (s_set.sql_on) {
-                float thr = -127.0f + s_set.sql_thresh * 0.94f;
-                bool open = s_st.smeter_dbm > thr + (s_st.squelch_open ? -3.0f : 0.0f);
-                s_st.squelch_open = open; s_mute = !open;
-            } else { s_st.squelch_open = true; s_mute = false; }
+            s_level_dbfs = lvl;
+            s_st.agc_gain_db = audio_proc_agc_db(&s_ap);
+            s_st.squelch_open = audio_proc_open(&s_ap);
+            s_st.stereo = s_set.mode == DM_WFM && rx_stereo_pilot(&s_rx);
+            if (s_set.mode == DM_WFM && rds_synced(rx_rds(&s_rx))) {
+                snprintf(s_st.rds_ps, sizeof s_st.rds_ps, "%s", rds_ps(rx_rds(&s_rx)));
+                snprintf(s_st.rds_rt, sizeof s_st.rds_rt, "%s", rds_rt(rx_rds(&s_rx)));
+            } else s_st.rds_ps[0] = s_st.rds_rt[0] = 0;
             s_st.dirty_settings = memcmp(&s_set, &s_saved, sizeof s_set) != 0;
             static const int TSM[DM_COUNT] = { 5, 1, 2, 4, 4, 3, 5 };
             int sm = (int)((s_st.smeter_dbm + 127.0f) / 94.0f * 30.0f);
@@ -574,10 +657,10 @@ int main(void)
             s_isr_blocks = 0; s_isr_cycles = 0;
             float load = blocks ? (float)cyc / blocks / ((float)clock_cpu_hz() * SAI_FRAMES / HAL_SAI_FS_HZ) * 100.0f : 0.0f;
             int32_t opk = s_out_peak; s_out_peak = 0;
-            rtt_printf("stat: SAI blocks %lu (expect %lu), DSP load %.1f%%, IQ peak %.1f dBFS, S %.0f dBm, SNR %.0f dB, AGC %.1f dB, out peak %.1f dBFS, underruns %lu\n",
+            rtt_printf("stat: SAI blocks %lu (expect %lu), DSP load %.1f%%, IQ peak %.1f dBFS, S %.0f dBm, SNR %.0f dB, AGC %.1f dB%s, out peak %.1f dBFS, underruns %lu\n",
                        (unsigned long)blocks, (unsigned long)(5u * HAL_SAI_FS_HZ / SAI_FRAMES), (double)load,
                        (double)(20.0f * log10f(s_iq_peak + 1e-6f)), (double)s_st.smeter_dbm, (double)s_st.snr_db,
-                       (double)(20.0f * log10f(s_aout.agc_gain)),
+                       (double)audio_proc_agc_db(&s_ap), audio_proc_open(&s_ap) ? "" : " (squelched)",
                        (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns);
             s_iq_peak = 0;
             __disable_irq();

@@ -65,7 +65,7 @@ void settings_sanitize(settings_t *s)
     if (s->agc_mode >= AGC_COUNT) s->agc_mode = AGC_MEDIUM;
     CLAMP(s->agc_lim, 10, 100); CLAMP(s->agc_gain, 0, 100);
     s->nb_on &= 1; CLAMP(s->nb_thresh, 1, 50); CLAMP(s->nb_config, 0, 3);
-    s->nr_on &= 1; CLAMP(s->nr_thresh, 0, 20);
+    s->nr_on &= 1; CLAMP(s->nr_thresh, 1, 10);
     s->sql_on &= 1; CLAMP(s->sql_thresh, 0, 100); s->asql_on &= 1;
     CLAMP(s->eq_type, 0, 8);
     s->wfm_stereo &= 1; s->notch_on &= 1; CLAMP(s->notch_hz, 100, 4000);

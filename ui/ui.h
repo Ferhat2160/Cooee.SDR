@@ -36,6 +36,8 @@ typedef struct {                   /* live values the UI shows (owned by the app
     float    hz_per_col;           /* spectrum scale at the current zoom */
     const char *decoder_name;      /* label on the MODE-menu decoder tile */
     uint32_t now_ms;
+    char     rds_ps[9];            /* WFM: RDS station name, "" if none */
+    char     rds_rt[65];           /* WFM: RDS RadioText */
 } ui_status_t;
 
 typedef enum {
@@ -62,6 +64,7 @@ void ui_draw(void);
 void ui_full_redraw(void);
 void ui_spectrum_updated(void);                         /* new spectrum row pushed */
 void ui_decode_line(const char *line);
+void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);
 /* step table shared with the application */
 extern const uint32_t ui_steps[7];

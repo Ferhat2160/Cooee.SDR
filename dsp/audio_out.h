@@ -13,6 +13,7 @@ typedef struct {
     float    hist[2 * 10]; int hpos, phase;
     float    agc_gain, agc_env;
     float    volume;                     /* linear, 0..1 */
+    int      agc_bypass;                 /* 1: audio_proc does the AGC, only clamp here */
     uint32_t underruns;
 } aout_t;
 

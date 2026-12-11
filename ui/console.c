@@ -17,7 +17,8 @@ const char CONSOLE_HELP[] =
     "  codec R V     write codec register R (0..79) = V (0..0x1ff); 0x.. accepted\r\n"
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
-    "  mode am|usb|lsb  demodulator\r\n"
+    "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr    decoder\r\n"
     "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
     "                0x02 1.5-4.5M, 0x08 HPF 4.5M, 0 none) until the next tune\r\n"
     "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n"
@@ -116,9 +117,16 @@ static cmd_t parse(cline_t *c)
     if (*sp) { *sp = 0; argp = sp + 1; while (*argp == ' ') argp++; if (!*argp) argp = NULL; }
     const char *w = c->line;
 
+    if (argp && eq(w, "dec")) {
+        static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr" };
+        for (int i = 0; i < 6; ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
+        return CMD_BADARG;
+    }
     if (argp && eq(w, "mode")) {          /* arg: 0 AM, 1 USB, 2 LSB */
         if (eq(argp, "am")) c->arg = 0; else if (eq(argp, "usb")) c->arg = 1;
-        else if (eq(argp, "lsb")) c->arg = 2; else return CMD_BADARG;
+        else if (eq(argp, "lsb")) c->arg = 2; else if (eq(argp, "nfm")) c->arg = 3;
+        else if (eq(argp, "wfm")) c->arg = 4; else if (eq(argp, "cw")) c->arg = 5;
+        else if (eq(argp, "sam")) c->arg = 6; else return CMD_BADARG;
         return CMD_MODE;
     }
     if (argp && eq(w, "out")) {
