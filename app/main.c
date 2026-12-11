@@ -511,6 +511,13 @@ int main(void)
                ld == SET_BAD_CRC ? "record damaged, defaults" : "FRAM not answering, defaults", s_save_ok ? "" : " (not saving)");
     rtt_printf("%s\n", s_boot_fram);
     if (ld != SET_LOADED) settings_defaults(&s_set);
+    /* safe boot: after a crash or hang, start with the decoder off so a state that
+     * hangs at start-up cannot lock the radio in a reset loop (not saved) */
+    if (fault_last_crashed() && (s_set.decoder != DEC_OFF || s_set.usb_audio)) {
+        rtt_printf("safe boot after a crash/hang: decoder %u and USB audio off for this boot\n", s_set.decoder);
+        s_set.decoder = DEC_OFF;
+        s_set.usb_audio = 0;
+    }
     s_saved = s_set;
 
     usb_audio_boot_check();

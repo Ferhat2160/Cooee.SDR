@@ -57,6 +57,7 @@ bool     rtc_read_ms(int64_t *utc_ms);      /* false = calendar never set */
 bool     rtc_write_ms(int64_t utc_ms);
 bool     rtc_ok(void);
 /* ---- crash/hang recovery (hal/fault.c) ---- */
+bool     fault_last_crashed(void);         /* after fault_report(): last reset was a fault or the watchdog */
 const char *fault_report(void);             /* last reset cause / recorded fault; clears it */
 void     wdg_start(void);                   /* IWDG ~8 s */
 void     wdg_kick(void);

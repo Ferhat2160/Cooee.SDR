@@ -39,6 +39,9 @@ FAULT_ENTRY(BusFault_Handler)
 FAULT_ENTRY(UsageFault_Handler)
 
 static char s_why[160];
+static bool s_crashed;
+
+bool fault_last_crashed(void) { return s_crashed; }
 
 const char *fault_report(void)
 {
@@ -46,12 +49,14 @@ const char *fault_report(void)
     uint32_t rsr = RCC->RSR;
     const char *cause = (rsr & RCC_RSR_IWDG1RSTF) ? "watchdog (hang)" : (rsr & RCC_RSR_SFTRSTF) ? "software reset" :
                         (rsr & RCC_RSR_BORRSTF) ? "power on / brown-out" : (rsr & RCC_RSR_PINRSTF) ? "reset pin" : "other";
+    s_crashed = (rsr & RCC_RSR_IWDG1RSTF) != 0;
     RCC->RSR |= RCC_RSR_RMVF;
     if ((RTC->BKP2R & 0xffffff00u) == FAULT_MAGIC) {
         snprintf(s_why, sizeof s_why, "last reset: FAULT (exception %lu) at PC %08lx LR %08lx CFSR %08lx HFSR %08lx addr %08lx",
                  (unsigned long)(RTC->BKP2R & 0xffu), (unsigned long)RTC->BKP3R, (unsigned long)RTC->BKP4R,
                  (unsigned long)RTC->BKP5R, (unsigned long)RTC->BKP6R, (unsigned long)RTC->BKP7R);
         RTC->BKP2R = 0;
+        s_crashed = true;
     } else {
         snprintf(s_why, sizeof s_why, "last reset: %s", cause);
     }
