@@ -25,7 +25,9 @@ const char CONSOLE_HELP[] =
     "  status        boot report again: FRAM, settings, RTC, battery, receiver\r\n"
     "  save          save the settings to FRAM now\r\n"
     "  fram ADDR     hex dump of 32 FRAM bytes (read only)\r\n"
-    "  framscan      per 1 KB FRAM block: blank (00/ff) or used, highest used byte\r\n";
+    "  framscan      per 1 KB FRAM block: blank (00/ff) or used, highest used byte\r\n"
+    "  usbaudio      restart once with USB audio (16 kHz audio + 160 kHz I/Q);\r\n"
+    "                any reset returns to the normal USB layout\r\n";
 
 void cring_init(cring_t *r, char *buf, uint32_t size_pow2)
 {
@@ -141,6 +143,7 @@ static cmd_t parse(cline_t *c)
         if (eq(w, "status")) return CMD_STATUS;
         if (eq(w, "save")) return CMD_SAVE;
         if (eq(w, "framscan")) return CMD_FRAMSCAN;
+        if (eq(w, "usbaudio")) return CMD_USBAUDIO;
     }
     static const struct { const char *name; cmd_t cmd; int32_t lo, hi; bool onoff; } T[] = {
         { "gain", CMD_GAIN, 0, 59, false }, { "att", CMD_ATT, 0, 31, false },

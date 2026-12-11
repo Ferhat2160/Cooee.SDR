@@ -86,6 +86,11 @@ static bool s_hw_valid, s_save_ok;
 static uint32_t s_changed_at;
 static ui_status_t s_st;
 static uint32_t s_real_lo;
+/* overload protection (ours, not stock): IF gain backs off while the codec clips */
+static int s_backoff_db;
+static volatile uint32_t s_clip_count;
+static volatile float s_pk250;
+static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g; }
 static char s_boot_fram[120], s_boot_clock[80];
 
 void app_tick_1khz(void) { utc_tick_1khz(); }
@@ -101,6 +106,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     int16_t pk = 0;
     for (uint32_t i = 0; i < frames * 2; i += 16) { int16_t v = iq[i] < 0 ? -iq[i] : iq[i]; if (v > pk) pk = v; }
     if (pk / 32768.0f > s_iq_peak) s_iq_peak = pk / 32768.0f;
+    if (pk / 32768.0f > s_pk250) s_pk250 = pk / 32768.0f;
     for (uint32_t i = 0; i < frames; ++i) {
         const int32_t v[2] = { iq[2 * i + 1], iq[2 * i] };     /* I (R), Q (L) */
         for (int c = 0; c < 2; ++c) {
@@ -108,7 +114,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
             if (v[c] > s_iqs.mx[c]) s_iqs.mx[c] = v[c];
             s_iqs.sum[c] += v[c];
             s_iqs.sq[c]  += (uint64_t)(v[c] * v[c]);
-            if (v[c] >= 32767 || v[c] <= -32767) s_iqs.full++;
+            if (v[c] >= 32767 || v[c] <= -32767) { s_iqs.full++; s_clip_count++; }
         }
     }
     s_iqs.n += frames;
@@ -126,6 +132,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     }
 
     audio_proc_run(&s_ap, audio, n, s_level_dbfs);   /* NR, AGC, EQ, squelch */
+    usb_audio_push(iq, frames, audio, (uint32_t)n);
     aout_push(&s_aout, audio, n);
     aout_render(&s_aout, out, frames);
     if (s_tone)
@@ -181,7 +188,7 @@ static void apply_audio(void)
     c.sql_on = s_set.sql_on;
     /* SQL threshold 0..100 on the S-meter scale (-127..-33 dBm) -> passband dBFS */
     float thr_dbm = -127.0f + s_set.sql_thresh * 0.94f;
-    float g = (float)s_set.rf_gain - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
+    float g = (float)eff_gain() - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
     c.sql_thresh_db = thr_dbm + g + 45.0f;
     c.sql_hyst_db = 3.0f;
     c.asq_on = s_set.asql_on;
@@ -201,7 +208,7 @@ static void retune(void)
     uint32_t lo = dial - if_shift();
     /* F correct: Hz of error at 100 MHz, scaled with frequency (a reference-oscillator error) */
     int64_t corr = (int64_t)lo * s_set.fcorr_hz / 100000000LL;
-    msi001_gain_t g = { .if_gain_db = s_set.rf_gain, .lna_reduce = s_set.lna_gr, .mixer_reduce = s_set.mix_gr };
+    msi001_gain_t g = { .if_gain_db = (uint8_t)eff_gain(), .lna_reduce = s_set.lna_gr, .mixer_reduce = s_set.mix_gr };
     uint32_t real = msi001_tune((uint32_t)((int64_t)lo + corr), &g);
     real = (uint32_t)((int64_t)real - corr);
     fe_set_frequency(dial);
@@ -284,6 +291,7 @@ static void apply_settings(void)
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();
+    if (s_hw_valid && CH(usb_audio)) rtt_printf("USB audio %s: takes effect at the next power-on\n", s_set.usb_audio ? "on" : "off");
     if (CH(enc1_rev) || CH(enc2_rev)) { g_enc_tune.reverse = s_set.enc1_rev; g_enc_vol.reverse = s_set.enc2_rev; }
     if (s_hw_valid && memcmp(&s_set, &s_hw, sizeof s_set) != 0) s_changed_at = board_millis() | 1u;
     s_hw = s_set;
@@ -371,14 +379,14 @@ static float snr_from_columns(const float *cols)
  * (0x08008668: -24 dB LNA/MIX1, -19 dB MIX/MIX2). */
 static float smeter_dbm(float dbfs)
 {
-    float g = (float)s_set.rf_gain - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
+    float g = (float)eff_gain() - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
     return dbfs - g - 45.0f;
 }
 
 static void console_request(int rc, int32_t ra, int32_t ra2)
 {
     switch (rc) {
-    case CMD_GAIN:  s_set.rf_gain = (uint8_t)ra; break;
+    case CMD_GAIN:  s_set.rf_gain = (uint8_t)ra; s_backoff_db = 0; break;
     case CMD_LNA:   s_set.lna_gr = ra != 0; break;
     case CMD_MIXER: s_set.mix_gr = ra != 0; break;
     case CMD_ATT:   s_set.att_db = (uint8_t)ra; break;
@@ -404,6 +412,9 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         break; }
     case CMD_PRESEL: fe_force_lf((uint8_t)ra); rtt_printf("preselector forced to 0x%02lx\n", (long)ra); break;
     case CMD_STATUS:
+        rtt_printf("stack: %lu of %lu bytes used at most\n", (unsigned long)fault_stack_used(), (unsigned long)fault_stack_size());
+        rtt_printf("autosave: changed_at %lu now %lu, set!=hw %d, set!=saved %d\n", (unsigned long)s_changed_at,
+                   (unsigned long)board_millis(), memcmp(&s_set, &s_hw, sizeof s_set) != 0, memcmp(&s_set, &s_saved, sizeof s_set) != 0);
         rtt_printf("%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV if 1:2), RTC %s\n> ", s_boot_fram, s_boot_clock,
                    (unsigned)sizeof(settings_t), memcmp(&s_set, &s_saved, sizeof s_set) ? "unsaved changes" : "saved",
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
@@ -450,7 +461,7 @@ int main(void)
     utc_init(0);
     rtt_printf("\nMalahit open firmware %s - CPU %lu MHz, SAI Fs %lu Hz\n", FW_GIT_REV,
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
-    usb_init();
+    rtt_printf("%s\n", fault_report());
     rtt_printf("boot: DFU check read PA1 %s (0 = knob held)\n", dfu_boot_pa1_reads());
 
     /* clock from the RTC (stock keeps it on LSE + backup battery) */
@@ -470,6 +481,13 @@ int main(void)
     rtt_printf("%s\n", s_boot_fram);
     if (ld != SET_LOADED) settings_defaults(&s_set);
     s_saved = s_set;
+
+    usb_audio_boot_check();
+    bool usba_test = g_usb_audio;
+    if (s_set.usb_audio) usb_audio_enable();
+    usb_init();
+    if (usba_test) rtt_printf("USB audio TEST BOOT: 16 kHz audio + 160 kHz I/Q, watchdog on; any reset reverts\n");
+    else if (g_usb_audio) rtt_printf("USB audio: on (HARD menu); 16 kHz audio + 160 kHz I/Q\n");
 
     lcd_bus_init();
     ili9488_init();
@@ -500,6 +518,8 @@ int main(void)
     apply_settings();
     board_speaker(true);
     s_running = true;
+    stack_paint();
+    wdg_start();
     rtt_printf("tune dial %lu Hz %s\n", (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode));
 
     s_st.batt_pct = -1;
@@ -561,6 +581,22 @@ int main(void)
             __disable_irq(); float lvl = rx_take_level_db(&s_rx); __enable_irq();
             s_st.smeter_dbm = smeter_dbm(lvl);
             s_level_dbfs = lvl;
+            /* overload protection: >0.05 % clipped samples in 250 ms -> -3 dB; recover +3 dB
+             * after 3 s with the peak below -9 dBFS (IQ peak tracked by the 5 s report) */
+            {
+                static uint32_t calm_since, clip_prev;
+                uint32_t clips = s_clip_count - clip_prev; clip_prev = s_clip_count;
+                float pk = s_pk250; s_pk250 = 0.0f;
+                int old = s_backoff_db;
+                if (clips > 40u && eff_gain() > 0) { s_backoff_db += 3; calm_since = now_ms; }
+                else if (clips == 0 && pk <= 0.25f && s_backoff_db > 0) {
+                    if (now_ms - calm_since > 3000u) { s_backoff_db -= 3; if (s_backoff_db < 0) s_backoff_db = 0; calm_since = now_ms; }
+                } else if (clips || pk > 0.25f) calm_since = now_ms;   /* recover only with 12 dB headroom */
+                if (s_backoff_db != old) {
+                    retune(); apply_audio();
+                    rtt_printf("overload: IF gain %d dB (set %u, back-off %d)\n", eff_gain(), s_set.rf_gain, s_backoff_db);
+                }
+            }
             s_st.agc_gain_db = audio_proc_agc_db(&s_ap);
             s_st.squelch_open = audio_proc_open(&s_ap);
             s_st.stereo = s_set.mode == DM_WFM && rx_stereo_pilot(&s_rx);
@@ -647,6 +683,7 @@ int main(void)
             if (b != b_prev) { lcd_backlight(b); b_prev = b; }
         }
 
+        wdg_kick();
         apply_settings();
         if (s_changed_at && now_ms - s_changed_at >= SAVE_DELAY_MS) { s_changed_at = 0; if (memcmp(&s_set, &s_saved, sizeof s_set)) save_settings("auto"); }
         ui_draw();
@@ -677,6 +714,12 @@ int main(void)
                            (long)q.mn[0], (long)q.mx[0], (double)dc[0], (double)rms[0],
                            (long)q.mn[1], (long)q.mx[1], (double)dc[1], (double)rms[1],
                            (unsigned long)q.full, (unsigned long)(2u * q.n));
+            }
+            if (g_usb_audio) {
+                uint32_t iu, io, au, ao; bool ion, aon;
+                usb_audio_stats(&iu, &io, &au, &ao, &ion, &aon);
+                rtt_printf("usb audio: I/Q %s (under %lu over %lu), audio %s (under %lu over %lu)\n", ion ? "streaming" : "idle",
+                           (unsigned long)iu, (unsigned long)io, aon ? "streaming" : "idle", (unsigned long)au, (unsigned long)ao);
             }
             static uint32_t nb;
             if ((nb++ % 12) == 0) rtt_printf("battery: raw %u (%lu mV assuming a 1:2 divider)\n", battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()));

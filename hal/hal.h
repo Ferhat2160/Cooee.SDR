@@ -55,7 +55,21 @@ bool     fram_write(uint16_t addr, const void *src, uint32_t n);
 bool     rtc_start(void);                   /* LSE + RTC as stock; false = no LSE */
 bool     rtc_read_ms(int64_t *utc_ms);      /* false = calendar never set */
 bool     rtc_write_ms(int64_t utc_ms);
-bool     rtc_ok(void);                      /* LSE running */
+bool     rtc_ok(void);
+/* ---- crash/hang recovery (hal/fault.c) ---- */
+const char *fault_report(void);             /* last reset cause / recorded fault; clears it */
+void     wdg_start(void);                   /* IWDG ~8 s */
+void     wdg_kick(void);
+void     stack_paint(void);
+uint32_t fault_stack_used(void);
+uint32_t fault_stack_size(void);
+/* ---- USB audio test boot (hal/usb_audio.c) ---- */
+extern bool g_usb_audio;
+void     usb_audio_boot_check(void);       /* before usb_init: one-shot flag -> audio layout + IWDG */
+void     usb_audio_test_reboot(void);
+void     usb_audio_enable(void);
+void     usb_audio_push(const int16_t *lr, uint32_t frames, const float *audio, uint32_t n);
+void     usb_audio_stats(uint32_t *iq_under, uint32_t *iq_over, uint32_t *au_under, uint32_t *au_over, bool *iq_on, bool *au_on);                      /* LSE running */
 void     board_power_off(void);             /* PC6 low: drops the 3.3 V hold (stock) */
 
 /* ---- DFU bootloader entry (hal/dfu_boot.c) ---- */

@@ -35,7 +35,23 @@ static const uint8_t s_cfg[] = {
 };
 
 const uint8_t *tud_descriptor_device_cb(void) { return (const uint8_t *)&s_dev; }
-const uint8_t *tud_descriptor_configuration_cb(uint8_t index) { (void)index; return s_cfg; }
+/* test boot (hal/usb_audio.c): the same two ports plus the UAC1 function */
+extern bool g_usb_audio;
+extern const uint8_t usb_audio_desc[];
+extern const uint16_t usb_audio_desc_len;
+const uint8_t *tud_descriptor_configuration_cb(uint8_t index)
+{
+    (void)index;
+    if (!g_usb_audio) return s_cfg;
+    static uint8_t cfg[CONFIG_LEN + 256];
+    uint16_t total = (uint16_t)(CONFIG_LEN + usb_audio_desc_len);
+    if (total > sizeof cfg) return s_cfg;
+    memcpy(cfg, s_cfg, CONFIG_LEN);
+    memcpy(cfg + CONFIG_LEN, usb_audio_desc, usb_audio_desc_len);
+    cfg[2] = (uint8_t)total; cfg[3] = (uint8_t)(total >> 8);
+    cfg[4] = ITF_COUNT + 3;                       /* bNumInterfaces: AC + 2 AS */
+    return cfg;
+}
 
 static const char *const s_str[] = {
     NULL,                                   /* 0: language, handled below */
@@ -44,6 +60,9 @@ static const char *const s_str[] = {
     NULL,                                   /* 3: serial = chip unique ID */
     "Malahit log and console",              /* 4: CDC interface */
     "Malahit CAT (TS-480)",                 /* 5: CAT interface */
+    "Malahit receiver audio",               /* 6: audio control */
+    "Malahit audio 16 kHz",                 /* 7: demodulated audio */
+    "Malahit I/Q 160 kHz",                  /* 8: raw I/Q */
 };
 
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid)

@@ -29,7 +29,8 @@ static char    s_logbuf[8192];
 static cring_t s_log = { s_logbuf, sizeof s_logbuf, 0, 0, 0 };
 static cline_t s_cmd;
 static bool    s_ready;
-static volatile uint32_t s_dfu_at;           /* board_millis() deadline, 0 = none */
+static volatile uint32_t s_dfu_at;
+static uint32_t s_usba_at;           /* board_millis() deadline, 0 = none */
 /* radio commands for the main loop: single-producer (this IRQ) / single-consumer
  * (main loop) queue, so several lines sent at once are all applied in order */
 #define REQ_N 8u
@@ -139,6 +140,11 @@ static void do_command(cmd_t c)
         s_dfu_at = board_millis() + 200u;          /* let the reply go out first */
         if (!s_dfu_at) s_dfu_at = 1;
         break;
+    case CMD_USBAUDIO:
+        reply("restarting with USB audio for this boot only\n");
+        s_usba_at = board_millis() + 200u;
+        if (!s_usba_at) s_usba_at = 1;
+        break;
     case CMD_UNKNOWN: reply("unknown command, type help\n"); break;
     case CMD_BADARG:  reply("missing or out-of-range value, type help\n"); break;
     case CMD_GAIN: case CMD_ATT: case CMD_LNA: case CMD_MIXER: case CMD_TUNE:
@@ -155,6 +161,7 @@ void PUMP_IRQHandler(void)
 {
     tud_task();
     if (s_dfu_at && (int32_t)(board_millis() - s_dfu_at) >= 0) dfu_reboot();
+    if (s_usba_at && (int32_t)(board_millis() - s_usba_at) >= 0) usb_audio_test_reboot();
     cat_pump();
     /* A terminal has just opened the port: wait before sending. Until the host
      * program has set raw mode it may flush its input (pyserial does) or the

@@ -127,6 +127,7 @@ static const tile_t T_HARD[] = {
     { "LNA/MIX1 GR", T_TOGGLE, 1, F(lna_gr), 0, 1, 1, ONOFF, NULL, 0 },
     { "MIX/MIX2 GR", T_TOGGLE, 1, F(mix_gr), 0, 1, 1, ONOFF, NULL, 0 },
     { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
+    { "USB audio",   T_TOGGLE, 1, F(usb_audio), 0, 1, 1, ONOFF, NULL, 0 },
 };
 static const tile_t T_AUDIO[] = {
     { "NB",          T_TOGGLE, 1, F(nb_on), 0, 1, 1, ONOFF, NULL, 0 },

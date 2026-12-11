@@ -128,7 +128,9 @@ void board_power_off(void)
 {
     __disable_irq();
     set(GPIOC, 6, 0);
-    for (;;) __WFI();
+    /* if something else (USB VBUS) keeps the MCU powered, keep feeding the watchdog
+     * so it does not restart the radio */
+    for (;;) { IWDG1->KR = 0xAAAA; for (volatile uint32_t i = 0; i < 1000000u; ++i) {} }
 }
 void fe_delay_us(uint32_t us) { board_delay_us(us); }
 

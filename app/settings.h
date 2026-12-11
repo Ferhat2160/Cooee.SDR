@@ -71,6 +71,8 @@ typedef struct {
     char     mycall[12];
     /* BAND memories */
     mem_cell_t mem[SET_NMEM];
+    /* added after the first records were written: keep new fields at the end */
+    uint8_t  usb_audio;            /* 1: USB audio streams at every boot (HARD menu) */
 } settings_t;
 
 void     settings_defaults(settings_t *s);

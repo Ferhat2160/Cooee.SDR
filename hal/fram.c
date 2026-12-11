@@ -18,7 +18,9 @@ static uint8_t xfer(uint8_t b)
     SPI2->CR1 |= SPI_CR1_CSTART;
     *(volatile uint8_t *)&SPI2->TXDR = b;
     for (uint32_t t0 = DWT->CYCCNT; !(SPI2->SR & SPI_SR_TXC);)
-        if (DWT->CYCCNT - t0 > clock_cpu_hz() / 1000u) { s_ok = false; return 0xff; }   /* 1 ms */
+        if (DWT->CYCCNT - t0 > clock_cpu_hz() / 20u) { s_ok = false; return 0xff; }
+        /* 50 ms: one byte takes 2 us, but the SAI DMA IRQ can preempt for ~3 ms
+         * (bench: a 1 ms limit failed an autosave during FT8 and left a bad CRC) */
     uint8_t r = 0xff;
     while (SPI2->SR & SPI_SR_RXP) r = *(volatile uint8_t *)&SPI2->RXDR;
     SPI2->IFCR = SPI_IFCR_OVRC | SPI_IFCR_UDRC | SPI_IFCR_EOTC | SPI_IFCR_TXTFC | SPI_IFCR_MODFC;
