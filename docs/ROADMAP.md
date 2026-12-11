@@ -41,7 +41,9 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ⬜ Power button: settings save + power-off via PC6 (stock saves FRAM settings on PC13)
 
 ## M4 — receiver feature parity (feature-parity doc §D)
-- ⬜ NFM, WFM (mono → stereo → RDS), SAM, variable filters, notch
+- 🔶 NFM, WFM (mono → stereo → RDS), SAM, variable filters, notch: portable DSP done and
+  host-tested (`dsp/rx_chain`, `dsp/rds`, `host/test_rx_modes`, notes in `docs/rx-modes-dsp.md`);
+  UI, stereo audio out and bench checks pending
 - ⬜ AGC modes (OFF/FAST/MIDDLE/SLOW/LONG), NB, adaptive NR, squelch + adaptive SQL, EQ
 - ⬜ S-meter calibration (stock per-band offsets −24/−24/−24/−7/−4.5 dB, stock 0x08008668)
 - ⬜ MSI001 gain menu (LNA/MIX GR, RF gain), preamp, ATT 0–30 dB, antenna select, F-correct

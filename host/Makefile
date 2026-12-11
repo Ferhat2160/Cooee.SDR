@@ -5,7 +5,7 @@ CFLAGS = -O2 -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I../dsp -I../dec
 FT8_SRC = $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
           $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
           $(FT8)/common/monitor.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
-FW_SRC  = ../dsp/rx_chain.c ../decoders/ftx_rx.c
+FW_SRC  = ../dsp/rx_chain.c ../dsp/rds.c ../decoders/ftx_rx.c
 
 all: test
 
@@ -28,14 +28,17 @@ test_timesync: test_timesync.c ../decoders/utc_clock.c ../decoders/ft8_timesync.
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 	$(CC) $(CFLAGS) $^ $(FT8_SRC) -lm -o $@
-test: test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync
+test_rx_modes: test_rx_modes.c ../dsp/rx_chain.c ../dsp/rds.c
+	$(CC) $(CFLAGS) $^ -lm -o $@
+test: test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_rx_modes
 	./test_console
 	./test_input
 	./test_display
 	./test_frontend
 	./test_msi001
 	./test_timesync
+	./test_rx_modes
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 clean:
-	rm -f test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001
+	rm -f test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_rx_modes
 .PHONY: all test clean
