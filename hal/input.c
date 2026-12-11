@@ -81,7 +81,9 @@ void knob_adc_init(void)
     ADC1->ISR = 0x3ffu;
     ADC1->CFGR &= ~0x1fu;                                       /* 16-bit, no DMA */
     ADC1->CFGR2 = 0x004000C1u;
-    ADC1->PCSEL = 1u << 17;
+    ADC1->PCSEL = (1u << 17) | (1u << 16);                      /* knobs + battery */
+    GPIOA->PUPDR &= ~3u;
+    GPIOA->MODER |= 3u;                                         /* PA0 analog (stock MODER |= 0xF) */
     ADC1->DIFSEL &= ~(3u << 16);
     ADC1->SMPR2 |= (7u << 21) | (7u << 18);                    /* channels 17, 16 */
     ADC1->SQR1 = 17u << 6;                                     /* 1 conversion: ch17 */
@@ -93,11 +95,22 @@ void knob_adc_init(void)
 }
 
 /* one conversion (~2 ms with stock's oversampling); 0xffff if the ADC is not ready */
-uint16_t knob_adc_read(void)
+static uint16_t adc_convert(uint32_t ch)
 {
     if (!s_adc_ok) return 0xffffu;
+    ADC1->SQR1 = ch << 6;
     ADC1->CR |= ADC_CR_ADSTART;
     if (!wait_set(&ADC1->ISR, ADC_ISR_EOC, true)) return 0xffffu;
     return (uint16_t)ADC1->DR;
 }
 bool input_power_button(void) { return (GPIOC->IDR >> 13) & 1u; }
+
+uint16_t knob_adc_read(void) { return adc_convert(17); }
+
+/* Battery: PA0 = ADC1 channel 16 (stock 0x08009460 converts channel 16 with the same
+ * ADC set-up). The divider ratio is NOT recovered: battery_mv() assumes 1:2 (a common
+ * choice for a 1-cell Li-ion on a 3.3 V ADC) and must be checked with a meter; the raw
+ * value is logged so the scale can be fixed in one place. */
+uint16_t battery_adc_read(void) { return adc_convert(16); }
+uint32_t battery_mv(uint16_t raw) { return (uint32_t)raw * 3300u * 2u / 65535u; }
+

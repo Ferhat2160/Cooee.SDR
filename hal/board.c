@@ -122,6 +122,14 @@ void fe_bpf_lines(uint8_t v)
     GPIOE->BSRR = setm | (clr << 16);
 }
 void fe_preamp(bool on) { set(GPIOE, 0, on); }
+/* Stock holds the 3.3 V regulator on with PC6 (set first thing at 0x080093a0); the
+ * power-off path releases it. On USB power the board may stay up: then we just stop. */
+void board_power_off(void)
+{
+    __disable_irq();
+    set(GPIOC, 6, 0);
+    for (;;) __WFI();
+}
 void fe_delay_us(uint32_t us) { board_delay_us(us); }
 
 /* ---- MPU + caches ---------------------------------------------------------- */

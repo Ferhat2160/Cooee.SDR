@@ -12,7 +12,7 @@
 #define CFG_TUSB_MEM_ALIGN      __attribute__((aligned(4)))
 #define CFG_TUD_ENDPOINT0_SIZE  64
 
-#define CFG_TUD_CDC             1
+#define CFG_TUD_CDC             2       /* 0: log + console, 1: CAT */
 #define CFG_TUD_MSC             0
 #define CFG_TUD_HID             0
 #define CFG_TUD_MIDI            0

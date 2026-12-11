@@ -43,7 +43,20 @@ void     input_init(bool reverse_tune, bool reverse_vol);
 int32_t  input_take(encoder_t *e);          /* detents since last call, IRQ-safe */
 void     knob_adc_init(void);                /* PA1 = ADC1 ch17 (knob-button ladder) */
 uint16_t knob_adc_read(void);               /* 16-bit; classify with knob_code() */
-bool     input_power_button(void);          /* PC13 WAKEUP level (polarity TBC on bench) */
+bool     input_power_button(void);          /* PC13, high = pressed (bench 2026-12-12) */
+uint16_t battery_adc_read(void);            /* PA0 = ADC1 ch16 */
+uint32_t battery_mv(uint16_t raw);          /* assumed 1:2 divider (unverified) */
+
+/* ---- FRAM (hal/fram.c), RTC (hal/rtc.c), power ---- */
+bool     fram_init(void);
+uint32_t fram_id(void);
+bool     fram_read(uint16_t addr, void *dst, uint32_t n);
+bool     fram_write(uint16_t addr, const void *src, uint32_t n);
+bool     rtc_start(void);                   /* LSE + RTC as stock; false = no LSE */
+bool     rtc_read_ms(int64_t *utc_ms);      /* false = calendar never set */
+bool     rtc_write_ms(int64_t utc_ms);
+bool     rtc_ok(void);                      /* LSE running */
+void     board_power_off(void);             /* PC6 low: drops the 3.3 V hold (stock) */
 
 /* ---- DFU bootloader entry (hal/dfu_boot.c) ---- */
 void     dfu_boot_check(void);       /* first thing in main: PA1 held (or dfu_reboot) -> ROM DFU */
@@ -55,4 +68,5 @@ void     usb_init(void);             /* after board_init (needs SysTick) */
 void     usb_tick_1khz(void);        /* from SysTick */
 void     usb_log_write(const char *s, unsigned n);
 bool     usb_take_request(int *cmd, int32_t *arg, int32_t *arg2);   /* console radio command (ui/console.h cmd_t) */
+void     usb_cat_publish(uint32_t hz, int ts_mode, int smeter, int af); /* values CAT reads report */
 #endif

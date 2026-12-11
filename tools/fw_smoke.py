@@ -93,9 +93,9 @@ def on_code(uc, addr, size, ud):
             log.append(('LCD', r0, bytes(uc.mem_read(r1, n)) if n else b''))
         else:
             log.append((taps[addr], r0, r1))
-    if addr == syms['ftx_rx_decode_pending']: main_loop_hit[0] = True; uc.emu_stop()
+    if addr == syms['usb_take_request']: main_loop_hit[0] = True; uc.emu_stop()
 for a in taps: mu.hook_add(UC_HOOK_CODE, on_code, begin=a, end=a)
-mu.hook_add(UC_HOOK_CODE, on_code, begin=syms['ftx_rx_decode_pending'], end=syms['ftx_rx_decode_pending'])
+mu.hook_add(UC_HOOK_CODE, on_code, begin=syms['usb_take_request'], end=syms['usb_take_request'])   # first call is in the main loop
 # Unicorn does not deliver IRQs: fake one SAI block so the DSP path runs once
 try:
     mu.emu_start(reset, 0xFFFFFFFF, count=60_000_000)
@@ -174,9 +174,9 @@ print('Knob buttons: ADC1 ch17 on PA1 (vs stock 0x080095b0 / 0x08009700):')
 check('PA1 analog, no pull', (rd32(GPIOA) >> 2 & 3, rd32(GPIOA + 0x0C) >> 2 & 3), (3, 0))
 check('ADC12 CCR CKMODE', rd32(0x40022308) >> 16 & 3, 3)
 check('ADC1 CFGR2 (oversampling)', hex(rd32(ADC1 + 0x10)), hex(0x4000c1))
-check('ADC1 PCSEL ch17', hex(rd32(ADC1 + 0x1C)), hex(1 << 17))
+check('ADC1 PCSEL ch17 + ch16 (battery)', hex(rd32(ADC1 + 0x1C)), hex(3 << 16))   # stock preselects 16 at init, 17 per read
 check('ADC1 SMPR2 ch16/17 = 7', hex(rd32(ADC1 + 0x18) >> 18 & 0x3f), hex(0x3f))
-check('ADC1 SQR1 (ch17)', hex(rd32(ADC1 + 0x30)), hex(0x440))
+check('ADC1 SQR1 last conversion ch16/17', hex(rd32(ADC1 + 0x30)) in ('0x400', '0x440'), True)
 check('ADC1 CFGR resolution 16-bit', rd32(ADC1 + 0x0C) & 0x1c, 0)
 print('Audio output (vs stock 0x08008ffc):')
 r13 = [b & 0x1ff for k, a, b in log if k == 'CODEC' and (a & 0x7f) == 13]

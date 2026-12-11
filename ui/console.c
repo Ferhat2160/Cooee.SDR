@@ -20,7 +20,11 @@ const char CONSOLE_HELP[] =
     "  mode am|usb|lsb  demodulator\r\n"
     "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
     "                0x02 1.5-4.5M, 0x08 HPF 4.5M, 0 none) until the next tune\r\n"
-    "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n";
+    "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n"
+    "  status        boot report again: FRAM, settings, RTC, battery, receiver\r\n"
+    "  save          save the settings to FRAM now\r\n"
+    "  fram ADDR     hex dump of 32 FRAM bytes (read only)\r\n"
+    "  framscan      per 1 KB FRAM block: blank (00/ff) or used, highest used byte\r\n";
 
 void cring_init(cring_t *r, char *buf, uint32_t size_pow2)
 {
@@ -126,6 +130,9 @@ static cmd_t parse(cline_t *c)
         if (eq(w, "help") || eq(w, "?")) return CMD_HELP;
         if (eq(w, "ver") || eq(w, "version")) return CMD_VERSION;
         if (eq(w, "dfu")) return CMD_DFU;
+        if (eq(w, "status")) return CMD_STATUS;
+        if (eq(w, "save")) return CMD_SAVE;
+        if (eq(w, "framscan")) return CMD_FRAMSCAN;
     }
     static const struct { const char *name; cmd_t cmd; int32_t lo, hi; bool onoff; } T[] = {
         { "gain", CMD_GAIN, 0, 59, false }, { "att", CMD_ATT, 0, 31, false },
@@ -136,6 +143,7 @@ static cmd_t parse(cline_t *c)
         { "tone", CMD_TONE, 0, 1, true }, { "spk", CMD_SPK, 0, 1, true },
         { "preamp", CMD_PREAMP, 0, 1, true },
         { "codec", CMD_CODEC, 0, 79, false },
+        { "fram", CMD_FRAM, 0, 0xffff, false },
     };
     for (unsigned i = 0; i < sizeof T / sizeof T[0]; ++i) {
         if (!eq(w, T[i].name)) continue;

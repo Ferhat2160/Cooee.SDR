@@ -15,6 +15,7 @@
 #include "rtt.h"
 #include "tusb.h"
 #include "console.h"
+#include "cat.h"
 #include <string.h>
 
 #ifndef FW_GIT_REV
@@ -46,6 +47,44 @@ bool usb_take_request(int *cmd, int32_t *arg, int32_t *arg2)
     return true;
 }
 
+static bool enqueue(int c, int32_t a, int32_t a2)
+{
+    uint32_t wr = s_rq_wr;
+    if (wr - s_rq_rd >= REQ_N) return false;
+    s_rq[wr % REQ_N].c = (cmd_t)c; s_rq[wr % REQ_N].a = a; s_rq[wr % REQ_N].a2 = a2;
+    __DMB();
+    s_rq_wr = wr + 1;
+    return true;
+}
+
+/* CAT: answers come from values the main loop publishes; changes go through the
+ * request queue (tuning is slow bit-banging, not for this IRQ). A set followed at
+ * once by a read returns the requested value, as hamlib expects. */
+static volatile uint32_t s_pub_hz; static volatile int s_pub_md = 5, s_pub_sm, s_pub_af;
+void usb_cat_publish(uint32_t hz, int ts_mode, int smeter, int af)
+{ s_pub_hz = hz; s_pub_md = ts_mode; s_pub_sm = smeter; s_pub_af = af; }
+static uint32_t cat_gf(void) { return s_pub_hz; }
+static void     cat_sf(uint32_t hz) { if (enqueue(CMD_CAT_FREQ, (int32_t)hz, 0)) s_pub_hz = hz; }
+static int      cat_gm(void) { return s_pub_md; }
+static void     cat_sm(int m) { if (enqueue(CMD_CAT_MODE, m, 0)) s_pub_md = m; }
+static int      cat_gs(void) { return s_pub_sm; }
+static int      cat_ga(void) { return s_pub_af; }
+static void     cat_sa(int v) { if (enqueue(CMD_CAT_AF, v, 0)) s_pub_af = v; }
+static const cat_radio_t s_cat_radio = { cat_gf, cat_sf, cat_gm, cat_sm, cat_gs, cat_ga, cat_sa };
+static cat_t s_cat;
+
+static void cat_pump(void)
+{
+    if (!tud_cdc_n_connected(1)) { while (tud_cdc_n_available(1)) { char t[16]; tud_cdc_n_read(1, t, sizeof t); } return; }
+    char in[64], out[256];
+    while (tud_cdc_n_available(1)) {
+        uint32_t n = tud_cdc_n_read(1, in, sizeof in);
+        size_t k = cat_feed(&s_cat, &s_cat_radio, in, n, out, sizeof out);
+        if (k) tud_cdc_n_write(1, out, (uint32_t)k);
+    }
+    tud_cdc_n_write_flush(1);
+}
+
 uint32_t tusb_time_millis_api(void) { return board_millis(); }
 
 void usb_log_write(const char *s, unsigned n)
@@ -75,6 +114,7 @@ void usb_init(void)
     RCC->AHB1ENR |= RCC_AHB1ENR_USB2OTGFSEN; (void)RCC->AHB1ENR;
 
     cline_init(&s_cmd);
+    cat_init(&s_cat);
     NVIC_SetPriority(OTG_FS_IRQn, 5);
     NVIC_SetPriority(PUMP_IRQn, 15);
 
@@ -103,14 +143,9 @@ static void do_command(cmd_t c)
     case CMD_BADARG:  reply("missing or out-of-range value, type help\n"); break;
     case CMD_GAIN: case CMD_ATT: case CMD_LNA: case CMD_MIXER: case CMD_TUNE:
     case CMD_TONE: case CMD_SPK: case CMD_CODEC: case CMD_OUT: case CMD_PREAMP: case CMD_MODE: case CMD_UTC: case CMD_PRESEL:
-    {
-        uint32_t wr = s_rq_wr;
-        if (wr - s_rq_rd >= REQ_N) { reply("busy, try again\n"); break; }
-        s_rq[wr % REQ_N].c = c; s_rq[wr % REQ_N].a = s_cmd.arg; s_rq[wr % REQ_N].a2 = s_cmd.arg2;
-        __DMB();
-        s_rq_wr = wr + 1;                          /* the main loop applies it and logs the result */
-        return;                                    /* prompt follows the main loop's log line */
-    }
+    case CMD_STATUS: case CMD_SAVE: case CMD_FRAM: case CMD_FRAMSCAN:
+        if (!enqueue(c, s_cmd.arg, s_cmd.arg2)) { reply("busy, try again\n"); break; }
+        return;                                    /* the main loop applies it; prompt follows its log line */
     default: break;
     }
     if (c != CMD_NONE) reply("> ");
@@ -120,6 +155,7 @@ void PUMP_IRQHandler(void)
 {
     tud_task();
     if (s_dfu_at && (int32_t)(board_millis() - s_dfu_at) >= 0) dfu_reboot();
+    cat_pump();
     /* A terminal has just opened the port: wait before sending. Until the host
      * program has set raw mode it may flush its input (pyserial does) or the
      * tty may echo our text back, and stty opens/closes the port in between. */
