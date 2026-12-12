@@ -22,6 +22,8 @@ DEFS    = -DSTM32H743xx '-DGFX_DMA_SECTION=__attribute__((section(".d2_dma")))' 
 TUSB    = $(TP)/tinyusb/src
 GIT_REV := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 DEFS   += -DFW_GIT_REV='"$(GIT_REV)"'
+# rebuild main.o and usb_cdc.o (they print the label) whenever the revision changes
+REV_STAMP := $(shell mkdir -p build && if [ "$$(cat build/.git_rev 2>/dev/null)" != "$(GIT_REV)" ]; then echo "$(GIT_REV)" > build/.git_rev; fi; echo build/.git_rev)
 INC     = -Iapp -Ihal -Idrivers -Idsp -Idecoders -Iui -I$(FT8) -I$(TUSB) \
           -I$(TP)/CMSIS_5/CMSIS/Core/Include -I$(TP)/cmsis_device_h7/Include
 CFLAGS  = $(MCU) $(DEFS) $(INC) -std=gnu11 -O2 -g3 -Wall -Wextra -Wno-unused-parameter \
@@ -48,6 +50,8 @@ $(BUILD)/%.o: %.c
 $(BUILD)/%.o: %.s
 	@mkdir -p $(dir $@)
 	$(CC) $(MCU) -c $< -o $@
+$(BUILD)/app/main.o $(BUILD)/hal/usb_cdc.o: $(REV_STAMP)
+
 $(BUILD)/$(TARGET).elf: $(OBJ) linker/STM32H743VITx_FLASH.ld
 	$(CC) $(LDFLAGS) $(OBJ) -lm -o $@
 	$(SIZE) $@
