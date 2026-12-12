@@ -295,6 +295,10 @@ host/test_msi001.c):
 - byte 8 "LNA/MIX1 GR": f <= 59.999999 MHz -> reg1 |= 0xC00 (bits 10-11, first mixer of
   the AM/up-conversion path, S-meter -24 dB); above -> reg1 |= 0x2000 (LNA). The open
   driver had used bit 13 at all frequencies, which did nothing on MW/HF.
+- S-meter correction for byte 8 depends on the tuned frequency (0x08008668..0x0800871e,
+  range checks on tune-struct +0 against literals 59999999 / 129999999 / 749999999 /
+  1000000000): -24 dB below 250 MHz (three checks: <60, 60-120, 120-250 MHz),
+  -7 dB 250 MHz-1 GHz, -4.5 dB 1-2 GHz. The open firmware applies the same values.
 - byte 9 "MIX/MIX2 GR": reg1 |= 0x1000 (S-meter -19 dB). byte 11: reg1 |= 0x14000
   (purpose unknown, not used).
 - byte 14 -> PE0 (GPIOE ODR bit 0): the "PREAMP" / "built-in UHF" switch (Russian УВЧ =

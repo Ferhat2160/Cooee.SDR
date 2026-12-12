@@ -190,6 +190,18 @@ static void set_demod(int dm, int lo, int hi)
 static void rx_locked(void (*f)(rx_t *, int), int v) { NVIC_DisableIRQ(DMA2_Stream5_IRQn); f(&s_rx, v); NVIC_EnableIRQ(DMA2_Stream5_IRQn); }
 
 /* AUDIO menu -> audio_proc + noise blanker. Value ranges are ours (stock ranges unrecovered). */
+/* Stock's S-meter correction for "LNA/MIX1 GR" depends on the band (0x08008668..0x0800871e):
+ * -24 dB below 250 MHz, -7 dB 250 MHz-1 GHz, -4.5 dB 1-2 GHz. "MIX/MIX2 GR" is -19 dB at
+ * every frequency (0x080086f4). The preamp +15 dB is ours (unverified). */
+static float lna_gr_db(uint32_t hz) { return hz < 250000000u ? 24.0f : hz < 1000000000u ? 7.0f : 4.5f; }
+
+/* front-end gain in use, dB, for the S-meter and the squelch threshold */
+static float front_gain_db(void)
+{
+    return (float)eff_gain() - (s_set.lna_gr ? lna_gr_db(s_set.freq_hz) : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f)
+           + (s_set.preamp ? 15.0f : 0.0f);
+}
+
 static void apply_audio(void)
 {
     ap_config_t c;
@@ -204,7 +216,7 @@ static void apply_audio(void)
     c.sql_on = s_set.sql_on;
     /* SQL threshold 0..100 on the S-meter scale (-127..-33 dBm) -> passband dBFS */
     float thr_dbm = -127.0f + s_set.sql_thresh * 0.94f;
-    float g = (float)eff_gain() - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
+    float g = front_gain_db();
     c.sql_thresh_db = thr_dbm + g + 45.0f;
     c.sql_hyst_db = 3.0f;
     c.asq_on = s_set.asql_on;
@@ -437,6 +449,8 @@ static void apply_settings(void)
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();
+    else if (CH(freq_hz) && s_set.lna_gr && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))
+        apply_audio();                                /* squelch threshold follows the S-meter band */
     if (s_hw_valid && CH(usb_audio)) rtt_printf("USB audio %s: takes effect at the next power-on\n", s_set.usb_audio ? "on" : "off");
     if (CH(enc1_rev) || CH(enc2_rev)) { g_enc_tune.reverse = s_set.enc1_rev; g_enc_vol.reverse = s_set.enc2_rev; }
     if (s_hw_valid && memcmp(&s_set, &s_hw, sizeof s_set) != 0) s_changed_at = board_millis() | 1u;
@@ -521,12 +535,10 @@ static float snr_from_columns(const float *cols)
 
 /* S-meter in dBm. NOT calibrated against a generator: passband dBFS minus the tuner
  * gain in use, plus a constant chosen so the bench noise floor (IF gain 30, 20 m,
- * owner's antenna) reads about S3. Stock subtracts the GR flags as here
- * (0x08008668: -24 dB LNA/MIX1, -19 dB MIX/MIX2). */
+ * owner's antenna) reads about S3. Stock subtracts the GR flags as here (front_gain_db). */
 static float smeter_dbm(float dbfs)
 {
-    float g = (float)eff_gain() - (s_set.lna_gr ? 24.0f : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f) + (s_set.preamp ? 15.0f : 0.0f);
-    return dbfs - g - 45.0f;
+    return dbfs - front_gain_db() - 45.0f;
 }
 
 static void console_request(int rc, int32_t ra, int32_t ra2)

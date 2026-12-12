@@ -33,7 +33,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ Encoders + knob buttons (ADC ladder on PA1, bench-verified), encoder reverse from settings
 - ✅ Power button: short = display off/on, hold = save settings + power off via PC6 (🔶 bench)
 - 🔶 S-meter in dBm: gain-compensated passband level with a bench offset; **not calibrated
-  against a generator** (stock per-band offsets −24/−24/−24/−7/−4.5 dB not yet applied)
+  against a generator** (stock's band-dependent LNA GR correction −24/−7/−4.5 dB is applied)
 
 ## M4 — receiver feature parity
 - ✅ NFM, WFM mono/stereo + RDS (PS on the info strip), SAM/SAM-U/SAM-L, variable filters
