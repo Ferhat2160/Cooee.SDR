@@ -45,7 +45,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ HARD menu: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
 - 🔶 ATT/preselector: protocol as stock, but no effect on the owner's radio (open question)
-- ⬜ Match stock's LO-offset strategy (tune struct +0x30); we use a fixed 12 kHz IF shift
+- ✅ Stock's LO offset (tune struct +0x30) investigated: 0 at boot, no writer found, so stock
+  tunes LO = dial. We keep a fixed 12 kHz shift (0 for WFM) to stay off the DC spike
 
 ## M5 — decoders
 - ✅ FT8/FT4 on air (bench: 40 m and 20 m); RTC + DT time sync

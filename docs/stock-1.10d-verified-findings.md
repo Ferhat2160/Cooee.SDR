@@ -299,6 +299,15 @@ host/test_msi001.c):
   range checks on tune-struct +0 against literals 59999999 / 129999999 / 749999999 /
   1000000000): -24 dB below 250 MHz (three checks: <60, 60-120, 120-250 MHz),
   -7 dB 250 MHz-1 GHz, -4.5 dB 1-2 GHz. The open firmware applies the same values.
+- LO = dial + tune-struct +0x30 (u32, Hz), then the F-correct term (0x0800860c: `ldr r3,
+  [r4, #48]; adds r3, r5, r3`; tune struct at 0x2000013c, its only caller 0x0800e8f0).
+  +0x30 is 0 in stock's initialised data (copied by the C start-up at 0x0800e9a8). A
+  static search found no other writer (no store at #48 through the struct literal, no
+  #364 through 0x20000000; the two #364 stores use 0x200030f0), and a Unicorn boot into
+  the main loop leaves it at 0. So stock most likely tunes the LO to the dial frequency
+  (signal at 0 Hz in the I/Q). Not checked: indirect writes (e.g. a settings copy). The
+  open firmware keeps its fixed 12 kHz shift (0 for WFM), which keeps the wanted signal
+  off the DC spike.
 - byte 9 "MIX/MIX2 GR": reg1 |= 0x1000 (S-meter -19 dB). byte 11: reg1 |= 0x14000
   (purpose unknown, not used).
 - byte 14 -> PE0 (GPIOE ODR bit 0): the "PREAMP" / "built-in UHF" switch (Russian УВЧ =
