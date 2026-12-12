@@ -27,6 +27,7 @@
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
 #include "sstv_rx.h"
+#include "aprs_rx.h"
 #include "horus_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
@@ -111,6 +112,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
 static sstv_rx_t *s_sstv;
+static aprs_rx_t *s_aprs;
 static uint16_t *s_sstv_img;                 /* UI_SSTV_W x UI_SSTV_H RGB565, heap */
 static int s_sstv_w = UI_SSTV_W, s_sstv_h = UI_SSTV_H;
 static sonde_iq_sample_t *s_siq_ring;
@@ -267,6 +269,7 @@ static void retune(void)
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
     if (s_sstv) sstv_rx_reset(s_sstv);
+    if (s_aprs) aprs_rx_reset(s_aprs);
     if (s_horus) horus_rx_reset(s_horus);
     s_real_lo = real;
     float hpc = spec_fft_hz_per_col(s_set.zoom);
@@ -482,6 +485,42 @@ static bool sstv_start(void)
     return true;
 }
 
+/* ---- APRS: one line per packet: call, range/bearing from `qth`, text */
+static void on_aprs(const aprs_packet_t *p, void *u)
+{
+    (void)u;
+    char where[24] = "", line[96];
+    double hl, ho;
+    if (p->have_pos && s_set.qth[0] && geo_locator_to_latlon(s_set.qth, &hl, &ho)) {
+        geo_look_t g = geo_look(hl, ho, 0.0, p->lat, p->lon, 0.0);
+        snprintf(where, sizeof where, " %.0fkm %03.0f", g.dist_km, g.bearing_deg);
+    } else if (p->have_pos) snprintf(where, sizeof where, " %.3f %.3f", p->lat, p->lon);
+    const char *text = p->type == APRS_T_MESSAGE ? p->comment : p->mice_msg && !p->comment[0] ? p->mice_msg : p->comment;
+    if (p->type == APRS_T_OBJECT || p->type == APRS_T_ITEM)
+        snprintf(line, sizeof line, "%s:%s%s %s", p->src, p->name, where, text);
+    else if (p->type == APRS_T_MESSAGE)
+        snprintf(line, sizeof line, "%s>%s %s", p->src, p->name, text);
+    else snprintf(line, sizeof line, "%s%s %s", p->src, where, text);
+    ui_decode_line(line);
+    rtt_printf("APRS %s%s\n", p->monitor, p->fixed_bits ? " (repaired)" : "");
+    if (p->have_pos)
+        rtt_printf("  pos %.5f %.5f%s alt %.0f m, %.0f km/h %.0f deg\n", p->lat, p->lon, where,
+                   isnan(p->alt_m) ? 0.0 : (double)p->alt_m, isnan(p->speed_kmh) ? 0.0 : (double)p->speed_kmh,
+                   isnan(p->course_deg) ? 0.0 : (double)p->course_deg);
+}
+
+static void aprs_stop(void) { aprs_rx_destroy(s_aprs); s_aprs = NULL; }
+
+static bool aprs_start(void)
+{
+    aprs_stop();
+    aprs_rx_cfg_t c; aprs_rx_default_cfg(&c);
+    c.sample_rate = RX_FS_OUT;
+    s_aprs = aprs_rx_create(&c, on_aprs, NULL);
+    if (s_aprs) rtt_printf("aprs: %lu bytes of heap; NFM 145.175 MHz (AU)\n", (unsigned long)aprs_rx_mem_bytes(&c));
+    return s_aprs != NULL;
+}
+
 static bool pocsag_start(void)
 {
     sonde_stop();
@@ -497,6 +536,7 @@ static void start_decoder(int dec)
     sonde_stop();
     horus_stop();
     sstv_stop();
+    aprs_stop();
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -531,12 +571,13 @@ static void start_decoder(int dec)
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
+    if (dec == DEC_APRS && !aprs_start()) rtt_printf("decoder: APRS start failed (heap)\n");
     if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
-               dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
+               dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" : "(not available yet)");
 }
 
@@ -877,6 +918,7 @@ int main(void)
             else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
             else if (s_set.decoder == DEC_HORUS && s_horus) horus_rx_push(s_horus, buf, n);
             else if (s_set.decoder == DEC_SSTV && s_sstv) sstv_rx_push(s_sstv, buf, n);
+            else if (s_set.decoder == DEC_APRS && s_aprs) aprs_rx_push(s_aprs, buf, n);
             rd += n;
         }
         if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
