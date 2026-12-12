@@ -54,7 +54,7 @@
 #define SAVE_DELAY_MS 4000u
 
 __attribute__((section(".axisram"))) static rx_t s_rx;
-static aout_t s_aout;
+__attribute__((section(".axisram"))) static aout_t s_aout;
 static nb_t   s_nb;
 __attribute__((section(".axisram"))) static audio_proc_t s_ap;
 static ap_config_t s_ap_cfg;                  /* main loop -> ISR */
@@ -113,10 +113,15 @@ static horus_rx_t *s_horus;          /* HORUS decoder (USB audio, heap while sel
 void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
 {
     uint32_t c0 = DWT->CYCCNT;
-    float audio[SAI_FRAMES / RX_DECIM + 4];
+    float audio[SAI_FRAMES / RX_DECIM + 4], right[SAI_FRAMES / RX_DECIM + 4];
     if (s_ap_pending) { audio_proc_config(&s_ap, &s_ap_cfg); s_ap_pending = false; }
     nb_process_iq16(&s_nb, (int16_t *)iq, frames);   /* in place on our own DMA buffer (half not in use by DMA) */
-    size_t n = rx_process(&s_rx, iq, frames, audio, sizeof audio / sizeof audio[0]);
+    /* WFM stereo: L in audio[], R in right[] (both = mono until the pilot locks) */
+    const bool stereo = s_rx.m.mode == RX_MODE_WFM && s_rx.stereo_on;
+    size_t n = rx_process_stereo(&s_rx, iq, frames, audio, stereo ? right : NULL, sizeof audio / sizeof audio[0]);
+    float mono[SAI_FRAMES / RX_DECIM + 4];
+    if (stereo) for (size_t i = 0; i < n; ++i) mono[i] = 0.5f * (audio[i] + right[i]);
+    float *dec_in = stereo ? mono : audio;            /* decoders and USB audio get mono */
     sonde_iq_process(&s_siq, iq, frames);            /* returns at once unless SONDE is on */
 
     int16_t pk = 0;
@@ -136,7 +141,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     s_iqs.n += frames;
 
     uint32_t w = s_dw;
-    for (size_t i = 0; i < n; ++i) s_dring[(w + i) % DRING] = audio[i];
+    for (size_t i = 0; i < n; ++i) s_dring[(w + i) % DRING] = dec_in[i];
     s_dw_seq++;
     s_dw = w + (uint32_t)n;
     s_dw_utc = utc_now_ms();
@@ -147,9 +152,16 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
         s_snap_req = false; s_snap_ready = true;
     }
 
-    audio_proc_run(&s_ap, audio, n, s_level_dbfs);   /* NR, AGC, EQ, squelch */
-    usb_audio_push(iq, frames, audio, (uint32_t)n);
-    aout_push(&s_aout, audio, n);
+    if (stereo) {
+        audio_proc_run_stereo(&s_ap, audio, right, n, s_level_dbfs);
+        for (size_t i = 0; i < n; ++i) mono[i] = 0.5f * (audio[i] + right[i]);
+        usb_audio_push(iq, frames, mono, (uint32_t)n);
+        aout_push_stereo(&s_aout, audio, right, n);
+    } else {
+        audio_proc_run(&s_ap, audio, n, s_level_dbfs);   /* NR, AGC, EQ, squelch */
+        usb_audio_push(iq, frames, audio, (uint32_t)n);
+        aout_push(&s_aout, audio, n);
+    }
     aout_render(&s_aout, out, frames);
     if (s_tone)
         for (uint32_t i = 0; i < frames; ++i) {

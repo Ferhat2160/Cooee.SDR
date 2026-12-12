@@ -87,7 +87,8 @@ The screen then shows the distance, bearing and elevation from you to the balloo
 - On the owner's radio the attenuator and the LF preselector have no effect yet
   (cause not found).
 - The battery percentage assumes a 1:2 voltage divider (not measured).
-- WFM stereo plays mono through the speaker and headphones.
+- WFM stereo output to the headphones is new and not yet checked by ear (left and right
+  could be swapped).
 - Stock's USB audio output (PC to radio) and USB network functions are not provided.
 - The USB ID `1209:0001` is a test ID.
 

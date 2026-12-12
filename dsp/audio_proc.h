@@ -49,6 +49,9 @@ typedef struct {
 void  ap_agc_init(ap_agc_t *a);
 void  ap_agc_set(ap_agc_t *a, ap_agc_mode_t mode, float lim_db, float gain_db, float manual_db);
 void  ap_agc_process(ap_agc_t *a, float *x, size_t n);
+/* as ap_agc_process; gout (n floats, may be NULL) receives the gain applied to each
+ * output sample (output i = input i - AP_AGC_LOOKAHEAD times gout[i]) */
+void  ap_agc_process_g(ap_agc_t *a, float *x, size_t n, float *gout);
 float ap_agc_gain_db(const ap_agc_t *a);         /* "AGC level" indicator */
 /* Time constants per mode, for documentation/UI: attack tau, hang, decay tau (ms). */
 void  ap_agc_mode_times(ap_agc_mode_t mode, float *attack_ms, float *hang_ms, float *decay_ms);
@@ -181,6 +184,10 @@ typedef struct {
     ap_nr_kind_t nr_kind;
     int      nr_active;
     int      open;                  /* combined gate state after the last block */
+    /* stereo (WFM): side channel S = (L-R)/2 follows the mid channel's AGC gain,
+     * look-ahead delay and squelch fade, with its own EQ state */
+    ap_eq_t  eq_s;
+    float    dl_s[AP_AGC_LOOKAHEAD];
 } audio_proc_t;
 
 void ap_config_default(ap_config_t *c);
@@ -192,6 +199,12 @@ void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg);
 /* Process one block in place: NR -> AGC -> EQ -> squelch gate -> clamp to +-1.
  * level_db: signal level for the threshold squelch (e.g. rx_take_level_db or S-meter dBm). */
 void audio_proc_run(audio_proc_t *ap, float *x, size_t n, float level_db);
+/* Stereo: l and r in place (n each). Mid (L+R)/2 runs the mono chain (squelch
+ * detectors, AGC, EQ); side (L-R)/2 gets the same per-sample AGC gain and delay,
+ * its own EQ and the same squelch fade; out L = M+S, R = M-S, clamped. With NR on
+ * the output is mono (NR runs on the mid only). n <= AP_STEREO_MAX per call. */
+#define AP_STEREO_MAX 256
+void audio_proc_run_stereo(audio_proc_t *ap, float *l, float *r, size_t n, float level_db);
 float audio_proc_agc_db(const audio_proc_t *ap);           /* AGC level indicator */
 int   audio_proc_open(const audio_proc_t *ap);             /* squelch gate open */
 

@@ -84,12 +84,23 @@ int main(void)
             iq[2 * i] = (int16_t)Q; iq[2 * i + 1] = (int16_t)I;
         }
         nb_process_iq16(&nb, iq, FR);
-        size_t n = rx_process(&rx, iq, FR, audio, sizeof audio / sizeof audio[0]);
+        /* as the firmware ISR: WFM uses the stereo path (L in audio, R in right) */
+        const int stereo = rx.m.mode == RX_MODE_WFM && rx.stereo_on;
+        float right[FR / RX_DECIM + 4];
+        size_t n = rx_process_stereo(&rx, iq, FR, audio, stereo ? right : NULL, sizeof audio / sizeof audio[0]);
         float lvl = rx_take_level_db(&rx);
-        float dring[FR / RX_DECIM + 4]; memcpy(dring, audio, n * sizeof(float));
-        audio_proc_run(&ap, audio, n, lvl);
+        float dring[FR / RX_DECIM + 4];
+        for (size_t i = 0; i < n; ++i) dring[i] = stereo ? 0.5f * (audio[i] + right[i]) : audio[i];
+        if (stereo) {
+            audio_proc_run_stereo(&ap, audio, right, n, lvl);
+            for (size_t i = 0; i < n; ++i) if (!isfinite(right[i])) nan++;
+            aout_push_stereo(&ao, audio, right, n);
+        } else {
+            audio_proc_run(&ap, audio, n, lvl);
+            aout_push(&ao, audio, n);
+        }
         for (size_t i = 0; i < n; ++i) if (!isfinite(audio[i]) || !isfinite(dring[i])) nan++;
-        aout_push(&ao, audio, n); aout_render(&ao, out, FR);
+        aout_render(&ao, out, FR);
         if (dec == 1) { ftx_rx_push(dring, n, t_ms); if (ftx_rx_decode_pending()) { ftx_rx_decode(on_ft, 0, -25); ndec++; } }
         if (dec == 2) cw_rx_push(&cw, dring, n);
         if (dec == 3) rtty_rx_push(&rt, dring, n);

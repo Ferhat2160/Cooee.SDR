@@ -581,6 +581,48 @@ static void report_cost(void)
     printf("RAM: audio_proc_t %u bytes, nb_t %u bytes\n", (unsigned)sizeof(audio_proc_t), (unsigned)sizeof(nb_t));
 }
 
+/* WFM stereo: mid follows the mono chain exactly, a left-only tone stays left, the
+ * squelch mutes both channels */
+static void test_stereo(void)
+{
+    printf("Stereo (audio_proc_run_stereo)\n");
+    static audio_proc_t a, b;
+    ap_config_t c; ap_config_default(&c);
+    c.eq = AP_EQ_ROCK;
+    audio_proc_init(&a); audio_proc_init(&b);
+    audio_proc_config(&a, &c); audio_proc_config(&b, &c);
+    enum { N = 16000, B = 160 };
+    static float m[N], l[N], r[N], l2[N], r2[N];
+    /* 1. L = R: both outputs equal the mono chain's output */
+    for (int i = 0; i < N; ++i) m[i] = l[i] = r[i] = 0.05f * sinf(6.2831853f * 700.0f * i / AP_FS) + 0.01f * (float)gauss();
+    double err = 0;
+    for (int i = 0; i < N; i += B) { audio_proc_run(&b, m + i, B, -60.0f); audio_proc_run_stereo(&a, l + i, r + i, B, -60.0f); }
+    for (int i = 0; i < N; ++i) { double e = fabs(l[i] - m[i]) + fabs(r[i] - m[i]); if (e > err) err = e; }
+    CHECK(err < 1e-5, "L=R input: stereo output differs from mono by %.2g", err);
+    /* 2. left-only 1 kHz tone, right silent: separation after the AGC has settled */
+    for (int i = 0; i < N; ++i) { l2[i] = 0.2f * sinf(6.2831853f * 1000.0f * i / AP_FS); r2[i] = 0.0f; }
+    for (int i = 0; i < N; i += B) audio_proc_run_stereo(&a, l2 + i, r2 + i, B, -60.0f);
+    double pl = 0, pr = 0;
+    for (int i = N / 2; i < N; ++i) { pl += (double)l2[i] * l2[i]; pr += (double)r2[i] * r2[i]; }
+    double sep = db(pl / (pr + 1e-30));
+    printf("  left-only tone: separation %.1f dB, left level %.1f dBFS rms\n", sep, db(pl / (N / 2)));
+    CHECK(sep > 60.0, "stereo separation %.1f dB < 60", sep);
+    CHECK(db(pl / (N / 2)) > -20.0, "left channel lost (%.1f dBFS)", db(pl / (N / 2)));
+    /* 3. squelch closed: both channels fade to silence */
+    c.sql_on = 1; c.sql_thresh_db = -20.0f;
+    audio_proc_config(&a, &c);
+    for (int i = 0; i < N; ++i) { l2[i] = 0.2f * sinf(6.2831853f * 1000.0f * i / AP_FS); r2[i] = -l2[i]; }
+    for (int i = 0; i < N; i += B) audio_proc_run_stereo(&a, l2 + i, r2 + i, B, -60.0f);
+    double mx = 0;
+    for (int i = N / 2; i < N; ++i) { if (fabs(l2[i]) > mx) mx = fabs(l2[i]); if (fabs(r2[i]) > mx) mx = fabs(r2[i]); }
+    CHECK(mx < 1e-6, "squelch closed but stereo output %.3g", mx);
+    /* 4. long blocks are split internally */
+    c.sql_on = 0; audio_proc_config(&a, &c);
+    for (int i = 0; i < 1000; ++i) l2[i] = r2[i] = 0.1f;
+    audio_proc_run_stereo(&a, l2, r2, 1000, -60.0f);
+    CHECK(l2[999] == r2[999], "1000-sample block: L != R for mono input");
+}
+
 int main(void)
 {
     test_agc();
@@ -589,6 +631,7 @@ int main(void)
     test_squelch();
     test_eq();
     test_chain();
+    test_stereo();
     report_cost();
     printf(g_fail ? "test_audio_proc: %d FAILED\n" : "test_audio_proc: all passed\n", g_fail);
     return g_fail ? 1 : 0;

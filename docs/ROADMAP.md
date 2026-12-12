@@ -38,7 +38,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 ## M4 — receiver feature parity
 - ✅ NFM, WFM mono/stereo + RDS (PS on the info strip), SAM/SAM-U/SAM-L, variable filters
   (FLT box + knobs), manual notch: host-tested (`host/test_rx_modes`), in the firmware;
-  🔶 bench: WFM/NFM need an FM antenna (stereo audio out is mono for now)
+  🔶 bench: WFM/NFM need an FM antenna (WFM stereo now reaches the speaker/headphones: L/R slot order unverified)
 - ✅ AGC OFF/FAST/MEDIUM/SLOW/LONG, NB (IQ blanker), NR (spectral / CW LMS), squelch +
   adaptive SQL, EQ presets (WFM): host-tested (`host/test_audio_proc`), in the firmware.
   Value ranges and time constants are ours (stock's not recovered)

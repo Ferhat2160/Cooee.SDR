@@ -64,7 +64,9 @@ void ap_agc_set(ap_agc_t *a, ap_agc_mode_t mode, float lim_db, float gain_db, fl
     if (a->hang_cnt > a->hang) a->hang_cnt = a->hang;
 }
 
-void ap_agc_process(ap_agc_t *a, float *x, size_t n)
+void ap_agc_process(ap_agc_t *a, float *x, size_t n) { ap_agc_process_g(a, x, n, NULL); }
+
+void ap_agc_process_g(ap_agc_t *a, float *x, size_t n, float *gout)
 {
     const float lim = a->lim;
     const float floor_env = lim / a->gmax;          /* env below this -> max gain */
@@ -86,6 +88,7 @@ void ap_agc_process(ap_agc_t *a, float *x, size_t n)
         } else {
             g = a->gman;
         }
+        if (gout) gout[i] = g;
         float y = a->dl[dpos] * g;
         a->dl[dpos] = in;
         if (++dpos == AP_AGC_LOOKAHEAD) dpos = 0;
@@ -324,7 +327,7 @@ void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg)
     ap->nr_kind = kind;
     ap_nr_set_thresh(&ap->nr, cfg->nr_thresh);
     ap_agc_set(&ap->agc, cfg->agc_mode, cfg->agc_lim_db, cfg->agc_gain_db, cfg->manual_gain_db);
-    if (cfg->eq != ap->cfg.eq) ap_eq_design(&ap->eq, cfg->eq, AP_FS);
+    if (cfg->eq != ap->cfg.eq) { ap_eq_design(&ap->eq, cfg->eq, AP_FS); ap_eq_design(&ap->eq_s, cfg->eq, AP_FS); }
     if (cfg->sql_on && !ap->cfg.sql_on) ap->sq.sql_open = 0;   /* re-evaluate from closed */
     ap->cfg = *cfg;
 }
@@ -345,6 +348,51 @@ void audio_proc_run(audio_proc_t *ap, float *x, size_t n, float level_db)
     ap_eq_process(&ap->eq, x, n);
     ap_sq_gate(&ap->sq, ap->open, x, n);
     for (size_t i = 0; i < n; ++i) x[i] = clampf(x[i], -1.0f, 1.0f);
+}
+
+void audio_proc_run_stereo(audio_proc_t *ap, float *l, float *r, size_t n, float level_db)
+{
+    while (n > AP_STEREO_MAX) {
+        audio_proc_run_stereo(ap, l, r, AP_STEREO_MAX, level_db);
+        l += AP_STEREO_MAX; r += AP_STEREO_MAX; n -= AP_STEREO_MAX;
+    }
+    const ap_config_t *c = &ap->cfg;
+    float g[AP_STEREO_MAX];
+    for (size_t i = 0; i < n; ++i) { float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]); l[i] = m; r[i] = s; }
+    float *m = l, *s = r;
+    ap_sq_adaptive(&ap->sq, c->asq_kind, m, n);
+    if (c->sql_on) ap_sq_threshold(&ap->sq, level_db, c->sql_thresh_db, c->sql_hyst_db);
+    ap->open = (!c->sql_on || ap->sq.sql_open) && (!c->asq_on || ap->sq.asq_open);
+    if (ap->nr_active) {
+        if (ap->nr_kind == AP_NR_CW) ap_nr_cw(&ap->nr, m, n);
+        else                         ap_nr_speech(&ap->nr, m, n);
+        for (size_t i = 0; i < n; ++i) s[i] = 0.0f;
+    }
+    int dpos = ap->agc.dpos;                        /* the side delay line runs in step */
+    ap_agc_process_g(&ap->agc, m, n, g);
+    for (size_t i = 0; i < n; ++i) {
+        float y = ap->dl_s[dpos] * g[i];
+        ap->dl_s[dpos] = s[i];
+        if (++dpos == AP_AGC_LOOKAHEAD) dpos = 0;
+        s[i] = y;
+    }
+    ap_eq_process(&ap->eq, m, n);
+    ap_eq_process(&ap->eq_s, s, n);
+    /* squelch fade on both: the gate's gain per sample, applied to mid and side */
+    float gs = ap->sq.g;
+    ap_sq_gate(&ap->sq, ap->open, m, n);
+    if (!(ap->open && gs >= 1.0f)) {
+        const float step = 1.0f / AP_SQ_FADE;
+        for (size_t i = 0; i < n; ++i) {
+            if (ap->open) { gs += step; if (gs > 1.0f) gs = 1.0f; }
+            else          { gs -= step; if (gs < 0.0f) gs = 0.0f; }
+            s[i] *= gs;
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        float a = m[i] + s[i], b = m[i] - s[i];
+        l[i] = clampf(a, -1.0f, 1.0f); r[i] = clampf(b, -1.0f, 1.0f);
+    }
 }
 
 float audio_proc_agc_db(const audio_proc_t *ap) { return ap_agc_gain_db(&ap->agc); }
