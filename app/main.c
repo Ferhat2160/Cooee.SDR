@@ -28,6 +28,7 @@
 #include "pocsag_rx.h"
 #include "sstv_rx.h"
 #include "aprs_rx.h"
+#include "ais_rx.h"
 #include "horus_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
@@ -116,6 +117,15 @@ static aprs_rx_t *s_aprs;
 static uint16_t *s_sstv_img;                 /* UI_SSTV_W x UI_SSTV_H RGB565, heap */
 static int s_sstv_w = UI_SSTV_W, s_sstv_h = UI_SSTV_H;
 static sonde_iq_sample_t *s_siq_ring;
+static sonde_iq_t s_siq2;                    /* AIS channel B (s_siq = channel A) */
+static sonde_iq_sample_t *s_siq2_ring;
+static ais_rx_t *s_ais[2];
+#define AIS_SPLIT_HZ 25000                   /* dial 162.000: A 161.975, B 162.025 */
+#define AIS_NAMES 48
+typedef struct { uint32_t mmsi; char name[35]; } ais_name_t;   /* as ais_msg_t.name */
+static ais_name_t *s_ais_names;               /* heap, with the decoder */
+static unsigned s_ais_next;
+
 static rs41_rx_t *s_rs41;
 #define SIQ_RING 8192u
 static horus_rx_t *s_horus;          /* HORUS decoder (USB audio, heap while selected) */
@@ -132,7 +142,8 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     float mono[SAI_FRAMES / RX_DECIM + 4];
     if (stereo) for (size_t i = 0; i < n; ++i) mono[i] = 0.5f * (audio[i] + right[i]);
     float *dec_in = stereo ? mono : audio;            /* decoders and USB audio get mono */
-    sonde_iq_process(&s_siq, iq, frames);            /* returns at once unless SONDE is on */
+    sonde_iq_process(&s_siq, iq, frames);            /* return at once unless a 32 kHz I/Q decoder is on */
+    sonde_iq_process(&s_siq2, iq, frames);
 
     int16_t pk = 0;
     for (uint32_t i = 0; i < frames * 2; i += 16) { int16_t v = iq[i] < 0 ? -iq[i] : iq[i]; if (v > pk) pk = v; }
@@ -253,6 +264,17 @@ static void apply_audio(void)
 /* MESH: LO on the channel centre (LoRa is wider than the I/Q; keep it symmetric) */
 static uint32_t if_shift(void) { return s_set.mode == DM_WFM || s_set.decoder == DEC_MESH ? WFM_SHIFT_HZ : IF_SHIFT_HZ; }
 
+/* where the taps' channels sit in the I/Q (dial, or AIS A/B either side of it) */
+static void siq_set_shifts(void)
+{
+    float base = (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo);
+    float split = s_set.decoder == DEC_AIS ? (float)AIS_SPLIT_HZ : 0.0f;
+    sonde_iq_set_shift(&s_siq, base - split);
+    sonde_iq_set_shift(&s_siq2, base + split);
+    sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
+    sonde_iq_set_iq(&s_siq2, s_rx.iq_swap, s_rx.q_invert);
+}
+
 static void retune(void)
 {
     uint32_t dial = s_set.freq_hz;
@@ -264,14 +286,14 @@ static void retune(void)
     real = (uint32_t)((int64_t)real - corr);
     fe_set_frequency(dial);
     rx_set_shift(&s_rx, (float)((int64_t)dial - real));
-    sonde_iq_set_shift(&s_siq, (float)((int64_t)dial - real));
-    sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
+    s_real_lo = real;
+    siq_set_shifts();
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
+    for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
     if (s_sstv) sstv_rx_reset(s_sstv);
     if (s_aprs) aprs_rx_reset(s_aprs);
     if (s_horus) horus_rx_reset(s_horus);
-    s_real_lo = real;
     float hpc = spec_fft_hz_per_col(s_set.zoom);
     s_spec.marker_x = 240 + (int)lroundf((float)((int64_t)dial - real) / hpc);
     if (s_spec.marker_x < 0 || s_spec.marker_x >= 480) s_spec.marker_x = -1;
@@ -371,30 +393,38 @@ static bool horus_start(void)
     return s_horus != NULL;
 }
 
-/* 32 kHz I/Q tap (dsp/sonde_iq.c) for the decoders that demodulate themselves:
- * SONDE (RS41), POCSAG. */
+/* 32 kHz I/Q taps (dsp/sonde_iq.c) for the decoders that demodulate themselves:
+ * SONDE (RS41), POCSAG, AIS (two channels). */
 static void siq_stop(void)
 {
-    if (!s_siq_ring) return;
+    if (!s_siq_ring && !s_siq2_ring) return;
     NVIC_DisableIRQ(DMA2_Stream5_IRQn);              /* not inside sonde_iq_process */
     sonde_iq_enable(&s_siq, 0);
     sonde_iq_attach(&s_siq, NULL, 0);
+    sonde_iq_enable(&s_siq2, 0);
+    sonde_iq_attach(&s_siq2, NULL, 0);
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
     free(s_siq_ring); s_siq_ring = NULL;
+    free(s_siq2_ring); s_siq2_ring = NULL;
 }
 
-static bool siq_start(void)
+static bool siq_start(bool two)
 {
     siq_stop();
     s_siq_ring = malloc(SIQ_RING * sizeof *s_siq_ring);
-    if (!s_siq_ring) return false;
+    if (two) s_siq2_ring = malloc(SIQ_RING * sizeof *s_siq2_ring);
+    if (!s_siq_ring || (two && !s_siq2_ring)) { siq_stop(); return false; }
     NVIC_DisableIRQ(DMA2_Stream5_IRQn);
     sonde_iq_attach(&s_siq, s_siq_ring, SIQ_RING);
-    sonde_iq_set_shift(&s_siq, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo));
-    sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
     sonde_iq_flush(&s_siq);
     sonde_iq_enable(&s_siq, 1);
+    if (two) {
+        sonde_iq_attach(&s_siq2, s_siq2_ring, SIQ_RING);
+        sonde_iq_flush(&s_siq2);
+        sonde_iq_enable(&s_siq2, 1);
+    }
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    siq_set_shifts();
     return true;
 }
 
@@ -402,6 +432,8 @@ static void sonde_stop(void)
 {
     rs41_rx_destroy(s_rs41); s_rs41 = NULL;
     pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
+    for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
+    free(s_ais_names); s_ais_names = NULL;
     siq_stop();
 }
 
@@ -409,7 +441,7 @@ static bool sonde_start(void)
 {
     sonde_stop();
     s_rs41 = rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL);
-    if (!s_rs41 || !siq_start()) { sonde_stop(); return false; }
+    if (!s_rs41 || !siq_start(false)) { sonde_stop(); return false; }
     return true;
 }
 
@@ -521,11 +553,63 @@ static bool aprs_start(void)
     return s_aprs != NULL;
 }
 
+/* ---- AIS: ship names arrive in static reports (5, 19, 24), positions in others;
+ * a small table puts names on position lines */
+
+static const char *ais_name(uint32_t mmsi, const char *nm)
+{
+    if (!s_ais_names) return "";
+    for (int i = 0; i < AIS_NAMES; ++i)
+        if (s_ais_names[i].mmsi == mmsi) {
+            if (nm && nm[0]) snprintf(s_ais_names[i].name, sizeof s_ais_names[i].name, "%s", nm);
+            return s_ais_names[i].name;
+        }
+    if (!nm || !nm[0]) return "";
+    ais_name_t *e = &s_ais_names[s_ais_next++ % AIS_NAMES];
+    e->mmsi = mmsi; snprintf(e->name, sizeof e->name, "%s", nm);
+    return e->name;
+}
+
+static void on_ais(const ais_msg_t *m, void *u)
+{
+    (void)u;
+    for (int i = 0; i < m->n_nmea; ++i) rtt_printf("%s\n", m->nmea[i]);
+    const char *nm = ais_name(m->mmsi, m->name);
+    char line[96], where[24] = "";
+    if (m->have_pos) {
+        double hl, ho;
+        if (s_set.qth[0] && geo_locator_to_latlon(s_set.qth, &hl, &ho)) {
+            geo_look_t g = geo_look(hl, ho, 0.0, m->lat, m->lon, 0.0);
+            snprintf(where, sizeof where, " %.1fkm %03.0f", g.dist_km, g.bearing_deg);
+        } else snprintf(where, sizeof where, " %.4f %.4f", m->lat, m->lon);
+        char mv[24] = "";
+        if (m->sog_kn >= 0.0f) snprintf(mv, sizeof mv, " %.1fkn", (double)m->sog_kn);
+        if (m->sog_kn >= 0.1f && m->cog >= 0.0f) snprintf(mv + strlen(mv), sizeof mv - strlen(mv), " %03.0f", (double)m->cog);
+        snprintf(line, sizeof line, "%c %09lu %s%s%s", m->channel, (unsigned long)m->mmsi, nm[0] ? nm : (m->type == 4 ? "BASE" : "?"), where, mv);
+    } else if (m->name[0] || m->callsign[0] || m->destination[0])
+        snprintf(line, sizeof line, "%c %09lu %s %s%s%s", m->channel, (unsigned long)m->mmsi, nm, m->callsign,
+                 m->destination[0] ? " > " : "", m->destination);
+    else snprintf(line, sizeof line, "%c %09lu type %u", m->channel, (unsigned long)m->mmsi, (unsigned)m->type);
+    ui_decode_line(line);
+}
+
+static bool ais_start(void)
+{
+    sonde_stop();
+    s_ais_names = calloc(AIS_NAMES, sizeof *s_ais_names);
+    s_ais[0] = ais_rx_create((float)SONDE_IQ_FS_OUT, 'A', on_ais, NULL);
+    s_ais[1] = ais_rx_create((float)SONDE_IQ_FS_OUT, 'B', on_ais, NULL);
+    if (!s_ais_names || !s_ais[0] || !s_ais[1] || !siq_start(true)) { sonde_stop(); return false; }
+    rtt_printf("ais: 2 x %lu bytes of heap; dial 162.000 MHz, channels A 161.975 / B 162.025\n",
+               (unsigned long)ais_rx_state_size());
+    return true;
+}
+
 static bool pocsag_start(void)
 {
     sonde_stop();
     s_pocsag = pocsag_rx_create((float)SONDE_IQ_FS_OUT, on_pocsag, NULL);
-    if (!s_pocsag || !siq_start()) { sonde_stop(); return false; }
+    if (!s_pocsag || !siq_start(false)) { sonde_stop(); return false; }
     return true;
 }
 
@@ -571,13 +655,14 @@ static void start_decoder(int dec)
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
+    if (dec == DEC_AIS && !ais_start()) rtt_printf("decoder: AIS start failed (heap)\n");
     if (dec == DEC_APRS && !aprs_start()) rtt_printf("decoder: APRS start failed (heap)\n");
     if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
-               dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
+               dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_AIS ? "AIS (both channels)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" : "(not available yet)");
 }
 
@@ -875,6 +960,8 @@ int main(void)
     if (audio_proc_init(&s_ap) != 0) rtt_printf("audio_proc: init FAILED (NR off)\n");
     input_init(s_set.enc1_rev, s_set.enc2_rev);
 
+    sonde_iq_init(&s_siq, NULL, 0);   /* the 32 kHz I/Q taps: filter + NCO (no ring until a decoder needs one) */
+    sonde_iq_init(&s_siq2, NULL, 0);
     sai_dma_start();                  /* stock order: DMA + SAI first (MCLK running) ... */
     board_delay_ms(10);
     codec_init();                     /* ... then the codec */
@@ -927,7 +1014,11 @@ int main(void)
             for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim) {
                 if (s_rs41) rs41_rx_process(s_rs41, (const int16_t *)sb, k);
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
+                if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
             }
+            if (s_siq2_ring && s_ais[1])
+                for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq2, sb, 512)) > 0; ++lim)
+                    ais_rx_process(s_ais[1], (const int16_t *)sb, k);
         }
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
             s_st.decoder_busy = true; ui_draw();
@@ -1133,6 +1224,13 @@ int main(void)
                            rs41_rx_locked(s_rs41) ? "LOCKED" : "searching", (double)rs41_rx_freq_offset_hz(s_rs41),
                            (unsigned long)st.syncs, (unsigned long)st.frames_ok, (unsigned long)st.frames_bad,
                            (unsigned long)sonde_iq_take_overruns(&s_siq), (unsigned long)sonde_iq_take_clipped(&s_siq));
+            }
+            if (s_ais[0] && s_ais[1]) {
+                ais_stats_t a, b; ais_rx_get_stats(s_ais[0], &a); ais_rx_get_stats(s_ais[1], &b);
+                rtt_printf("ais: A %lu msgs (crc fail %lu), B %lu msgs (crc fail %lu), ring overruns %lu/%lu\n",
+                           (unsigned long)a.frames_ok, (unsigned long)a.crc_fail, (unsigned long)b.frames_ok,
+                           (unsigned long)b.crc_fail, (unsigned long)sonde_iq_take_overruns(&s_siq),
+                           (unsigned long)sonde_iq_take_overruns(&s_siq2));
             }
             if (s_pocsag) {
                 pocsag_stats_t st; pocsag_rx_get_stats(s_pocsag, &st);
