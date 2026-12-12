@@ -7,7 +7,7 @@ callback, one character (or CW prosign such as `<AR>`) per call. The decoder sta
 caller-owned struct: `cw_rx_t` is about 2 KB and `rtty_rx_t` about 7.4 KB. Neither is
 wired into `app/` yet.
 
-## UI mapping (feature-parity doc, section E)
+## UI mapping
 - The Decoder button cycles OFF, CW, RTTY and the other decoders. Call
   `cw_rx_init()` / `rtty_rx_init()` when the decoder is selected, then call
   `*_push()` with each audio block.

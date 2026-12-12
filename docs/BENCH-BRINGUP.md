@@ -30,7 +30,7 @@ If the open firmware ever fails to start far enough to see the button, DFU is
 still reachable by fitting **JP1 and JP3** (BOOT0) with the power off.
 
 ### With an ST-Link
-The recovery `.hex` in `reference/` contains a RAM segment (0x30023de0) that
+The vendor's 1.10d recovery `.hex` (not included in this repository) contains a RAM segment (0x30023de0) that
 programmers may reject, and a per-device record at 0x080E0000. Your own readout
 of the flash is the real backup:
 

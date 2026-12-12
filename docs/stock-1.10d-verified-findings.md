@@ -1,7 +1,7 @@
 # Malahit open-firmware package — review & corrections
 
 Independent review of `malahit-project.tar.gz` (prior session's work), checked against the
-stock image `reference/Malahit_FW_1_10d_STOCK_recovery.hex` (Capstone disassembly + Unicorn
+vendor's stock recovery image `Malahit_FW_1_10d_STOCK_recovery.hex` (not included; Capstone disassembly + Unicorn
 emulation of stock init routines), the published schematic text, the real UHSDR source
 (github.com/df8oe/UHSDR @ dcbebe5, Nov 2021) and a real arm-none-eabi-gcc 13.2 build.
 Licence/activation code was not examined (out of scope, as in the original package).
@@ -189,7 +189,6 @@ Stock differs:
 - a **32 KB zero segment at `0x30023de0`** (RAM DMA buffers emitted into the hex), which
   DFU/ST-Link programming may reject;
 - a **12-byte record at `0x080E0000`** (separate flash sector), probably device-specific.
-  Keep it private.
 
 Before any flash: **read out the whole 2 MB flash with ST-Link on J2** as the real backup,
 and test restoring from it. Don't rely on the .hex as-is.

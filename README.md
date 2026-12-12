@@ -144,7 +144,6 @@ docs/       verified stock findings, roadmap, bench bring-up guide
 - `docs/ROADMAP.md`: feature status.
 - `docs/stock-1.10d-verified-findings.md`: hardware facts recovered from the stock
   firmware. Where older documents disagree with it, this document is correct.
-- `CLAUDE.md`: orientation for contributors.
 
 ## Licence
 

@@ -4,7 +4,7 @@ Portable C, host-tested (`host/test_audio_proc`), compiled into the firmware but
 **not wired into `app/` yet**. Covers the stock AUDIO-menu features: AGC, noise
 blanker, adaptive noise reduction, threshold + adaptive squelch, equalizer.
 
-The stock manual (`reference/Instructions_Malahit-DSP_en.pdf`, sections 5.5 and
+The stock user manual (sections 5.5 and
 6.10-6.15) names the parameters but gives **no ranges or time constants**. All
 numbers below are our choices and are **unverified against the stock image**.
 

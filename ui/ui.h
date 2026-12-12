@@ -1,4 +1,4 @@
-/* ui.h — the stock-style user interface (manual §4-§5, feature-parity doc §A-§C).
+/* ui.h — the stock-style user interface (stock manual §4-§5).
  *
  * Layout (480 x 320, as the stock screen photos in the manual):
  *   y   0..21  indicator boxes: SQL NB NR AGC ANT PRE <mode> AGC nn VOL nn FLT lo-hi battery
