@@ -23,8 +23,9 @@
  *   - projecthorus/radiosonde_auto_rx (GPL-3)
  *   - Vaisala RS41-SG/SGP datasheet: GFSK, 4800 bit/s, 4.8 kHz p-p deviation.
  *
- * Memory: one heap block of rs41_rx_state_size() bytes (about 3.4 KB) from
- * rs41_rx_create(); nothing else. CPU: ~150 flops per 32 kHz sample, main loop.
+ * Memory: one heap block of rs41_rx_state_size() bytes (2.7 KB on the host) from
+ * rs41_rx_create(); nothing else. CPU: ~400 Cortex-M7 instructions per 32 kHz
+ * sample (Unicorn count), ~13 M instr/s in the main loop; RS only per frame.
  * Portable C11, no platform headers. GPLv3.
  */
 #ifndef RS41_RX_H

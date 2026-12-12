@@ -14,7 +14,8 @@
  * Cost per 160 kHz input frame: slot fetch + NCO (4 mul, 2 add, phasor update
  * 4 mul 2 add) + history push (4 stores), and every 5th frame a 48-tap real FIR
  * on complex data (96 MAC) + saturate + ring store: ~19 MAC per input frame.
- * See host/test_rs41.c for the measured / estimated cycles per sample.
+ * Measured: ~100 Cortex-M7 instructions per input frame (Unicorn count, -O2),
+ * 16 M instr/s at 160 kHz: roughly 2-3 % of the 480 MHz M7 (dual issue).
  *
  * Threading: sonde_iq_process() runs in the SAI DMA ISR (producer);
  * sonde_iq_read() / sonde_iq_available() in the main loop (consumer). The
