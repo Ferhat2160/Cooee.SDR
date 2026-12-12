@@ -128,6 +128,26 @@ int main(void)
     CHECK(S.freq_hz != 0, "long press on waterfall tunes");
     ui_action_t r = ui_knob_button(3, UIB_LONG); CHECK(r.kind == UIA_RESET_SETTINGS, "both knobs long = reset");
     ui_full_redraw(); ppm("main2");
+
+    /* SSTV: picture thumbnail + text panel, tap -> full size, tap -> back */
+    {
+        static uint16_t img[UI_SSTV_W * UI_SSTV_H];
+        for (int y = 0; y < UI_SSTV_H; ++y)
+            for (int x = 0; x < UI_SSTV_W; ++x) {
+                int bar = x / 40, r = (bar & 1) ? 255 : 0, g = (bar & 2) ? 255 : 0, b = (bar & 4) ? 255 : 0;
+                if (y > 192) r = g = b = x * 255 / UI_SSTV_W;
+                img[y * UI_SSTV_W + x] = (uint16_t)(((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3));
+            }
+        S.decoder = DEC_SSTV;
+        ui_sstv_attach(img);
+        ui_sstv_text(0, "SSTV PD 120");
+        ui_sstv_text(2, "line 300 of 496");
+        ui_sstv_text(3, "offset +12 Hz  sync 92%");
+        ui_full_redraw(); ppm("sstv");
+        tapxy(100, 150); CHECK(ui_in_menu(), "SSTV picture tap: full size"); ppm("sstv_full");
+        tapxy(100, 150); CHECK(!ui_in_menu(), "SSTV full-size tap: back");
+        ui_sstv_attach(NULL); S.decoder = DEC_OFF;
+    }
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;
 }

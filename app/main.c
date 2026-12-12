@@ -26,6 +26,7 @@
 #include "sonde_iq.h"
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
+#include "sstv_rx.h"
 #include "horus_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
@@ -109,6 +110,9 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
  * too wide for the 16 kHz audio the other decoders use) */
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
+static sstv_rx_t *s_sstv;
+static uint16_t *s_sstv_img;                 /* UI_SSTV_W x UI_SSTV_H RGB565, heap */
+static int s_sstv_w = UI_SSTV_W, s_sstv_h = UI_SSTV_H;
 static sonde_iq_sample_t *s_siq_ring;
 static rs41_rx_t *s_rs41;
 #define SIQ_RING 8192u
@@ -262,6 +266,7 @@ static void retune(void)
     sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
+    if (s_sstv) sstv_rx_reset(s_sstv);
     if (s_horus) horus_rx_reset(s_horus);
     s_real_lo = real;
     float hpc = spec_fft_hz_per_col(s_set.zoom);
@@ -417,6 +422,66 @@ static void on_pocsag(const pocsag_msg_t *m, void *u)
                ty, m->inverted ? " inv" : "", (unsigned)m->errors, m->truncated ? " truncated" : "", m->text);
 }
 
+/* ---- SSTV: the decoder sends finished lines; we keep the picture (RGB565) for the UI */
+static void sstv_on_start(const sstv_image_info_t *in, void *u)
+{
+    (void)u;
+    s_sstv_w = in->width > 0 ? in->width : UI_SSTV_W;
+    s_sstv_h = in->height > 0 ? in->height : UI_SSTV_H;
+    memset(s_sstv_img, 0, UI_SSTV_W * UI_SSTV_H * sizeof *s_sstv_img);
+    ui_sstv_rows(0, UI_SSTV_H);
+    char t[32]; snprintf(t, sizeof t, "SSTV %s", in->name);
+    ui_sstv_text(0, t);
+    ui_sstv_text(5, "");
+    rtt_printf("SSTV start: %s %dx%d (sent %d wide), VIS %d, offset %+.0f Hz\n", in->name, in->width, in->height,
+               in->native_width, in->vis, (double)in->foff_hz);
+}
+
+static void sstv_on_line(int line, int width, const uint8_t *rgb, void *u)
+{
+    (void)u;
+    int row = s_sstv_h > UI_SSTV_H ? line * UI_SSTV_H / s_sstv_h : line;   /* PD 120 etc.: 496 -> 256 rows */
+    if (row < 0 || row >= UI_SSTV_H || width <= 0) return;
+    uint16_t *d = s_sstv_img + (size_t)row * UI_SSTV_W;
+    for (int x = 0; x < UI_SSTV_W; ++x) {
+        const uint8_t *p = rgb + 3 * (x * width / UI_SSTV_W);
+        d[x] = (uint16_t)(((p[0] & 0xf8) << 8) | ((p[1] & 0xfc) << 3) | (p[2] >> 3));
+    }
+    ui_sstv_rows(row, row + 1);
+}
+
+static void sstv_on_end(bool complete, int lines, void *u)
+{
+    (void)u;
+    char t[32]; snprintf(t, sizeof t, "%s, %d lines", complete ? "complete" : "stopped", lines);
+    ui_sstv_text(5, t);
+    rtt_printf("SSTV %s after %d lines\n", complete ? "complete" : "aborted", lines);
+}
+
+static void sstv_stop(void)
+{
+    ui_sstv_attach(NULL);
+    sstv_rx_destroy(s_sstv); s_sstv = NULL;
+    free(s_sstv_img); s_sstv_img = NULL;
+}
+
+static bool sstv_start(void)
+{
+    sstv_stop();
+    sstv_rx_cfg_t c; sstv_rx_default_cfg(&c);
+    c.sample_rate = RX_FS_OUT;
+    static const sstv_rx_cbs_t cbs = { sstv_on_start, sstv_on_line, sstv_on_end };
+    s_sstv_img = calloc(UI_SSTV_W * UI_SSTV_H, sizeof *s_sstv_img);
+    s_sstv = s_sstv_img ? sstv_rx_create(&c, &cbs, NULL) : NULL;
+    if (!s_sstv) { sstv_stop(); return false; }
+    ui_sstv_attach(s_sstv_img);
+    ui_sstv_text(0, "SSTV waiting");
+    ui_sstv_text(1, "USB 14.230 / NFM 145.800");
+    rtt_printf("sstv: %lu + %lu bytes of heap (decoder + picture)\n", (unsigned long)sstv_rx_mem_bytes(&c),
+               (unsigned long)(UI_SSTV_W * UI_SSTV_H * sizeof *s_sstv_img));
+    return true;
+}
+
 static bool pocsag_start(void)
 {
     sonde_stop();
@@ -431,6 +496,7 @@ static void start_decoder(int dec)
     wspr_rx_stop();
     sonde_stop();
     horus_stop();
+    sstv_stop();
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -465,10 +531,12 @@ static void start_decoder(int dec)
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
+    if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
+               dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" : "(not available yet)");
 }
 
@@ -808,6 +876,7 @@ int main(void)
             else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
             else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
             else if (s_set.decoder == DEC_HORUS && s_horus) horus_rx_push(s_horus, buf, n);
+            else if (s_set.decoder == DEC_SSTV && s_sstv) sstv_rx_push(s_sstv, buf, n);
             rd += n;
         }
         if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
@@ -852,6 +921,19 @@ int main(void)
         /* status values */
         if (now_ms - last_status >= 250) {
             last_status = now_ms;
+            if (s_sstv) {
+                sstv_rx_status_t q; sstv_rx_get_status(s_sstv, &q);
+                char t[32];
+                if (q.state == SSTV_RECEIVING) snprintf(t, sizeof t, "line %d of %d", q.line, q.height);
+                else snprintf(t, sizeof t, "waiting for VIS/sync");
+                ui_sstv_text(2, t);
+                snprintf(t, sizeof t, "offset %+.0f Hz  sync %.0f%%", (double)q.foff_hz, (double)(q.sync_q * 100.0f));
+                ui_sstv_text(3, t);
+                snprintf(t, sizeof t, "slant %+.0f ppm", (double)q.clock_ppm);
+                ui_sstv_text(4, t);
+                snprintf(t, sizeof t, "pictures %lu", (unsigned long)q.images_complete);
+                ui_sstv_text(7, t);
+            }
             s_st.utc_ms = utc_now_ms();
             s_st.sync_state = (int)ts_state();
             __disable_irq(); float lvl = rx_take_level_db(&s_rx); __enable_irq();
