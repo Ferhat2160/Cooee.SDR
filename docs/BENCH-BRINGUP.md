@@ -198,6 +198,10 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   simulation shows ~2.5 dB less sensitivity than a full receiver. Default channel key
   only. Log: `MESH ...` per packet, `mesh: detects/syncs/crc ...` every 5 s.
   First test: a Meshtastic node on LongFast a few metres away.
+- **Choosing a decoder retunes** (not at power-on): FT8/FT4/WSPR/CW/RTTY/SSTV go to their
+  usual frequency in the current band, else in the nearest amateur band, else on 20 m
+  (else stay); APRS 145.175, AIS 162.000, MESH 919.875, HORUS 434.1985 USB; SONDE and
+  POCSAG stay (NFM). Log: `decoder preset: <Hz> <mode>, <band>`. Table: app/band_plan.c.
 - `qth LOCATOR` (console, saved) sets home for range/bearing/elevation.
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.

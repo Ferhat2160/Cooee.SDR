@@ -23,6 +23,7 @@
 #include "rtty_rx.h"
 #include "wspr_rx.h"
 #include "geo.h"
+#include "band_plan.h"
 #include "sonde_iq.h"
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
@@ -736,17 +737,16 @@ static void start_decoder(int dec)
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
-/* Picking a decoder (not at boot) moves to where it listens: fixed-frequency
- * services get their channel, FM services get NFM. */
+/* Picking a decoder (not at boot) moves to where it listens: app/band_plan.c */
 static void decoder_preset(int dec)
 {
-    switch (dec) {
-    case DEC_APRS:   s_set.freq_hz = 145175000u; s_set.mode = DM_NFM; break;   /* AU APRS */
-    case DEC_AIS:    s_set.freq_hz = 162000000u; s_set.mode = DM_NFM; break;   /* between AIS 1 and 2 */
-    case DEC_MESH:   s_set.freq_hz = 919875000u; s_set.mode = DM_NFM; break;   /* Meshtastic AU_915 LongFast */
-    case DEC_POCSAG: case DEC_SONDE: s_set.mode = DM_NFM; break;
-    default: break;
-    }
+    uint32_t hz; uint8_t mode = s_set.mode;
+    bool moved = band_plan_preset(dec, s_set.freq_hz, &hz, &mode);
+    const band_t *b = band_of(hz);
+    if (moved || mode != s_set.mode)
+        rtt_printf("decoder preset: %lu Hz %s%s%s\n", (unsigned long)hz, ui_mode_name(mode),
+                   b ? ", " : "", b ? b->name : "");
+    s_set.freq_hz = hz; s_set.mode = mode;
 }
 
 static void apply_settings(void)

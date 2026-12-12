@@ -25,6 +25,9 @@ test_ui: test_ui.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../
 test_cat: test_cat.c ../app/cat.c
 	$(CC) $(CFLAGS) -I../app $^ -o $@
 
+test_band_plan: test_band_plan.c ../app/band_plan.c ../app/band_plan.h
+	$(CC) $(CFLAGS) -I../app test_band_plan.c ../app/band_plan.c -lm -o $@
+
 test_settings: test_settings.c ../app/settings.c
 	$(CC) $(CFLAGS) -I../app $^ -o $@
 
@@ -135,7 +138,8 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_band_plan test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+	./test_band_plan
 	./test_cat
 	./test_ui
 	./test_settings

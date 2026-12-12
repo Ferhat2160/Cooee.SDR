@@ -1,0 +1,31 @@
+/* band_plan.h — where each decoder listens: amateur bands (Australia, WIA) and the
+ * well-known activity frequencies per decoder, used when a decoder is picked.
+ *
+ * Rule (band_plan_preset):
+ *   - single-channel services (APRS, AIS, MESH, HORUS): their channel, always;
+ *   - HF/VHF modes with a frequency table (FT8, FT4, WSPR, CW, RTTY, SSTV):
+ *       1. the decoder's frequency in the band the radio is in;
+ *       2. else its frequency in the nearest amateur band;
+ *       3. else its 20 m frequency;
+ *       4. else stay on the current frequency;
+ *   - SONDE, POCSAG (no standard frequency): stay.
+ * The mode is set in every case (the decoder's mode, or the entry's).
+ * Portable (no platform headers): host-tested in host/test_band_plan.c. */
+#ifndef BAND_PLAN_H
+#define BAND_PLAN_H
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct { const char *name; uint32_t lo_hz, hi_hz; } band_t;
+
+/* Amateur band containing hz, or NULL. */
+const band_t *band_of(uint32_t hz);
+/* Nearest amateur band (by frequency ratio; the band itself when inside). */
+const band_t *band_nearest(uint32_t hz);
+
+/* Where to go when decoder `dec` (DEC_*) is picked while tuned to cur_hz.
+ * *hz / *mode are always written (*hz = cur_hz when staying, *mode unchanged when the
+ * decoder has no preferred mode). Returns true if the frequency changes. */
+bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode);
+
+#endif

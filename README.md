@@ -64,7 +64,9 @@ positions appear on the screen and in the USB log.
 
 For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with the
 `qth` console command. The screen then shows the distance and bearing from you.
-Choosing APRS, AIS or MESH tunes the radio to its channel.
+Choosing a decoder sets its mode and tunes to its usual frequency (`app/band_plan.c`):
+in the band you are on, else the nearest amateur band, else 20 m. APRS, AIS, MESH and
+HORUS go to their channel; SONDE and POCSAG keep the frequency.
 
 ### USB
 - **Console:** the serial port shows a log, and you can type commands such as
