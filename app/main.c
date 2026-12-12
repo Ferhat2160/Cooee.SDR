@@ -23,6 +23,8 @@
 #include "rtty_rx.h"
 #include "wspr_rx.h"
 #include "geo.h"
+#include "sonde_iq.h"
+#include "rs41_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
 #include "rds.h"
@@ -39,6 +41,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifndef FW_GIT_REV
 #define FW_GIT_REV "unknown"
@@ -97,6 +100,13 @@ static char s_boot_fram[120], s_boot_clock[80];
 
 void app_tick_1khz(void) { utc_tick_1khz(); }
 
+/* SONDE decoder: its own 32 kHz complex tap of the 160 kHz I/Q (RS41 is 4800 Bd GFSK,
+ * too wide for the 16 kHz audio the other decoders use) */
+static sonde_iq_t s_siq;
+static sonde_iq_sample_t *s_siq_ring;
+static rs41_rx_t *s_rs41;
+#define SIQ_RING 8192u
+
 void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
 {
     uint32_t c0 = DWT->CYCCNT;
@@ -104,6 +114,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     if (s_ap_pending) { audio_proc_config(&s_ap, &s_ap_cfg); s_ap_pending = false; }
     nb_process_iq16(&s_nb, (int16_t *)iq, frames);   /* in place on our own DMA buffer (half not in use by DMA) */
     size_t n = rx_process(&s_rx, iq, frames, audio, sizeof audio / sizeof audio[0]);
+    sonde_iq_process(&s_siq, iq, frames);            /* returns at once unless SONDE is on */
 
     int16_t pk = 0;
     for (uint32_t i = 0; i < frames * 2; i += 16) { int16_t v = iq[i] < 0 ? -iq[i] : iq[i]; if (v > pk) pk = v; }
@@ -215,6 +226,9 @@ static void retune(void)
     real = (uint32_t)((int64_t)real - corr);
     fe_set_frequency(dial);
     rx_set_shift(&s_rx, (float)((int64_t)dial - real));
+    sonde_iq_set_shift(&s_siq, (float)((int64_t)dial - real));
+    sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
+    if (s_rs41) rs41_rx_reset(s_rs41);
     s_real_lo = real;
     float hpc = spec_fft_hz_per_col(s_set.zoom);
     s_spec.marker_x = 240 + (int)lroundf((float)((int64_t)dial - real) / hpc);
@@ -245,10 +259,69 @@ static void on_wspr(const wspr_decode_t *d, void *u)
     ui_decode_line(line);
 }
 
+/* "from home" part of a balloon line: distance, bearing, elevation (needs `qth`) */
+static void look_text(char *o, size_t n, double lat, double lon, double alt_m)
+{
+    double hl, ho;
+    if (!s_set.qth[0] || !geo_locator_to_latlon(s_set.qth, &hl, &ho)) { snprintf(o, n, "set qth for range/bearing"); return; }
+    geo_look_t g = geo_look(hl, ho, 0.0, lat, lon, alt_m);
+    snprintf(o, n, "%.1f km  brg %03.0f  el %.1f", g.dist_km, g.bearing_deg, g.elev_deg);
+}
+
+static void on_rs41(const rs41_frame_t *f, void *u)
+{
+    (void)u;
+    char l1[64], l2[64], l3[64], lk[40];
+    snprintf(l1, sizeof l1, "RS41 %s #%lu%s", f->serial[0] ? f->serial : "?", (unsigned long)f->frame,
+             f->burstkill == 1 ? " BK" : "");
+    if (f->have_pos) {
+        snprintf(l2, sizeof l2, "%.5f %.5f %.0fm %+.1fm/s", f->lat, f->lon, f->alt_m, f->climb);
+        look_text(lk, sizeof lk, f->lat, f->lon, f->alt_m);
+        snprintf(l3, sizeof l3, "%s  %+.1fk", lk, f->freq_offset_hz / 1000.0f);
+    } else {
+        snprintf(l2, sizeof l2, "no GPS position yet");
+        snprintf(l3, sizeof l3, "SNR %.0f dB  off %+.1f kHz", f->snr_db, f->freq_offset_hz / 1000.0f);
+    }
+    ui_clear_decodes();
+    ui_decode_line(l1); ui_decode_line(l2); ui_decode_line(l3);
+    rtt_printf("RS41 %s #%lu %.5f %.5f %.0fm %.1fm/s %.0fdeg %+.1fm/s sv%d rs%d/%d snr%.1fdB off%+.0fHz fq%lu batt%.1fV%s\n",
+               f->serial, (unsigned long)f->frame, f->have_pos ? f->lat : 0.0, f->have_pos ? f->lon : 0.0,
+               f->have_pos ? f->alt_m : 0.0, f->vel_h, f->heading, f->climb, f->sats, f->rs_errors[0], f->rs_errors[1],
+               f->snr_db, f->freq_offset_hz, (unsigned long)f->tx_freq_khz, f->batt_v, f->burstkill == 1 ? " burstkill" : "");
+}
+
+static void sonde_stop(void)
+{
+    if (!s_rs41 && !s_siq_ring) return;
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);              /* not inside sonde_iq_process */
+    sonde_iq_enable(&s_siq, 0);
+    sonde_iq_attach(&s_siq, NULL, 0);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    rs41_rx_destroy(s_rs41); s_rs41 = NULL;
+    free(s_siq_ring); s_siq_ring = NULL;
+}
+
+static bool sonde_start(void)
+{
+    sonde_stop();
+    s_siq_ring = malloc(SIQ_RING * sizeof *s_siq_ring);
+    s_rs41 = s_siq_ring ? rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL) : NULL;
+    if (!s_rs41) { sonde_stop(); return false; }
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+    sonde_iq_attach(&s_siq, s_siq_ring, SIQ_RING);
+    sonde_iq_set_shift(&s_siq, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo));
+    sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
+    sonde_iq_flush(&s_siq);
+    sonde_iq_enable(&s_siq, 1);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    return true;
+}
+
 static void start_decoder(int dec)
 {
     ftx_rx_stop();
     wspr_rx_stop();
+    sonde_stop();
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -281,8 +354,10 @@ static void start_decoder(int dec)
         if (!ftx_rx_start(dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4, RX_FS_OUT, 200.0f, 3000.0f))
             rtt_printf("decoder: start failed (heap)\n");
     }
+    if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
-               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : "WSPR (2-minute slots, even minutes)");
+               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
+               dec == DEC_HORUS ? "HORUS" : "WSPR (2-minute slots, even minutes)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -602,6 +677,12 @@ int main(void)
             else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
             rd += n;
         }
+        if (s_set.decoder == DEC_SONDE && s_rs41) {
+            static sonde_iq_sample_t sb[512];
+            size_t k;
+            for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim)
+                rs41_rx_process(s_rs41, (const int16_t *)sb, k);
+        }
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
             s_st.decoder_busy = true; ui_draw();
             uint32_t c0 = board_millis();
@@ -774,6 +855,13 @@ int main(void)
                            (long)q.mn[0], (long)q.mx[0], (double)dc[0], (double)rms[0],
                            (long)q.mn[1], (long)q.mx[1], (double)dc[1], (double)rms[1],
                            (unsigned long)q.full, (unsigned long)(2u * q.n));
+            }
+            if (s_rs41) {
+                rs41_stats_t st; rs41_rx_get_stats(s_rs41, &st);
+                rtt_printf("sonde: %s, offset %+.0f Hz, headers %lu, frames ok %lu bad %lu, ring overruns %lu, clipped %lu\n",
+                           rs41_rx_locked(s_rs41) ? "LOCKED" : "searching", (double)rs41_rx_freq_offset_hz(s_rs41),
+                           (unsigned long)st.syncs, (unsigned long)st.frames_ok, (unsigned long)st.frames_bad,
+                           (unsigned long)sonde_iq_take_overruns(&s_siq), (unsigned long)sonde_iq_take_clipped(&s_siq));
             }
             if (g_usb_audio) {
                 uint32_t iu, io, au, ao; bool ion, aon;
