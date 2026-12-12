@@ -1,14 +1,142 @@
 # Malahit-DSP open firmware
 
-Open firmware for the Malahit-DSP1 SDR receiver: keep every stock (1.10d) feature,
-add digital-mode decoders (FT8, FT4, WSPR, RTTY, …). See `CLAUDE.md` for orientation,
-`docs/ROADMAP.md` for status, `docs/BENCH-BRINGUP.md` to try it on hardware.
+Open replacement firmware for the **Malahit-DSP1** software-defined receiver
+(STM32H743 at 480 MHz, Mirics MSI001 tuner, NAU88C22 codec as the I/Q digitiser).
 
-**Status: milestone 1 (pre-hardware).** Hardware layer reproduces stock register
-setup bit-for-bit (verified by tests/emulation); SSB receive chain and FT8/FT4
-decoding verified on the PC with synthetic IQ. Not yet run on a real radio.
+The goal is to keep every feature of the stock 1.10d firmware, with the same look and
+controls, and to add new digital-mode decoders. The hardware layer was recovered from
+the stock image by disassembly and emulation. It sets up the tuner, codec, band
+switching, preselector and attenuator exactly as stock does, and golden-vector tests
+check this. Above that layer, the code is new: the DSP chain, the user interface and
+the decoders.
+
+This firmware has no activation or licence mechanism.
+
+## Status
+
+The firmware runs on the owner's radio every day. "On the bench" below means verified
+on that radio. "Host-tested" means verified on a PC with synthetic signals, but not yet
+on air. `docs/ROADMAP.md` has the full status.
+
+## Features
+
+### Receiver
+- 160 kHz I/Q sample rate, as stock, which gives a 160 kHz span and WFM stereo.
+- Modes: AM, SAM (synchronous AM), LSB, USB, CW, NFM, WFM mono/stereo with RDS
+  (station name on screen).
+- Variable filters. Tap the FLT box, then set the low and high edges with the knobs.
+- AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction,
+  squelch and adaptive squelch, EQ presets, manual notch.
+- Gain controls: RF/IF gain, LNA and mixer gain reduction, preamplifier, attenuator,
+  frequency correction.
+- Overload protection: if the codec clips on strong signals (for example a local AM
+  broadcast station), the IF gain backs off by itself and recovers when the signal
+  allows. On the bench.
+
+### Display and controls
+- Stock-style screen: indicator row, S-meter with SNR, large frequency, spectrum with
+  frequency scale, waterfall and three decoder lines.
+- Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories), CLOCK, and a
+  keypad for direct frequency entry.
+- Touch and knob controls follow the stock manual. Long-press the waterfall to tune
+  there. Hold both knob buttons to reset the settings.
+- Backlight brightness, dimming and sleep timers. Battery percentage.
+- Power button: a short press turns the display off and on; hold it to save the
+  settings and power off.
+
+### Decoders
+Select a decoder with the **Decoder** tile in the MODE menu. Decoded text and
+positions appear on the screen and in the USB log.
+
+| Decoder | What it receives | Status |
+|---|---|---|
+| FT8 / FT4 | Weak-signal digital modes, with a-priori decoding of your call (`mycall`), signal subtraction and DT time sync | Decodes on air (40 m, 20 m) |
+| WSPR | WSPR-2 beacons (port of wsprd) | Host-tested to −29 dB |
+| CW | Morse, with automatic speed and optional automatic pitch | Host-tested |
+| RTTY | Baudot RTTY: 45.45/50/75 Bd, all common shifts, normal or reversed | Host-tested |
+| SONDE | Vaisala RS41 radiosondes on weather balloons (400–406 MHz): serial, position, altitude, climb rate, burst-kill state | Host-tested |
+| HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY | Host-tested |
+
+For the balloon decoders, set your Maidenhead locator with the `qth` console command.
+The screen then shows the distance, bearing and elevation from you to the balloon.
+
+### USB
+- **Console:** the serial port shows a log, and you can type commands such as
+  `status`, `tune`, `mode`, `dec`, `mycall`, `qth`, `save` and `dfu`. Type `help` for
+  the full list.
+- **CAT control:** a second serial port emulates a Kenwood TS-480 and replies as stock
+  does. It works with logging and digital-mode programs.
+- **USB audio (UAC1):** two streams, 16 kHz receiver audio and 160 kHz stereo I/Q, for
+  SDR programs on the PC. Turn it on in the HARD menu, or for one boot with the
+  `usbaudio` command.
+- **Firmware update:** `make dfu` puts the running radio into the ROM DFU bootloader,
+  and `make flash-dfu` writes the new firmware. No buttons needed.
+
+### Storage and reliability
+- Settings and 50 memory channels are kept in the FRAM. They save 4 s after a change
+  and at power-off. The firmware uses its own area of the FRAM and never overwrites
+  data that is not its own.
+- The real-time clock runs on the 32 kHz crystal and keeps the time across reboots.
+  Set it once with `make settime`.
+- Crash recovery: on a fault, the firmware records where it happened and restarts. A
+  watchdog restarts the radio after about 8 s if it hangs. After a crash or hang, the
+  next boot starts with the decoder off, and the console shows the reset cause.
+
+## Known limitations
+- The S-meter is not calibrated against a signal generator.
+- On the owner's radio the attenuator and the LF preselector have no effect yet
+  (cause not found).
+- The battery percentage assumes a 1:2 voltage divider (not measured).
+- WFM stereo plays mono through the speaker and headphones.
+- Stock's USB audio output (PC to radio) and USB network functions are not provided.
+- The USB ID `1209:0001` is a test ID.
+
+## Build and flash
+
+You need `arm-none-eabi-gcc` 13, GNU make, `dfu-util` 0.9 or newer, and a C compiler
+for the host tests.
 
 ```bash
-make test     # host tests
-make          # firmware -> build/malahit.bin
+make              # firmware: build/malahit.{elf,bin,hex}
+make test         # host tests: drivers vs stock golden vectors, DSP, every decoder
+make smoke        # boot the firmware in Unicorn and compare its hardware set-up with stock
+make dfu          # ask the running open firmware to enter DFU
+make flash-dfu    # write build/malahit.bin over USB DFU
+make settime      # set the radio's clock from the PC
 ```
+
+**First flash from stock:** switch the radio off. Hold the volume-knob button, connect
+USB, press the power button, then release the knob. Then run `make flash-dfu`.
+**Back up your stock flash first:** `docs/BENCH-BRINGUP.md` gives the steps. If the
+firmware ever fails to start, DFU is still available with the volume-knob button, or
+with jumpers JP1 and JP3 (BOOT0) fitted.
+
+## Repository layout
+
+```
+app/        main loop, radio control, settings (FRAM), CAT, USB descriptors
+hal/        STM32 clocks, GPIO, SAI/DMA, MPU, USB (TinyUSB CDC + UAC1), DFU, FRAM, RTC,
+            fault capture and watchdog
+drivers/    portable chip drivers: MSI001, NAU88C22, front end, ILI9488, FT6x36, encoders
+dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise blanker,
+            spectrum FFT, radiosonde I/Q front end
+ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console
+decoders/   FT8/FT4, WSPR, CW, RTTY, RS41, Horus, time sync, geometry
+host/       PC tests (make test)
+tools/      filter design, font generation, Unicorn boot test
+third_party/  pinned copies: ft8_lib, TinyUSB, CMSIS (see third_party/VERSIONS.txt)
+docs/       verified stock findings, roadmap, bench bring-up guide
+```
+
+## Documentation
+- `docs/BENCH-BRINGUP.md`: back up, flash, controls, console commands, decoders.
+- `docs/ROADMAP.md`: feature status.
+- `docs/stock-1.10d-verified-findings.md`: hardware facts recovered from the stock
+  firmware. Where older documents disagree with it, this document is correct.
+- `CLAUDE.md`: orientation for contributors.
+
+## Licence
+
+GPL v3 (see `LICENSE`). Third-party code: ft8_lib (MIT), TinyUSB (MIT), CMSIS
+(Apache-2.0). The Horus decoder is ported from horusdemodlib (LGPL-2.1); the WSPR
+decoder is ported from wsprd (GPL).
