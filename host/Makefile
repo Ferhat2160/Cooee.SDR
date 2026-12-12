@@ -72,7 +72,16 @@ test_horus: test_horus.c $(HORUS_SRC) $(HORUS_H)
 test_horus_asan: test_horus.c $(HORUS_SRC) $(HORUS_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../decoders -I$(FT8) test_horus.c $(HORUS_SRC) -lm -o $@
-test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41
+# Meshtastic / LoRa receiver (wide_iq tap + PHY + Meshtastic layer); test_mesh_asan
+# runs the quick case set under ASan/UBSan
+MESH_SRC = ../dsp/wide_iq.c ../decoders/lora_rx.c ../decoders/mesh_rx.c $(FT8)/fft/kiss_fft.c
+MESH_H   = ../dsp/wide_iq.h ../decoders/lora_rx.h ../decoders/mesh_rx.h
+test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
+	$(CC) $(CFLAGS) test_mesh.c $(MESH_SRC) -lm -o $@
+test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
+	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
+	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
+test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_mesh test_mesh_asan
 	./test_cat
 	./test_ui
 	./test_settings
@@ -92,6 +101,8 @@ test: test_geo test_ui test_cat test_settings test_console test_input test_displ
 	./test_wspr
 	./test_geo
 	./test_rs41
+	./test_mesh
+	./test_mesh_asan quick
 	./test_ftx_sens 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 # Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
 # needs arm-none-eabi-gcc and python unicorn, like `make smoke`).
@@ -112,6 +123,17 @@ horus_m7: test_horus
 	$(M7CC) -I../decoders -I$(FT8) -T m7bench/bench.ld horus_m7/bench.c $(HORUS_SRC) --specs=nosys.specs -lm -o horus_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary -R .bss horus_m7/out/bench.elf horus_m7/out/bench.bin
 	$(PYTHON) horus_m7/count.py horus_m7/out/bench.elf horus_m7/out/bench.bin horus_m7/out/audio.f32
+# Cortex-M7 instruction count of mesh_rx_process() on LongFast and LongSlow IQ
+# (optional, like horus_m7)
+mesh_m7: test_mesh
+	mkdir -p mesh_m7/out
+	./test_mesh dump mesh_m7/out/lf.s16 0
+	./test_mesh dump mesh_m7/out/ls.s16 1
+	$(M7CC) -I../decoders -I$(FT8) -T m7bench/bench.ld mesh_m7/bench.c ../decoders/lora_rx.c ../decoders/mesh_rx.c \
+	  $(FT8)/fft/kiss_fft.c --specs=nosys.specs -lm -o mesh_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss mesh_m7/out/bench.elf mesh_m7/out/bench.bin
+	$(PYTHON) mesh_m7/count.py mesh_m7/out/bench.elf mesh_m7/out/bench.bin mesh_m7/out/lf.s16 0
+	$(PYTHON) mesh_m7/count.py mesh_m7/out/bench.elf mesh_m7/out/bench.bin mesh_m7/out/ls.s16 1
 SOAK_SRC = ../dsp/rx_chain.c ../dsp/rds.c ../dsp/noise_blanker.c ../dsp/audio_proc.c ../dsp/ap_nr.c ../dsp/audio_out.c \
            $(FTX_SRC) ../decoders/cw_rx.c ../decoders/rtty_rx.c $(WSPR_SRC)
 # whole DSP + decoder path under ASan/UBSan on clipped IQ with mode/config churn (~10 s)
@@ -136,6 +158,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_geo test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san
-	rm -rf wspr_m7/out horus_m7/out
-.PHONY: all test clean wspr_m7 horus_m7 soak m7bench rs41_san
+	rm -f test_geo test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_mesh test_mesh_asan
+	rm -rf wspr_m7/out horus_m7/out mesh_m7/out
+.PHONY: all test clean wspr_m7 horus_m7 mesh_m7 soak m7bench rs41_san
