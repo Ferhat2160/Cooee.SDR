@@ -25,6 +25,7 @@
 #include "geo.h"
 #include "sonde_iq.h"
 #include "rs41_rx.h"
+#include "horus_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
 #include "rds.h"
@@ -106,6 +107,7 @@ static sonde_iq_t s_siq;
 static sonde_iq_sample_t *s_siq_ring;
 static rs41_rx_t *s_rs41;
 #define SIQ_RING 8192u
+static horus_rx_t *s_horus;          /* HORUS decoder (USB audio, heap while selected) */
 
 void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
 {
@@ -229,6 +231,7 @@ static void retune(void)
     sonde_iq_set_shift(&s_siq, (float)((int64_t)dial - real));
     sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
     if (s_rs41) rs41_rx_reset(s_rs41);
+    if (s_horus) horus_rx_reset(s_horus);
     s_real_lo = real;
     float hpc = spec_fft_hz_per_col(s_set.zoom);
     s_spec.marker_x = 240 + (int)lroundf((float)((int64_t)dial - real) / hpc);
@@ -290,6 +293,45 @@ static void on_rs41(const rs41_frame_t *f, void *u)
                f->snr_db, f->freq_offset_hz, (unsigned long)f->tx_freq_khz, f->batt_v, f->burstkill == 1 ? " burstkill" : "");
 }
 
+static void on_horus(const horus_rx_packet_t *p, void *u)
+{
+    (void)u;
+    char l1[64], l2[64], l3[64], lk[40], id[28];
+    if (p->callsign[0]) snprintf(id, sizeof id, "%s", p->callsign);
+    else snprintf(id, sizeof id, "ID %u", (unsigned)p->payload_id);
+    const char *fmt = p->fmt == HORUS_FMT_V1 ? "v1" : p->fmt == HORUS_FMT_V2 ? "v2" : "RTTY";
+    if (p->hour >= 0) snprintf(l1, sizeof l1, "%s %s #%lu %02d:%02d:%02d", fmt, id, (unsigned long)p->seq, p->hour, p->min, p->sec);
+    else snprintf(l1, sizeof l1, "%s %s #%lu", fmt, id, (unsigned long)p->seq);
+    bool pos = !isnan(p->lat) && !isnan(p->lon);
+    if (pos) snprintf(l2, sizeof l2, "%.5f %.5f %.0fm", p->lat, p->lon, isnan(p->alt_m) ? 0.0 : (double)p->alt_m);
+    else snprintf(l2, sizeof l2, "no position");
+    if (pos) look_text(lk, sizeof lk, p->lat, p->lon, isnan(p->alt_m) ? 0.0 : (double)p->alt_m);
+    else lk[0] = 0;
+    snprintf(l3, sizeof l3, "%s%sSNR %.0f %+.0fHz", lk, lk[0] ? "  " : "", (double)p->snr_db, (double)p->foff_hz);
+    ui_clear_decodes();
+    ui_decode_line(l1); ui_decode_line(l2); ui_decode_line(l3);
+    rtt_printf("HORUS %s %s seq %lu %02d:%02d:%02d %.5f %.5f %.0fm %.0fkm/h sv%d %.1fC %.2fV snr%.1fdB tones %.0f..%.0fHz off%+.0fHz fec%d%s\n",
+               fmt, id, (unsigned long)p->seq, p->hour, p->min, p->sec, pos ? p->lat : 0.0, pos ? p->lon : 0.0,
+               isnan(p->alt_m) ? 0.0 : (double)p->alt_m, isnan(p->speed_kmh) ? 0.0 : (double)p->speed_kmh, p->sats,
+               isnan(p->temp_c) ? 0.0 : (double)p->temp_c, isnan(p->batt_v) ? 0.0 : (double)p->batt_v, (double)p->snr_db,
+               (double)p->tone_hz[0], (double)p->tone_hz[p->n_tones > 0 ? p->n_tones - 1 : 0], (double)p->foff_hz,
+               p->fec_corrected, p->crc_ok ? "" : " CRC BAD");
+    if (p->fmt == HORUS_FMT_RTTY) rtt_printf("  $$%s\n", p->text);
+}
+
+static void horus_stop(void) { horus_rx_destroy(s_horus); s_horus = NULL; }
+
+static bool horus_start(void)
+{
+    horus_stop();
+    horus_rx_cfg_t c; horus_rx_default_cfg(&c);
+    c.sample_rate = RX_FS_OUT;
+    s_horus = horus_rx_create(&c, on_horus, NULL);
+    if (s_horus) rtt_printf("horus: %lu bytes of heap; USB, dial ~1.5 kHz below the payload frequency\n",
+                            (unsigned long)horus_rx_mem_bytes(&c));
+    return s_horus != NULL;
+}
+
 static void sonde_stop(void)
 {
     if (!s_rs41 && !s_siq_ring) return;
@@ -304,6 +346,7 @@ static void sonde_stop(void)
 static bool sonde_start(void)
 {
     sonde_stop();
+    horus_stop();
     s_siq_ring = malloc(SIQ_RING * sizeof *s_siq_ring);
     s_rs41 = s_siq_ring ? rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL) : NULL;
     if (!s_rs41) { sonde_stop(); return false; }
@@ -354,6 +397,7 @@ static void start_decoder(int dec)
         if (!ftx_rx_start(dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4, RX_FS_OUT, 200.0f, 3000.0f))
             rtt_printf("decoder: start failed (heap)\n");
     }
+    if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
@@ -675,6 +719,7 @@ int main(void)
             else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
             else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
             else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
+            else if (s_set.decoder == DEC_HORUS && s_horus) horus_rx_push(s_horus, buf, n);
             rd += n;
         }
         if (s_set.decoder == DEC_SONDE && s_rs41) {
@@ -855,6 +900,13 @@ int main(void)
                            (long)q.mn[0], (long)q.mx[0], (double)dc[0], (double)rms[0],
                            (long)q.mn[1], (long)q.mx[1], (double)dc[1], (double)rms[1],
                            (unsigned long)q.full, (unsigned long)(2u * q.n));
+            }
+            if (s_horus) {
+                horus_rx_status_t hs; horus_rx_get_status(s_horus, &hs);
+                rtt_printf("horus: 4FSK tones %.0f %.0f %.0f %.0f Hz SNR %.1f dB | RTTY tones %.0f %.0f SNR %.1f dB | packets %lu, CRC fail %lu, sync %lu\n",
+                           (double)hs.bin_tone_hz[0], (double)hs.bin_tone_hz[1], (double)hs.bin_tone_hz[2], (double)hs.bin_tone_hz[3],
+                           (double)hs.bin_snr_db, (double)hs.rtty_tone_hz[0], (double)hs.rtty_tone_hz[1], (double)hs.rtty_snr_db,
+                           (unsigned long)hs.packets, (unsigned long)hs.crc_fail, (unsigned long)hs.uw_hits);
             }
             if (s_rs41) {
                 rs41_stats_t st; rs41_rx_get_stats(s_rs41, &st);
