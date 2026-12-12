@@ -1,4 +1,4 @@
-# Malahit-DSP open firmware
+# Cooee SDR: Open firmware for the Malahit DSP1
 
 Open replacement firmware for the **Malahit-DSP1** software-defined receiver
 (STM32H743 at 480 MHz, Mirics MSI001 tuner, NAU88C22 codec as the I/Q digitiser).
