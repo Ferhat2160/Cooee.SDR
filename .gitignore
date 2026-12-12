@@ -8,3 +8,4 @@ __pycache__/
 host/*.ppm
 host/horus_m7/out/
 host/pocsag_m7/out/
+host/sstv_m7/out/
