@@ -53,7 +53,15 @@ test_cw_rx: test_cw_rx.c ../decoders/cw_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_rtty_rx: test_rtty_rx.c ../decoders/rtty_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
-test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr test_ftx_sens
+HORUS_SRC = ../decoders/horus_rx.c ../decoders/horus_fsk.c ../decoders/horus_l2.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
+HORUS_H   = ../decoders/horus_rx.h ../decoders/horus_fsk.h ../decoders/horus_l2.h ../decoders/horus_golay_tab.h
+test_horus: test_horus.c $(HORUS_SRC) $(HORUS_H)
+	$(CC) $(CFLAGS) test_horus.c $(HORUS_SRC) -lm -o $@
+# Horus decoder under ASan/UBSan (quick run: no sensitivity sweep, 60 s of noise)
+test_horus_asan: test_horus.c $(HORUS_SRC) $(HORUS_H)
+	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
+	  -Wno-unused-parameter -I../decoders -I$(FT8) test_horus.c $(HORUS_SRC) -lm -o $@
+test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens
 	./test_cat
 	./test_ui
 	./test_settings
@@ -68,6 +76,8 @@ test: test_ui test_cat test_settings test_console test_input test_display test_f
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 	./test_cw_rx
 	./test_rtty_rx
+	./test_horus
+	./test_horus_asan quick
 	./test_wspr
 	./test_ftx_sens 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 # Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
@@ -82,6 +92,13 @@ wspr_m7: test_wspr
 	$(M7CC) -I../decoders -T wspr_m7/bench.ld wspr_m7/bench.c $(WSPR_SRC:../decoders/wspr_rx.c=) -lm -o wspr_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary wspr_m7/out/bench.elf wspr_m7/out/bench.bin
 	$(PYTHON) wspr_m7/count.py wspr_m7/out/bench.elf wspr_m7/out/bench.bin wspr_m7/out/slot*.iq
+# Cortex-M7 instruction count of horus_rx_push() in Unicorn (optional, like wspr_m7)
+horus_m7: test_horus
+	mkdir -p horus_m7/out
+	./test_horus dump horus_m7/out/audio.f32
+	$(M7CC) -I../decoders -I$(FT8) -T m7bench/bench.ld horus_m7/bench.c $(HORUS_SRC) --specs=nosys.specs -lm -o horus_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss horus_m7/out/bench.elf horus_m7/out/bench.bin
+	$(PYTHON) horus_m7/count.py horus_m7/out/bench.elf horus_m7/out/bench.bin horus_m7/out/audio.f32
 SOAK_SRC = ../dsp/rx_chain.c ../dsp/rds.c ../dsp/noise_blanker.c ../dsp/audio_proc.c ../dsp/ap_nr.c ../dsp/audio_out.c \
            $(FTX_SRC) ../decoders/cw_rx.c ../decoders/rtty_rx.c $(WSPR_SRC)
 # whole DSP + decoder path under ASan/UBSan on clipped IQ with mode/config churn (~10 s)
@@ -106,6 +123,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
-	rm -rf wspr_m7/out
-.PHONY: all test clean wspr_m7 soak m7bench
+	rm -f test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr
+	rm -rf wspr_m7/out horus_m7/out
+.PHONY: all test clean wspr_m7 horus_m7 soak m7bench
