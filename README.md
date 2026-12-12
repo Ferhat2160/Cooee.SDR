@@ -1,20 +1,15 @@
 # Cooee SDR: Open firmware for the Malahit DSP1
 
-Open replacement firmware for the **Malahit-DSP1** software-defined receiver
-(STM32H743 at 480 MHz, Mirics MSI001 tuner, NAU88C22 codec as the I/Q digitiser).
+Open replacement firmware for the **Malahit-DSP1** software-defined receiver.
 
-The goal is to keep every feature of the stock 1.10d firmware, with the same look and
-controls, and to add new digital-mode decoders. The hardware layer was recovered from
-the stock image by disassembly and emulation. It sets up the tuner, codec, band
-switching, preselector and attenuator exactly as stock does, and golden-vector tests
-check this. Above that layer, the code is new: the DSP chain, the user interface and
-the decoders.
+The goal is be feature complete relative to the stock firmware, with the same look and
+controls, and to add new digital-mode decoders. All of the code is new: the DSP chain, the user interface and the decoders.
 
 This firmware has no activation or licence mechanism.
 
 ## Status
 
-The firmware runs on the owner's radio every day. "On the bench" below means verified
+The firmware runs on the owner's Malahit DSP1 radio. "On the bench" below means verified
 on that radio. "Host-tested" means verified on a PC with synthetic signals, but not yet
 on air. `docs/ROADMAP.md` has the full status.
 
