@@ -181,8 +181,28 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   UKHAS RTTY (`$$CALL,...*CRC`), auto-detected. USB, dial ~1.5 kHz below the payload
   frequency (e.g. 434.1985 for 434.200 MHz). Log: `HORUS ...` per packet and the tones
   it sees every 5 s. Host-tested only (v2 threshold about -6 dB SNR in 3 kHz).
+- **APRS:** choosing it tunes 145.175 MHz NFM. One line per packet (call, km/bearing,
+  text); the log has the full `APRS SRC>DEST,PATH:info` line. Host-tested only.
+- **AIS:** choosing it tunes 162.000 MHz; channels A (161.975) and B (162.025) are
+  decoded at once. Line: channel, MMSI, name, km/bearing, speed/course. The log has the
+  `!AIVDM` sentences (paste into OpenCPN) and `ais: A n msgs ...` every 5 s.
+  Unverified: A/B labels could be swapped on the radio.
+- **POCSAG:** tune the pager frequency (NFM to listen); 512/1200/2400 Bd found
+  automatically. Text wraps over the decoder lines; log: `POCSAG1200 capcode/function ...`
+  and `pocsag: SYNC|searching ...` every 5 s.
+- **SSTV:** USB on HF (14.230), NFM for the ISS (145.800). The picture replaces the
+  panorama; tap it for full size, tap again to return. Log: `SSTV start: <mode> ...`.
+  Unverified on air: PD colour levels, Robot 36 red/blue order.
+- **MESH (Meshtastic):** choosing it tunes 919.875 MHz (AU_915 LongFast) with the LO on
+  the channel centre. LongFast is 250 kHz wide and the radio sees ~145 kHz: host
+  simulation shows ~2.5 dB less sensitivity than a full receiver. Default channel key
+  only. Log: `MESH ...` per packet, `mesh: detects/syncs/crc ...` every 5 s.
+  First test: a Meshtastic node on LongFast a few metres away.
 - `qth LOCATOR` (console, saved) sets home for range/bearing/elevation.
-- MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR → SONDE → HORUS;
+- **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
+  firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
+- MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR → SONDE → HORUS →
+  APRS → AIS → POCSAG → SSTV → MESH;
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)

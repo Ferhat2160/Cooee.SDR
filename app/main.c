@@ -29,6 +29,8 @@
 #include "sstv_rx.h"
 #include "aprs_rx.h"
 #include "ais_rx.h"
+#include "wide_iq.h"
+#include "mesh_rx.h"
 #include "horus_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
@@ -120,6 +122,10 @@ static sonde_iq_sample_t *s_siq_ring;
 static sonde_iq_t s_siq2;                    /* AIS channel B (s_siq = channel A) */
 static sonde_iq_sample_t *s_siq2_ring;
 static ais_rx_t *s_ais[2];
+static wide_iq_t s_wiq;                      /* MESH: full-rate 160 kHz I/Q tap */
+static wide_iq_sample_t *s_wiq_ring;
+static mesh_rx_t *s_mesh;
+#define WIQ_RING WIDE_IQ_RING_DEFAULT
 #define AIS_SPLIT_HZ 25000                   /* dial 162.000: A 161.975, B 162.025 */
 #define AIS_NAMES 48
 typedef struct { uint32_t mmsi; char name[35]; } ais_name_t;   /* as ais_msg_t.name */
@@ -144,6 +150,7 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
     float *dec_in = stereo ? mono : audio;            /* decoders and USB audio get mono */
     sonde_iq_process(&s_siq, iq, frames);            /* return at once unless a 32 kHz I/Q decoder is on */
     sonde_iq_process(&s_siq2, iq, frames);
+    wide_iq_process(&s_wiq, iq, frames);
 
     int16_t pk = 0;
     for (uint32_t i = 0; i < frames * 2; i += 16) { int16_t v = iq[i] < 0 ? -iq[i] : iq[i]; if (v > pk) pk = v; }
@@ -273,6 +280,8 @@ static void siq_set_shifts(void)
     sonde_iq_set_shift(&s_siq2, base + split);
     sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
     sonde_iq_set_iq(&s_siq2, s_rx.iq_swap, s_rx.q_invert);
+    wide_iq_set_shift(&s_wiq, base);                   /* channel centre to 0 Hz */
+    wide_iq_set_iq(&s_wiq, s_rx.iq_swap, s_rx.q_invert);
 }
 
 static void retune(void)
@@ -291,6 +300,7 @@ static void retune(void)
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
     for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
+    if (s_mesh) lora_rx_reset(mesh_rx_phy(s_mesh));
     if (s_sstv) sstv_rx_reset(s_sstv);
     if (s_aprs) aprs_rx_reset(s_aprs);
     if (s_horus) horus_rx_reset(s_horus);
@@ -605,6 +615,62 @@ static bool ais_start(void)
     return true;
 }
 
+/* ---- Meshtastic (LoRa LongFast, default channel key) */
+static void on_mesh(const mesh_pkt_t *p, void *u)
+{
+    (void)u;
+    rtt_printf("MESH %s (SF%d BW%d snr %.1f dB cfo %+.0f Hz)\n", p->summary, p->sf, p->bw_hz / 1000,
+               (double)p->snr_db, (double)p->cfo_hz);
+    if (p->undecodable) return;                       /* likely a CRC collision near the noise floor */
+    char line[96], where[24] = "";
+    double hl, ho;
+    if (p->has_pos && s_set.qth[0] && geo_locator_to_latlon(s_set.qth, &hl, &ho)) {
+        geo_look_t g = geo_look(hl, ho, 0.0, p->lat, p->lon, 0.0);
+        snprintf(where, sizeof where, " %.1fkm %03.0f", g.dist_km, g.bearing_deg);
+    }
+    if (p->decrypted && p->text[0]) {                 /* text: wrapped over the decode lines */
+        char t[MESH_TEXT_MAX + 16];
+        snprintf(t, sizeof t, "\n!%08lx: %s", (unsigned long)p->from, p->text);
+        ui_decode_text(t);
+        return;
+    }
+    if (p->decrypted && p->has_user) snprintf(line, sizeof line, "!%08lx %s (%s)", (unsigned long)p->from, p->long_name, p->short_name);
+    else if (p->decrypted && p->has_pos)  snprintf(line, sizeof line, "!%08lx pos %.4f %.4f%s", (unsigned long)p->from, p->lat, p->lon, where);
+    else snprintf(line, sizeof line, "%.60s", p->summary);
+    ui_decode_line(line);
+}
+
+static void mesh_stop(void)
+{
+    if (s_wiq_ring) {
+        NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+        wide_iq_enable(&s_wiq, 0);
+        wide_iq_attach(&s_wiq, NULL, 0);
+        NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    }
+    mesh_rx_destroy(s_mesh); s_mesh = NULL;
+    free(s_wiq_ring); s_wiq_ring = NULL;
+}
+
+static bool mesh_start(void)
+{
+    mesh_stop();
+    mesh_rx_cfg_t c; mesh_rx_default_cfg(&c);
+    c.phy.chan_hz = 0.0f;                             /* the tap shifts the channel centre to 0 Hz */
+    s_wiq_ring = malloc(WIQ_RING * sizeof *s_wiq_ring);
+    s_mesh = s_wiq_ring ? mesh_rx_create(&c, on_mesh, NULL) : NULL;
+    if (!s_mesh) { mesh_stop(); return false; }
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+    wide_iq_attach(&s_wiq, s_wiq_ring, WIQ_RING);
+    wide_iq_flush(&s_wiq);
+    wide_iq_enable(&s_wiq, 1);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    siq_set_shifts();
+    rtt_printf("mesh: %lu + %lu bytes of heap; LongFast 919.875 MHz (AU_915), default key\n",
+               (unsigned long)mesh_rx_mem_bytes(s_mesh), (unsigned long)(WIQ_RING * sizeof *s_wiq_ring));
+    return true;
+}
+
 static bool pocsag_start(void)
 {
     sonde_stop();
@@ -621,6 +687,7 @@ static void start_decoder(int dec)
     horus_stop();
     sstv_stop();
     aprs_stop();
+    mesh_stop();
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -655,6 +722,7 @@ static void start_decoder(int dec)
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
+    if (dec == DEC_MESH && !mesh_start()) rtt_printf("decoder: MESH start failed (heap)\n");
     if (dec == DEC_AIS && !ais_start()) rtt_printf("decoder: AIS start failed (heap)\n");
     if (dec == DEC_APRS && !aprs_start()) rtt_printf("decoder: APRS start failed (heap)\n");
     if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
@@ -662,7 +730,8 @@ static void start_decoder(int dec)
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
-               dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_AIS ? "AIS (both channels)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
+               dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_AIS ? "AIS (both channels)" :
+               dec == DEC_MESH ? "MESH (Meshtastic LongFast, receive only)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" : "(not available yet)");
 }
 
@@ -962,6 +1031,7 @@ int main(void)
 
     sonde_iq_init(&s_siq, NULL, 0);   /* the 32 kHz I/Q taps: filter + NCO (no ring until a decoder needs one) */
     sonde_iq_init(&s_siq2, NULL, 0);
+    wide_iq_init(&s_wiq, NULL, 0);
     sai_dma_start();                  /* stock order: DMA + SAI first (MCLK running) ... */
     board_delay_ms(10);
     codec_init();                     /* ... then the codec */
@@ -1016,9 +1086,15 @@ int main(void)
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
                 if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
             }
-            if (s_siq2_ring && s_ais[1])
+            if (s_siq2_ring && s_ais[1])                 /* AIS channel B */
                 for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq2, sb, 512)) > 0; ++lim)
                     ais_rx_process(s_ais[1], (const int16_t *)sb, k);
+        }
+        if (s_mesh && s_wiq_ring) {                      /* 160 kHz I/Q: drain the ring (102 ms deep) */
+            __attribute__((section(".axisram"))) static int16_t wb[2 * 1024];
+            size_t k;
+            for (int lim = 0; lim < 24 && (k = wide_iq_read(&s_wiq, wb, 1024)) > 0; ++lim)
+                mesh_rx_process(s_mesh, wb, k);
         }
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
             s_st.decoder_busy = true; ui_draw();
@@ -1224,6 +1300,12 @@ int main(void)
                            rs41_rx_locked(s_rs41) ? "LOCKED" : "searching", (double)rs41_rx_freq_offset_hz(s_rs41),
                            (unsigned long)st.syncs, (unsigned long)st.frames_ok, (unsigned long)st.frames_bad,
                            (unsigned long)sonde_iq_take_overruns(&s_siq), (unsigned long)sonde_iq_take_clipped(&s_siq));
+            }
+            if (s_mesh) {
+                lora_rx_stats_t q; lora_rx_get_stats(mesh_rx_phy(s_mesh), &q);
+                rtt_printf("mesh: detects %lu, syncs %lu, headers ok %lu bad %lu, crc ok %lu bad %lu, ring overruns %lu\n",
+                           (unsigned long)q.detects, (unsigned long)q.syncs, (unsigned long)q.hdr_ok, (unsigned long)q.hdr_bad,
+                           (unsigned long)q.crc_ok, (unsigned long)q.crc_bad, (unsigned long)wide_iq_take_overruns(&s_wiq));
             }
             if (s_ais[0] && s_ais[1]) {
                 ais_stats_t a, b; ais_rx_get_stats(s_ais[0], &a); ais_rx_get_stats(s_ais[1], &b);

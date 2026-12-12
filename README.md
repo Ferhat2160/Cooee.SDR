@@ -56,9 +56,15 @@ positions appear on the screen and in the USB log.
 | RTTY | Baudot RTTY: 45.45/50/75 Bd, all common shifts, normal or reversed | Host-tested |
 | SONDE | Vaisala RS41 radiosondes on weather balloons (400–406 MHz): serial, position, altitude, climb rate, burst-kill state | Host-tested |
 | HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY | Host-tested |
+| APRS | AFSK 1200 packet (145.175 MHz in Australia): positions (plain, compressed, Mic-E), objects, messages, status | Host-tested |
+| AIS | Ship positions and names on both marine AIS channels (161.975 and 162.025 MHz) at once; NMEA `!AIVDM` in the log | Host-tested |
+| POCSAG | Pagers at 512, 1200 and 2400 Bd (found automatically): numeric, alphanumeric and tone-only | Host-tested |
+| SSTV | Slow-scan TV pictures: Robot 36/72, Martin, Scottie, PD 50–290 (ISS); picture on screen, tap for full size | Host-tested |
+| MESH | Meshtastic LoRa, receive only: LongFast (919.875 MHz AU), default channel key; text, positions, node names, telemetry | Host-tested |
 
-For the balloon decoders, set your Maidenhead locator with the `qth` console command.
-The screen then shows the distance, bearing and elevation from you to the balloon.
+For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with the
+`qth` console command. The screen then shows the distance and bearing from you.
+Choosing APRS, AIS or MESH tunes the radio to its channel.
 
 ### USB
 - **Console:** the serial port shows a log, and you can type commands such as
@@ -120,9 +126,10 @@ hal/        STM32 clocks, GPIO, SAI/DMA, MPU, USB (TinyUSB CDC + UAC1), DFU, FRA
             fault capture and watchdog
 drivers/    portable chip drivers: MSI001, NAU88C22, front end, ILI9488, FT6x36, encoders
 dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise blanker,
-            spectrum FFT, radiosonde I/Q front end
+            spectrum FFT, 32 kHz and 160 kHz I/Q taps for the decoders
 ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console
-decoders/   FT8/FT4, WSPR, CW, RTTY, RS41, Horus, time sync, geometry
+decoders/   FT8/FT4, WSPR, CW, RTTY, RS41, Horus, APRS, AIS, POCSAG, SSTV, LoRa/Meshtastic,
+            time sync, geometry
 host/       PC tests (make test)
 tools/      filter design, font generation, Unicorn boot test
 third_party/  pinned copies: ft8_lib, TinyUSB, CMSIS (see third_party/VERSIONS.txt)
