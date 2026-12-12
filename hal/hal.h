@@ -54,7 +54,7 @@ bool     fram_read(uint16_t addr, void *dst, uint32_t n);
 bool     fram_write(uint16_t addr, const void *src, uint32_t n);
 bool     rtc_start(void);                   /* LSE + RTC as stock; false = no LSE */
 bool     rtc_read_ms(int64_t *utc_ms);      /* false = calendar never set */
-bool     rtc_write_ms(int64_t utc_ms);
+bool     rtc_write_ms(int64_t utc_ms);    /* to the ms; time of day without a date -> 2001-01-01 */
 bool     rtc_ok(void);
 /* ---- crash/hang recovery (hal/fault.c) ---- */
 bool     fault_last_crashed(void);         /* after fault_report(): last reset was a fault or the watchdog */
