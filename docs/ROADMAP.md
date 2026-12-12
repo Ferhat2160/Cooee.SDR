@@ -13,7 +13,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ FT8 / FT4 decoding end-to-end from simulated stock-format IQ
   (FT8 100 % to −17 dB, ~50 % at −18/−19 dB; FT4 100 % to −13 dB), DT ±0.04 s, SNR ±1 dB
 - ✅ FT8-DT time sync: 1.35 s error → ±25 ms in 4 slots, clock never runs backwards
-- 🔶 Bench build: tunes 14.074 USB, speaker audio, FT8 log over RTT
+- ✅ Bench build: tunes 14.074 USB, speaker audio, FT8 log (bench 2026-12-11)
 
 ## M2 — bench bring-up (owner + assistant) → `docs/BENCH-BRINGUP.md`
 - ✅ Flash backup over USB DFU (owner's radio, read twice, identical); restore not yet tested
@@ -21,8 +21,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   `dfu` console command (`make dfu`); emulated boot checks all three paths
 - ✅ USB serial log + console (TinyUSB CDC ACM on USB2_OTG_FS, stock pin/clock set-up);
   log buffered until a terminal opens the port
-- 🔶 First flash over DFU, USB port enumerates, DFU entry from the open firmware
-- 🔶 First boot, Fs on PE4, IQ level, SSB audio, FT8
+- ✅ First flash over DFU, USB port enumerates, DFU entry from the open firmware (`make dfu`, used for every flash since)
+- ✅ First boot, I/Q level, SSB audio, FT8 decodes on 40 m and 20 m
 
 ## M3 — display & input
 - ✅ ILI9488 driver: stock init sequence (golden test + emulated boot), SPI3 mode 3 @60 MHz,
@@ -31,7 +31,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   jitter filter as stock; bench: coordinates correct
 - ✅ Backlight TIM4 CH3 62.5 kHz as stock; VISUAL brightness min/max, reduce/sleep timers
 - ✅ Encoders + knob buttons (ADC ladder on PA1, bench-verified), encoder reverse from settings
-- ✅ Power button: short = display off/on, hold = save settings + power off via PC6 (🔶 bench)
+- ✅ Power button: short = display off/on, hold = save settings + power off via PC6; with USB power the next press restarts (bench 2026-12-12)
 - 🔶 S-meter in dBm: gain-compensated passband level with a bench offset; **not calibrated
   against a generator** (stock's band-dependent LNA GR correction −24/−7/−4.5 dB is applied)
 
