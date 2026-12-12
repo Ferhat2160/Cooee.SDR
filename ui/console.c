@@ -18,8 +18,9 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
-    "  dec off|cw|rtty|ft8|ft4|wspr    decoder\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus  decoder\r\n"
     "  mycall CALL   your call sign (FT8/FT4 a-priori decoding), up to 8 characters\r\n"
+    "  qth LOCATOR   your Maidenhead locator (balloon distance/bearing), e.g. PF95hb\r\n"
     "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
     "                0x02 1.5-4.5M, 0x08 HPF 4.5M, 0 none) until the next tune\r\n"
     "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n"
@@ -120,7 +121,8 @@ static cmd_t parse(cline_t *c)
     if (*sp) { *sp = 0; argp = sp + 1; while (*argp == ' ') argp++; if (!*argp) argp = NULL; }
     const char *w = c->line;
 
-    if (argp && eq(w, "mycall")) {                 /* up to 8 characters, packed 4 + 4 into arg/arg2 */
+    if (argp && (eq(w, "mycall") || eq(w, "qth"))) {   /* up to 8 characters, packed 4 + 4 into arg/arg2 */
+        bool qth = eq(w, "qth");
         uint32_t a[2] = { 0, 0 };
         for (int i = 0; argp[i]; ++i) {
             char ch = argp[i];
@@ -130,11 +132,11 @@ static cmd_t parse(cline_t *c)
             a[i / 4] |= (uint32_t)(uint8_t)ch << (8 * (i % 4));
         }
         c->arg = (int32_t)a[0]; c->arg2 = (int32_t)a[1];
-        return CMD_MYCALL;
+        return qth ? CMD_QTH : CMD_MYCALL;
     }
     if (argp && eq(w, "dec")) {
-        static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr" };
-        for (int i = 0; i < 6; ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
+        static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus" };
+        for (int i = 0; i < 8; ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
         return CMD_BADARG;
     }
     if (argp && eq(w, "mode")) {          /* arg: 0 AM, 1 USB, 2 LSB */

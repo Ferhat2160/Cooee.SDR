@@ -45,6 +45,9 @@ test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 test_ftx_sens: test_ftx_sens.c ftx_rx_v0.c $(FTX_SRC)
 	$(CC) $(CFLAGS) -DFTX_RX_PROFILE $^ $(FT8_SRC) -lm -o $@
 WSPR_SRC = ../decoders/wspr_rx.c ../decoders/wspr_dec.c ../decoders/wspr_msg.c ../decoders/wspr_fano.c
+test_geo: test_geo.c ../decoders/geo.c ../decoders/geo.h
+	$(CC) $(CFLAGS) test_geo.c ../decoders/geo.c -lm -o $@
+
 test_wspr: test_wspr.c $(WSPR_SRC) ../decoders/wspr_rx.h ../decoders/wspr_dec.h ../decoders/wspr_msg.h ../decoders/wspr_fano.h
 	$(CC) $(CFLAGS) test_wspr.c $(WSPR_SRC) -lm -o $@
 test_rx_modes: test_rx_modes.c ../dsp/rx_chain.c ../dsp/rds.c
@@ -53,7 +56,7 @@ test_cw_rx: test_cw_rx.c ../decoders/cw_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_rtty_rx: test_rtty_rx.c ../decoders/rtty_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
-test: test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr test_ftx_sens
+test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr test_ftx_sens
 	./test_cat
 	./test_ui
 	./test_settings
@@ -69,6 +72,7 @@ test: test_ui test_cat test_settings test_console test_input test_display test_f
 	./test_cw_rx
 	./test_rtty_rx
 	./test_wspr
+	./test_geo
 	./test_ftx_sens 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 # Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
 # needs arm-none-eabi-gcc and python unicorn, like `make smoke`).
@@ -106,6 +110,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
+	rm -f test_geo test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rx_modes test_wspr
 	rm -rf wspr_m7/out
 .PHONY: all test clean wspr_m7 soak m7bench

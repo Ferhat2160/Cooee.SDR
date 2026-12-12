@@ -79,6 +79,7 @@ void settings_sanitize(settings_t *s)
     CLAMP(s->min_snr, -30, 30);
     CLAMP(s->rtty_baud_i, 0, 2); CLAMP(s->rtty_shift_i, 0, 4); s->rtty_rev &= 1;
     s->mycall[sizeof s->mycall - 1] = 0;
+    s->qth[sizeof s->qth - 1] = 0;
     for (unsigned i = 0; i < SET_NMEM; ++i) {
         mem_cell_t *c = &s->mem[i];
         c->used &= 1;

@@ -179,7 +179,7 @@ static const tile_t T_CLOCKM[] = {
     { "Second", T_INT, 5, 2, 0, 59, 1, NULL, "", 0 },
     { "SET (UTC)", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, UIA_SET_CLOCK },
 };
-static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR" };
+static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS" };
 
 static const tile_t *tiles(view_t v, int *n)
 {

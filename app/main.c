@@ -22,6 +22,7 @@
 #include "cw_rx.h"
 #include "rtty_rx.h"
 #include "wspr_rx.h"
+#include "geo.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
 #include "rds.h"
@@ -470,6 +471,17 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         memset(s_set.mycall, 0, sizeof s_set.mycall);
         for (int i = 0; i < 8; ++i) s_set.mycall[i] = (char)(a[i / 4] >> (8 * (i % 4)));
         rtt_printf("mycall %s (FT8/FT4 a-priori)\n", s_set.mycall);
+        break; }
+    case CMD_QTH: {
+        const uint32_t a[2] = { (uint32_t)ra, (uint32_t)ra2 };
+        char q[9] = {0};
+        for (int i = 0; i < 8; ++i) q[i] = (char)(a[i / 4] >> (8 * (i % 4)));
+        double la, lo;
+        if (geo_locator_to_latlon(q, &la, &lo)) {
+            memset(s_set.qth, 0, sizeof s_set.qth);
+            memcpy(s_set.qth, q, 8);
+            rtt_printf("qth %s = %.4f %.4f (balloon distance/bearing from here)\n", s_set.qth, la, lo);
+        } else rtt_printf("qth: '%s' is not a 4, 6 or 8 character locator\n", q);
         break; }
     case CMD_PREAMP: s_set.preamp = ra != 0; break;
     case CMD_OUT:    s_set.out = (uint8_t)ra; break;
