@@ -68,17 +68,21 @@ static const fq_t APRS[]  = { {145175000,N} };          /* AU APRS */
 static const fq_t AIS[]   = { {162000000,N} };          /* between AIS 1 (161.975) and 2 (162.025) */
 static const fq_t MESH[]  = { {919875000,N} };          /* Meshtastic AU_915 LongFast */
 static const fq_t HORUS[] = { {434198500,U} };          /* Project Horus 434.200 MHz, dial 1.5 kHz below */
+static const fq_t SONDE[] = { {401500000,N} };          /* radiosondes: 400-406 MHz, default 401.5 */
+static const fq_t POCSAG[] = { {450375000,N} };         /* pagers: owner's default */
 #undef U
 #undef L
 #undef C
 #undef N
 
-typedef struct { const fq_t *t; int n; bool single; int8_t mode; } plan_t;
-#define P(a, s, m) { a, (int)(sizeof a / sizeof a[0]), s, m }
+/* single: one channel; stay_lo..stay_hi (if set): already inside that service band = stay */
+typedef struct { const fq_t *t; int n; bool single; int8_t mode; uint32_t stay_lo, stay_hi; } plan_t;
+#define P(a, s, m) { a, (int)(sizeof a / sizeof a[0]), s, m, 0, 0 }
+#define PS(a, m, lo, hi) { a, (int)(sizeof a / sizeof a[0]), true, m, lo, hi }
 
 static bool plan_for(int dec, plan_t *p)
 {
-    static const plan_t none = { NULL, 0, false, -1 };
+    static const plan_t none = { NULL, 0, false, -1, 0, 0 };
     *p = none;
     switch (dec) {
     case DEC_FT8:    *p = (plan_t)P(FT8, false, DM_USB); break;
@@ -91,7 +95,8 @@ static bool plan_for(int dec, plan_t *p)
     case DEC_AIS:    *p = (plan_t)P(AIS, true, DM_NFM); break;
     case DEC_MESH:   *p = (plan_t)P(MESH, true, DM_NFM); break;
     case DEC_HORUS:  *p = (plan_t)P(HORUS, true, DM_USB); break;
-    case DEC_SONDE: case DEC_POCSAG: p->mode = DM_NFM; break;
+    case DEC_SONDE:  *p = (plan_t)PS(SONDE, DM_NFM, 400000000u, 406000000u); break;
+    case DEC_POCSAG: *p = (plan_t)P(POCSAG, true, DM_NFM); break;
     default: return false;
     }
     return true;
@@ -110,7 +115,10 @@ bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode)
     plan_t p;
     if (!plan_for(dec, &p)) return false;
     const fq_t *e = NULL;
-    if (p.single) e = &p.t[0];
+    if (p.single) {
+        if (p.stay_hi && cur_hz >= p.stay_lo && cur_hz <= p.stay_hi) { *mode = (uint8_t)p.mode; return false; }
+        e = &p.t[0];
+    }
     else if (p.n) {
         e = in_band(&p, band_of(cur_hz));                       /* 1. this band */
         if (!e) e = in_band(&p, band_nearest(cur_hz));          /* 2. nearest band */

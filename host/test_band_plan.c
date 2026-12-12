@@ -39,8 +39,11 @@ int main(void)
     chk("MESH",                      DEC_MESH, 14074000u,  DM_USB, 919875000u, DM_NFM);
     chk("HORUS",                     DEC_HORUS, 403000000u, DM_NFM, 434198500u, DM_USB);
     /* stay */
-    chk("SONDE stays, NFM",          DEC_SONDE, 401500000u, DM_USB, 401500000u, DM_NFM);
-    chk("POCSAG stays, NFM",         DEC_POCSAG, 148812500u, DM_AM, 148812500u, DM_NFM);
+    chk("SONDE in 400-406 stays",    DEC_SONDE, 403250000u, DM_USB, 403250000u, DM_NFM);
+    chk("SONDE from HF -> 401.5",    DEC_SONDE, 14074000u,  DM_USB, 401500000u, DM_NFM);
+    chk("SONDE from 70 cm -> 401.5", DEC_SONDE, 434198500u, DM_USB, 401500000u, DM_NFM);
+    chk("POCSAG -> 450.375",         DEC_POCSAG, 148812500u, DM_AM, 450375000u, DM_NFM);
+    chk("POCSAG from HF -> 450.375", DEC_POCSAG, 7074000u,  DM_USB, 450375000u, DM_NFM);
     chk("OFF stays, mode kept",      DEC_OFF,  7074000u,   DM_USB, 7074000u,   DM_USB);
 
     const band_t *b = band_of(14074000u);

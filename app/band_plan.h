@@ -2,13 +2,13 @@
  * well-known activity frequencies per decoder, used when a decoder is picked.
  *
  * Rule (band_plan_preset):
- *   - single-channel services (APRS, AIS, MESH, HORUS): their channel, always;
+ *   - single-channel services (APRS, AIS, MESH, HORUS, POCSAG 450.375): their channel;
+ *     SONDE: stay inside 400-406 MHz, else 401.5 MHz;
  *   - HF/VHF modes with a frequency table (FT8, FT4, WSPR, CW, RTTY, SSTV):
  *       1. the decoder's frequency in the band the radio is in;
  *       2. else its frequency in the nearest amateur band;
  *       3. else its 20 m frequency;
  *       4. else stay on the current frequency;
- *   - SONDE, POCSAG (no standard frequency): stay.
  * The mode is set in every case (the decoder's mode, or the entry's).
  * Portable (no platform headers): host-tested in host/test_band_plan.c. */
 #ifndef BAND_PLAN_H
