@@ -171,8 +171,19 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   after each even minute + 114 s.
 - **CW / RTTY:** text streams into the decoder lines. RTTY: baud, shift and reverse
   in SELECT MODE; USB reception inverts mark/space automatically.
-- MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR; "Min SNR"
-  filters FT8/FT4/WSPR lines.
+- **SONDE (weather balloons, Vaisala RS41, 400-406 MHz):** tune the sonde frequency
+  (sondehub.org lists launch sites and frequencies; NFM to listen). The decoder has its
+  own 32 kHz I/Q tap, ignores the demod mode, and follows +-8 kHz of drift. Screen:
+  serial/frame (BK = burst-kill set), lat/lon/alt/climb, range/bearing/elevation and the
+  frequency offset. Log: one `RS41 ...` line per frame, `sonde: LOCKED|searching ...`
+  every 5 s. Host-tested only (synthetic frames, threshold Eb/N0 10 dB).
+- **HORUS (Project Horus / amateur balloons):** Horus Binary v1/v2 (4FSK 100 Bd) and
+  UKHAS RTTY (`$$CALL,...*CRC`), auto-detected. USB, dial ~1.5 kHz below the payload
+  frequency (e.g. 434.1985 for 434.200 MHz). Log: `HORUS ...` per packet and the tones
+  it sees every 5 s. Host-tested only (v2 threshold about -6 dB SNR in 3 kHz).
+- `qth LOCATOR` (console, saved) sets home for range/bearing/elevation.
+- MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR → SONDE → HORUS;
+  "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)
 1. **The radio hung at about 02:45 local** (no USB task, no CAT answer) while
