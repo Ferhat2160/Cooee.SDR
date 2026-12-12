@@ -64,6 +64,20 @@ rs41_san: test_rs41.c $(RS41_SRC)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -I../dsp -I../decoders test_rs41.c $(RS41_SRC) -lm -o test_rs41_san
 	./test_rs41_san quick
+AIS_SRC = ../dsp/sonde_iq.c ../decoders/ais_rx.c
+test_ais: test_ais.c $(AIS_SRC) ../dsp/sonde_iq.h ../decoders/ais_rx.h
+	$(CC) $(CFLAGS) test_ais.c $(AIS_SRC) -lm -o $@
+# the AIS chain under ASan/UBSan (quick run)
+test_ais_san: test_ais.c $(AIS_SRC)
+	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
+	  -Wno-unused-parameter -I../dsp -I../decoders test_ais.c $(AIS_SRC) -lm -o $@
+# Cortex-M7 instruction count of ais_rx_process() in Unicorn (optional, like horus_m7)
+ais_m7: test_ais
+	mkdir -p ais_m7/out
+	./test_ais dump ais_m7/out/iq.s16
+	$(M7CC) -I../decoders -T m7bench/bench.ld ais_m7/bench.c ../decoders/ais_rx.c --specs=nosys.specs -lm -o ais_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss ais_m7/out/bench.elf ais_m7/out/bench.bin
+	$(PYTHON) ais_m7/count.py ais_m7/out/bench.elf ais_m7/out/bench.bin ais_m7/out/iq.s16
 HORUS_SRC = ../decoders/horus_rx.c ../decoders/horus_fsk.c ../decoders/horus_l2.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
 HORUS_H   = ../decoders/horus_rx.h ../decoders/horus_fsk.h ../decoders/horus_l2.h ../decoders/horus_golay_tab.h
 test_horus: test_horus.c $(HORUS_SRC) $(HORUS_H)
@@ -72,7 +86,7 @@ test_horus: test_horus.c $(HORUS_SRC) $(HORUS_H)
 test_horus_asan: test_horus.c $(HORUS_SRC) $(HORUS_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../decoders -I$(FT8) test_horus.c $(HORUS_SRC) -lm -o $@
-test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41
+test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_ais test_ais_san
 	./test_cat
 	./test_ui
 	./test_settings
@@ -92,6 +106,8 @@ test: test_geo test_ui test_cat test_settings test_console test_input test_displ
 	./test_wspr
 	./test_geo
 	./test_rs41
+	./test_ais
+	./test_ais_san quick
 	./test_ftx_sens 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 # Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
 # needs arm-none-eabi-gcc and python unicorn, like `make smoke`).
@@ -136,6 +152,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_geo test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san
-	rm -rf wspr_m7/out horus_m7/out
-.PHONY: all test clean wspr_m7 horus_m7 soak m7bench rs41_san
+	rm -f test_geo test_soak test_ui ui_*.ppm test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_ais test_ais_san
+	rm -rf wspr_m7/out horus_m7/out ais_m7/out
+.PHONY: all test clean wspr_m7 horus_m7 ais_m7 soak m7bench rs41_san
