@@ -45,6 +45,8 @@
 #include <stdlib.h>
 #include <malloc.h>
 
+#define SPLASH_MS 2000u                   /* "Cooee SDR" splash at boot and on wake */
+
 #ifndef FW_GIT_REV
 #define FW_GIT_REV "unknown"
 #endif
@@ -688,8 +690,11 @@ int main(void)
 
     lcd_bus_init();
     ili9488_init();
-    lcd_backlight(s_set.bright_max);
     gfx_init();
+    ui_splash_show();                 /* drawn before the backlight comes on */
+    uint32_t splash_at = board_millis();
+    bool splash = true;
+    lcd_backlight(s_set.bright_max);
     spec_init(&s_spec);
     spec_fft_init();
     touch_bus_init();
@@ -867,8 +872,8 @@ int main(void)
             }
             if (!pwr && pwr_prev && pwr_down_at) {
                 lcd_off = !lcd_off; pwr_down_at = 0;
+                if (!lcd_off) { ui_splash_show(); splash = true; splash_at = now_ms; last_activity = now_ms; }
                 lcd_backlight(lcd_off ? 0 : s_set.bright_max);
-                if (!lcd_off) last_activity = now_ms;
             }
             pwr_prev = pwr;
         }
@@ -881,7 +886,11 @@ int main(void)
             up_polls = raw ? 0 : up_polls + 1;
             bool down = raw || (was_down && up_polls < 3);
             if (down) last_activity = now_ms;
-            if (lcd_off && raw) { lcd_off = false; lcd_backlight(s_set.bright_max); }
+            if (lcd_off && raw) {
+                lcd_off = false;
+                ui_splash_show(); splash = true; splash_at = now_ms;
+                lcd_backlight(s_set.bright_max);
+            }
             else do_action(ui_touch(tp.x, tp.y, down));
             if (raw && !was_down) rtt_printf("touch %d,%d\n", tp.x, tp.y);
             was_down = down;
@@ -900,6 +909,7 @@ int main(void)
         wdg_kick();
         apply_settings();
         if (s_changed_at && (int32_t)(board_millis() - s_changed_at) >= (int32_t)SAVE_DELAY_MS) { s_changed_at = 0; if (memcmp(&s_set, &s_saved, sizeof s_set)) save_settings("auto"); }
+        if (splash && board_millis() - splash_at >= SPLASH_MS) { splash = false; ui_splash_end(); }
         ui_draw();
 
         if (board_millis() - last_report >= 5000) {

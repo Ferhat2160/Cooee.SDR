@@ -18,6 +18,7 @@ typedef struct {
 } gfx_font_t;
 
 extern const gfx_font_t font_tiny, font_small, font_med, font_big;
+extern const gfx_font_t font_title, font_sub;  /* splash glyphs only */
 
 /* Row renderer: fill `w` pixels (3 bytes each) for row `row` (0-based in the window). */
 typedef void (*gfx_row_fn)(int row, uint8_t *rgb, int w, void *ctx);

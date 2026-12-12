@@ -541,8 +541,32 @@ static void draw_content(void)
     for (int i = 0; i < n; ++i) draw_tile(s_view, i);
 }
 
+/* ---------------------------------------------------------------- splash
+ * "Cooee SDR / by VK3TR", shown at boot and when the display comes back on.
+ * While it is up, ui_draw() and ui_full_redraw() draw nothing; ui_splash_end()
+ * redraws the whole screen. */
+static bool s_splash;
+
+void ui_splash_show(void)
+{
+    static const char t1[] = "Cooee SDR", t2[] = "by VK3TR";
+    const int h = font_title.h + 8 + font_sub.h, y = (320 - h) / 2;
+    s_splash = true;
+    gfx_fill(0, 0, 480, 320, BG);
+    gfx_text((480 - gfx_text_width(&font_title, t1)) / 2, y, &font_title, t1, FREQ_C, BG);
+    gfx_text((480 - gfx_text_width(&font_sub, t2)) / 2, y + font_title.h + 8, &font_sub, t2, FG, BG);
+}
+
+void ui_splash_end(void)
+{
+    if (!s_splash) return;
+    s_splash = false;
+    ui_full_redraw();
+}
+
 void ui_draw(void)
 {
+    if (s_splash) return;
     draw_top();
     draw_header();
     draw_content();
@@ -553,6 +577,7 @@ void ui_draw(void)
 void ui_full_redraw(void)
 {
     s_full = true; s_content_dirty = true;
+    if (s_splash) return;                 /* ui_splash_end() redraws */
     gfx_fill(0, 0, 480, 320, BG);
     ui_draw();
 }

@@ -62,6 +62,8 @@ void        ui_tick(void);                              /* long-press timing; us
 /* drawing: call often; redraws only what changed */
 void ui_draw(void);
 void ui_full_redraw(void);
+void ui_splash_show(void);                              /* "Cooee SDR / by VK3TR" until ui_splash_end() */
+void ui_splash_end(void);
 void ui_spectrum_updated(void);                         /* new spectrum row pushed */
 void ui_decode_line(const char *line);
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
