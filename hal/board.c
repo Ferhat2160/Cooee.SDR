@@ -128,9 +128,17 @@ void board_power_off(void)
 {
     __disable_irq();
     set(GPIOC, 6, 0);
-    /* if something else (USB VBUS) keeps the MCU powered, keep feeding the watchdog
-     * so it does not restart the radio */
-    for (;;) { IWDG1->KR = 0xAAAA; for (volatile uint32_t i = 0; i < 1000000u; ++i) {} }
+    set(GPIOE, 1, 0);                                /* speaker amp off */
+    /* If something else (USB VBUS) keeps the MCU powered, the radio only looks off:
+     * keep feeding the watchdog, and restart when the power button is pressed again
+     * (bench 2026-12-12: without this it needed a battery disconnect to come back). */
+    while ((GPIOC->IDR >> 13) & 1u) { IWDG1->KR = 0xAAAA; }          /* wait for the release */
+    for (uint32_t quiet = 0;;) {
+        IWDG1->KR = 0xAAAA;
+        board_delay_us(1000);
+        if ((GPIOC->IDR >> 13) & 1u) { if (++quiet >= 50) NVIC_SystemReset(); }   /* 50 ms press */
+        else quiet = 0;
+    }
 }
 void fe_delay_us(uint32_t us) { board_delay_us(us); }
 
