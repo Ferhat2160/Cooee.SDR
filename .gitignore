@@ -6,3 +6,4 @@ host/test_*
 *.d
 __pycache__/
 host/*.ppm
+host/horus_m7/out/
