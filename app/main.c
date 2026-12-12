@@ -25,6 +25,7 @@
 #include "geo.h"
 #include "sonde_iq.h"
 #include "rs41_rx.h"
+#include "pocsag_rx.h"
 #include "horus_rx.h"
 #include "audio_proc.h"
 #include "noise_blanker.h"
@@ -107,6 +108,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
 /* SONDE decoder: its own 32 kHz complex tap of the 160 kHz I/Q (RS41 is 4800 Bd GFSK,
  * too wide for the 16 kHz audio the other decoders use) */
 static sonde_iq_t s_siq;
+static pocsag_rx_t *s_pocsag;
 static sonde_iq_sample_t *s_siq_ring;
 static rs41_rx_t *s_rs41;
 #define SIQ_RING 8192u
@@ -242,7 +244,8 @@ static void apply_audio(void)
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
 }
 
-static uint32_t if_shift(void) { return s_set.mode == DM_WFM ? WFM_SHIFT_HZ : IF_SHIFT_HZ; }
+/* MESH: LO on the channel centre (LoRa is wider than the I/Q; keep it symmetric) */
+static uint32_t if_shift(void) { return s_set.mode == DM_WFM || s_set.decoder == DEC_MESH ? WFM_SHIFT_HZ : IF_SHIFT_HZ; }
 
 static void retune(void)
 {
@@ -258,6 +261,7 @@ static void retune(void)
     sonde_iq_set_shift(&s_siq, (float)((int64_t)dial - real));
     sonde_iq_set_iq(&s_siq, s_rx.iq_swap, s_rx.q_invert);
     if (s_rs41) rs41_rx_reset(s_rs41);
+    if (s_pocsag) pocsag_rx_reset(s_pocsag);
     if (s_horus) horus_rx_reset(s_horus);
     s_real_lo = real;
     float hpc = spec_fft_hz_per_col(s_set.zoom);
@@ -359,23 +363,23 @@ static bool horus_start(void)
     return s_horus != NULL;
 }
 
-static void sonde_stop(void)
+/* 32 kHz I/Q tap (dsp/sonde_iq.c) for the decoders that demodulate themselves:
+ * SONDE (RS41), POCSAG. */
+static void siq_stop(void)
 {
-    if (!s_rs41 && !s_siq_ring) return;
+    if (!s_siq_ring) return;
     NVIC_DisableIRQ(DMA2_Stream5_IRQn);              /* not inside sonde_iq_process */
     sonde_iq_enable(&s_siq, 0);
     sonde_iq_attach(&s_siq, NULL, 0);
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
-    rs41_rx_destroy(s_rs41); s_rs41 = NULL;
     free(s_siq_ring); s_siq_ring = NULL;
 }
 
-static bool sonde_start(void)
+static bool siq_start(void)
 {
-    sonde_stop();
+    siq_stop();
     s_siq_ring = malloc(SIQ_RING * sizeof *s_siq_ring);
-    s_rs41 = s_siq_ring ? rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL) : NULL;
-    if (!s_rs41) { sonde_stop(); return false; }
+    if (!s_siq_ring) return false;
     NVIC_DisableIRQ(DMA2_Stream5_IRQn);
     sonde_iq_attach(&s_siq, s_siq_ring, SIQ_RING);
     sonde_iq_set_shift(&s_siq, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo));
@@ -383,6 +387,41 @@ static bool sonde_start(void)
     sonde_iq_flush(&s_siq);
     sonde_iq_enable(&s_siq, 1);
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    return true;
+}
+
+static void sonde_stop(void)
+{
+    rs41_rx_destroy(s_rs41); s_rs41 = NULL;
+    pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
+    siq_stop();
+}
+
+static bool sonde_start(void)
+{
+    sonde_stop();
+    s_rs41 = rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL);
+    if (!s_rs41 || !siq_start()) { sonde_stop(); return false; }
+    return true;
+}
+
+static void on_pocsag(const pocsag_msg_t *m, void *u)
+{
+    (void)u;
+    static const char *const T[] = { "TONE", "NUM", "ALPHA" };
+    const char *ty = m->type <= POCSAG_ALPHA ? T[m->type] : "?";
+    char b[300];
+    snprintf(b, sizeof b, "\n%lu/%u %s", (unsigned long)m->address, (unsigned)m->function, m->text);
+    ui_decode_text(b);
+    rtt_printf("POCSAG%u %lu/%u %s%s err%u%s: %s\n", (unsigned)m->baud, (unsigned long)m->address, (unsigned)m->function,
+               ty, m->inverted ? " inv" : "", (unsigned)m->errors, m->truncated ? " truncated" : "", m->text);
+}
+
+static bool pocsag_start(void)
+{
+    sonde_stop();
+    s_pocsag = pocsag_rx_create((float)SONDE_IQ_FS_OUT, on_pocsag, NULL);
+    if (!s_pocsag || !siq_start()) { sonde_stop(); return false; }
     return true;
 }
 
@@ -426,16 +465,32 @@ static void start_decoder(int dec)
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
+    if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
-               dec == DEC_HORUS ? "HORUS" : "WSPR (2-minute slots, even minutes)");
+               dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
+               dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
+/* Picking a decoder (not at boot) moves to where it listens: fixed-frequency
+ * services get their channel, FM services get NFM. */
+static void decoder_preset(int dec)
+{
+    switch (dec) {
+    case DEC_APRS:   s_set.freq_hz = 145175000u; s_set.mode = DM_NFM; break;   /* AU APRS */
+    case DEC_AIS:    s_set.freq_hz = 162000000u; s_set.mode = DM_NFM; break;   /* between AIS 1 and 2 */
+    case DEC_MESH:   s_set.freq_hz = 919875000u; s_set.mode = DM_NFM; break;   /* Meshtastic AU_915 LongFast */
+    case DEC_POCSAG: case DEC_SONDE: s_set.mode = DM_NFM; break;
+    default: break;
+    }
+}
+
 static void apply_settings(void)
 {
     settings_sanitize(&s_set);
-    bool tune_needed = CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
+    if (s_hw_valid && CH(decoder)) decoder_preset(s_set.decoder);
+    bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
     if (CH(mode) || CH(bw_lo) || CH(bw_hi)) {
         set_demod(s_set.mode, s_set.bw_lo[s_set.mode], s_set.bw_hi[s_set.mode]);
         if (s_hw_valid && CH(mode)) rtt_printf("mode %s\n", ui_mode_name(s_set.mode));
@@ -755,11 +810,13 @@ int main(void)
             else if (s_set.decoder == DEC_HORUS && s_horus) horus_rx_push(s_horus, buf, n);
             rd += n;
         }
-        if (s_set.decoder == DEC_SONDE && s_rs41) {
+        if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
             static sonde_iq_sample_t sb[512];
             size_t k;
-            for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim)
-                rs41_rx_process(s_rs41, (const int16_t *)sb, k);
+            for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim) {
+                if (s_rs41) rs41_rx_process(s_rs41, (const int16_t *)sb, k);
+                if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
+            }
         }
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
             s_st.decoder_busy = true; ui_draw();
@@ -952,6 +1009,15 @@ int main(void)
                            rs41_rx_locked(s_rs41) ? "LOCKED" : "searching", (double)rs41_rx_freq_offset_hz(s_rs41),
                            (unsigned long)st.syncs, (unsigned long)st.frames_ok, (unsigned long)st.frames_bad,
                            (unsigned long)sonde_iq_take_overruns(&s_siq), (unsigned long)sonde_iq_take_clipped(&s_siq));
+            }
+            if (s_pocsag) {
+                pocsag_stats_t st; pocsag_rx_get_stats(s_pocsag, &st);
+                int r = pocsag_rx_locked(s_pocsag);
+                rtt_printf("pocsag: %s%s, offset %+.0f Hz, syncs %lu, batches %lu, codewords ok %lu fixed %lu bad %lu, messages %lu, ring overruns %lu\n",
+                           r ? "SYNC " : "searching", r ? (r == 512 ? "512" : r == 1200 ? "1200" : "2400") : "",
+                           (double)pocsag_rx_freq_offset_hz(s_pocsag), (unsigned long)st.syncs, (unsigned long)st.batches,
+                           (unsigned long)st.cw_ok, (unsigned long)st.cw_corrected, (unsigned long)st.cw_bad,
+                           (unsigned long)st.messages, (unsigned long)sonde_iq_take_overruns(&s_siq));
             }
             if (g_usb_audio) {
                 uint32_t iu, io, au, ao; bool ion, aon;
