@@ -59,6 +59,7 @@ bool     rtc_ok(void);
 /* ---- crash/hang recovery (hal/fault.c) ---- */
 bool     fault_last_crashed(void);         /* after fault_report(): last reset was a fault or the watchdog */
 const char *fault_report(void);             /* last reset cause / recorded fault; clears it */
+unsigned long heap_unclaimed(void);          /* heap above the current break (syscalls.c) */
 void     wdg_start(void);                   /* IWDG ~8 s */
 void     wdg_kick(void);
 void     stack_paint(void);

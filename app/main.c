@@ -43,6 +43,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include <malloc.h>
 
 #ifndef FW_GIT_REV
 #define FW_GIT_REV "unknown"
@@ -346,7 +347,6 @@ static void sonde_stop(void)
 static bool sonde_start(void)
 {
     sonde_stop();
-    horus_stop();
     s_siq_ring = malloc(SIQ_RING * sizeof *s_siq_ring);
     s_rs41 = s_siq_ring ? rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL) : NULL;
     if (!s_rs41) { sonde_stop(); return false; }
@@ -365,6 +365,7 @@ static void start_decoder(int dec)
     ftx_rx_stop();
     wspr_rx_stop();
     sonde_stop();
+    horus_stop();
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -558,6 +559,9 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     case CMD_PRESEL: fe_force_lf((uint8_t)ra); rtt_printf("preselector forced to 0x%02lx\n", (long)ra); break;
     case CMD_STATUS:
         rtt_printf("stack: %lu of %lu bytes used at most\n", (unsigned long)fault_stack_used(), (unsigned long)fault_stack_size());
+        { struct mallinfo mi = mallinfo();
+          rtt_printf("heap: %lu bytes in use, %lu free (%lu in the arena + %lu never claimed)\n", (unsigned long)mi.uordblks,
+                     (unsigned long)(mi.fordblks + heap_unclaimed()), (unsigned long)mi.fordblks, (unsigned long)heap_unclaimed()); }
         rtt_printf("autosave: changed_at %lu now %lu, set!=hw %d, set!=saved %d\n", (unsigned long)s_changed_at,
                    (unsigned long)board_millis(), memcmp(&s_set, &s_hw, sizeof s_set) != 0, memcmp(&s_set, &s_saved, sizeof s_set) != 0);
         rtt_printf("%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV if 1:2), RTC %s\n> ", s_boot_fram, s_boot_clock,

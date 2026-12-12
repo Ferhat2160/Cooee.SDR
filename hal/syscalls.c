@@ -12,6 +12,7 @@ void *_sbrk(ptrdiff_t inc)
     if (s_brk + inc > _heap_end || s_brk + inc < _heap_start) { errno = ENOMEM; return (void *)-1; }
     char *old = s_brk; s_brk += inc; return old;
 }
+unsigned long heap_unclaimed(void) { return (unsigned long)(_heap_end - s_brk); }
 int _write(int fd, const char *buf, int len) { (void)fd; rtt_write(buf, (unsigned)len); return len; }
 int _read(int fd, char *b, int n) { (void)fd; (void)b; (void)n; return 0; }
 int _close(int fd) { (void)fd; return -1; }
