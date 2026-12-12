@@ -72,7 +72,25 @@ test_horus: test_horus.c $(HORUS_SRC) $(HORUS_H)
 test_horus_asan: test_horus.c $(HORUS_SRC) $(HORUS_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../decoders -I$(FT8) test_horus.c $(HORUS_SRC) -lm -o $@
-test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41
+# APRS (AFSK 1200 / AX.25) decoder: end-to-end through rx_chain NFM. test_aprs_asan = quick run under ASan/UBSan.
+APRS_SRC = ../decoders/aprs_rx.c ../decoders/aprs_parse.c
+test_aprs: test_aprs.c $(APRS_SRC) ../decoders/aprs_rx.h ../dsp/rx_chain.c ../dsp/rds.c
+	$(CC) $(CFLAGS) test_aprs.c $(APRS_SRC) ../dsp/rx_chain.c ../dsp/rds.c -lm -o $@
+test_aprs_asan: test_aprs.c $(APRS_SRC) ../decoders/aprs_rx.h ../dsp/rx_chain.c ../dsp/rds.c
+	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+	  -I../dsp -I../decoders test_aprs.c $(APRS_SRC) ../dsp/rx_chain.c ../dsp/rds.c -lm -o $@
+	./test_aprs_asan quick
+# Cortex-M7 instruction count of aprs_rx_push() in Unicorn (optional, like horus_m7)
+aprs_m7: test_aprs
+	mkdir -p aprs_m7/out
+	./test_aprs dump aprs_m7/out/audio.f32
+	arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -std=gnu11 -fsingle-precision-constant \
+	  -ffunction-sections -nostartfiles -specs=nano.specs -I../decoders -T m7bench/bench.ld aprs_m7/bench.c $(APRS_SRC) \
+	  --specs=nosys.specs -lm -o aprs_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss aprs_m7/out/bench.elf aprs_m7/out/bench.bin
+	$(PYTHON) aprs_m7/count.py aprs_m7/out/bench.elf aprs_m7/out/bench.bin aprs_m7/out/audio.f32
+.PHONY: test_aprs_asan aprs_m7
+test: test_geo test_ui test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_aprs
 	./test_cat
 	./test_ui
 	./test_settings
@@ -92,6 +110,7 @@ test: test_geo test_ui test_cat test_settings test_console test_input test_displ
 	./test_wspr
 	./test_geo
 	./test_rs41
+	./test_aprs quick
 	./test_ftx_sens 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 # Cortex-M7 instruction count of the WSPR decode on the test's slots (optional:
 # needs arm-none-eabi-gcc and python unicorn, like `make smoke`).
