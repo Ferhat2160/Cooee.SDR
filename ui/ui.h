@@ -68,6 +68,13 @@ void ui_spectrum_updated(void);                         /* new spectrum row push
 void ui_decode_line(const char *line);
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);
+/* SSTV picture (RGB565, owned by the application; NULL detaches). Shown instead of
+ * the panorama while the decoder is SSTV; tap it for the full-size view. */
+#define UI_SSTV_W 320
+#define UI_SSTV_H 256
+void ui_sstv_attach(const uint16_t *img);
+void ui_sstv_rows(int r0, int r1);                      /* rows [r0, r1) changed */
+void ui_sstv_text(int line, const char *t);            /* text panel line 0..8 (0 = title) */
 /* step table shared with the application */
 extern const uint32_t ui_steps[7];
 const char *ui_mode_name(int dm);

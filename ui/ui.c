@@ -48,7 +48,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD } view_t;
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV } view_t;
 
 static settings_t  *S;
 static ui_status_t *ST;
@@ -179,7 +179,8 @@ static const tile_t T_CLOCKM[] = {
     { "Second", T_INT, 5, 2, 0, 59, 1, NULL, "", 0 },
     { "SET (UTC)", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, UIA_SET_CLOCK },
 };
-static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS" };
+static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
+                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH" };
 
 static const tile_t *tiles(view_t v, int *n)
 {
@@ -316,6 +317,114 @@ static void draw_keypad(void)
     }
 }
 
+/* ---------------------------------------------------------------- SSTV picture
+ * The application owns the picture (RGB565, UI_SSTV_W x UI_SSTV_H, heap) and
+ * tells the UI which rows changed. Main view: the picture scaled 11/16 (220 x 176)
+ * left of a text panel; tap it for the full-size picture (V_SSTV), tap again to
+ * return. */
+#define SSTV_TW   220                        /* thumbnail: 320 x 256 * 11/16 */
+#define SSTV_TH   176
+#define SSTV_TX   0
+#define SSTV_PX   (SSTV_TW + 6)              /* text panel */
+#define SSTV_LINES 9
+static const uint16_t *s_img;
+static int  s_img_r0 = 0, s_img_r1 = 0;      /* dirty source rows [r0, r1) */
+static bool s_img_full_dirty;
+static char s_sstv_txt[SSTV_LINES][32];
+static bool s_sstv_txt_dirty;
+static bool s_need_full;                     /* leaving the full-screen picture: redraw all */
+
+static bool sstv_layout(void) { return s_img && S->decoder == DEC_SSTV; }
+
+void ui_sstv_attach(const uint16_t *img)
+{
+    s_img = img; s_img_r0 = 0; s_img_r1 = UI_SSTV_H;
+    memset(s_sstv_txt, 0, sizeof s_sstv_txt);
+    if (!img && s_view == V_SSTV) { s_view = V_MAIN; s_need_full = true; }
+    s_content_dirty = true;
+}
+
+void ui_sstv_rows(int r0, int r1)
+{
+    if (r0 < 0) r0 = 0;
+    if (r1 > UI_SSTV_H) r1 = UI_SSTV_H;
+    if (r0 >= r1) return;
+    if (s_img_r0 >= s_img_r1) { s_img_r0 = r0; s_img_r1 = r1; return; }
+    if (r0 < s_img_r0) s_img_r0 = r0;
+    if (r1 > s_img_r1) s_img_r1 = r1;
+}
+
+void ui_sstv_text(int line, const char *t)
+{
+    if (line < 0 || line >= SSTV_LINES) return;
+    if (strncmp(s_sstv_txt[line], t, sizeof s_sstv_txt[0] - 1)) {
+        snprintf(s_sstv_txt[line], sizeof s_sstv_txt[0], "%s", t);
+        s_sstv_txt_dirty = true;
+    }
+}
+
+typedef struct { int d0, num, den; } img_ctx;  /* window row r = dest row d0 + r -> src row (d0 + r) * num / den */
+
+static void row_img(int row, uint8_t *p, int w, void *vctx)
+{
+    const img_ctx *c = vctx;
+    int sy = (c->d0 + row) * c->num / c->den;
+    if (sy >= UI_SSTV_H) sy = UI_SSTV_H - 1;
+    const uint16_t *src = s_img + (size_t)sy * UI_SSTV_W;
+    for (int x = 0; x < w; ++x) {
+        int sx = x * c->num / c->den;
+        uint16_t v = src[sx < UI_SSTV_W ? sx : UI_SSTV_W - 1];
+        gfx_put(p + x * 3, RGB((v >> 8) & 0xf8, (v >> 3) & 0xfc, (v << 3) & 0xf8));
+    }
+}
+
+/* Draw source rows [r0, r1) of the picture scaled by den/num (num/den source px per
+ * screen px), the picture's top-left at (x, y). */
+static void draw_img_rows(int x, int y, int num, int den, int r0, int r1)
+{
+    int dh = UI_SSTV_H * den / num, dw = UI_SSTV_W * den / num;
+    int d0 = r0 * den / num, d1 = (r1 * den + num - 1) / num;
+    if (d1 > dh) d1 = dh;
+    if (d0 >= d1 || !s_img) return;
+    img_ctx c = { d0, num, den };
+    gfx_rows(x, y + d0, dw, d1 - d0, row_img, &c);
+}
+
+static void draw_sstv_panel(bool all)
+{
+    if (!all && !s_sstv_txt_dirty) return;
+    s_sstv_txt_dirty = false;
+    int y0 = CONT_Y + INFO_H;
+    for (int i = 0; i < SSTV_LINES; ++i)
+        gfx_text_field(SSTV_PX, y0 + 2 + i * 19, &font_small, s_sstv_txt[i], (480 - SSTV_PX) / font_small.w,
+                       i == 0 ? TILE_LBL : FG, BG);
+}
+
+static void draw_sstv_main(bool all)
+{
+    int y0 = CONT_Y + INFO_H;
+    if (all) { s_img_r0 = 0; s_img_r1 = UI_SSTV_H; }
+    if (s_img_r0 < s_img_r1) {
+        draw_img_rows(SSTV_TX, y0, 16, 11, s_img_r0, s_img_r1);
+        s_img_r0 = s_img_r1 = 0;
+    }
+    draw_sstv_panel(all);
+}
+
+#define SSTV_FX ((480 - UI_SSTV_W) / 2)
+#define SSTV_FY (320 - UI_SSTV_H - 4)
+static void draw_sstv_full(void)
+{
+    if (s_img_full_dirty) {
+        s_img_full_dirty = false;
+        gfx_fill(0, 0, 480, 320, BG);
+        gfx_text(SSTV_FX, 6, &font_small, s_sstv_txt[0], TILE_LBL, BG);
+        gfx_text(480 - SSTV_FX - gfx_text_width(&font_small, "tap: back"), 6, &font_small, "tap: back", DIM, BG);
+        s_img_r0 = 0; s_img_r1 = UI_SSTV_H;
+    }
+    if (s_img_r0 < s_img_r1) { draw_img_rows(SSTV_FX, SSTV_FY, 1, 1, s_img_r0, s_img_r1); s_img_r0 = s_img_r1 = 0; }
+}
+
 /* ---------------------------------------------------------------- main view */
 static int spec_heights(int *hs, int *hw, int *y_spec, int *y_scale, int *y_wf, int *y_dec)
 {
@@ -397,6 +506,12 @@ static void draw_main_content(bool all)
         s_spec_dirty = true;
     }
     draw_info();
+    if (sstv_layout()) {                              /* SSTV: picture + text instead of the panorama */
+        if (all) gfx_fill(0, CONT_Y + INFO_H, 480, CONT_H - INFO_H, BG);
+        draw_sstv_main(all);
+        s_spec_dirty = false; s_dec_dirty = false;
+        return;
+    }
     if (s_spec_dirty) { spec_draw_at(SP, 0, ys, hs, yw, hw); s_spec_dirty = false; }
     if (dec && s_dec_dirty) { draw_decodes(yd); s_dec_dirty = false; }
 }
@@ -567,6 +682,8 @@ void ui_splash_end(void)
 void ui_draw(void)
 {
     if (s_splash) return;
+    if (s_view == V_SSTV) { draw_sstv_full(); return; }
+    if (s_need_full) { s_need_full = false; ui_full_redraw(); return; }
     draw_top();
     draw_header();
     draw_content();
@@ -620,6 +737,7 @@ void ui_clear_decodes(void) { s_ndec = 0; s_dec_dirty = true; }
 /* ---------------------------------------------------------------- events */
 static void go(view_t v)
 {
+    if (s_view == V_SSTV) { s_view = V_MAIN; s_need_full = true; }
     s_view = (s_view == v) ? V_MAIN : v;
     s_sel = -1; s_flt_focus = false;
     s_content_dirty = true;
@@ -699,6 +817,7 @@ static ui_action_t tap_keypad(int x, int y)
 static ui_action_t tap(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (s_view == V_SSTV) { s_view = V_MAIN; ui_full_redraw(); return a; }
     if (y >= BTN_Y) {                                    /* bottom buttons */
         int b = x / BTN_W;
         if (b == 0) go(V_HARD); else if (b == 1) go(V_AUDIO); else if (b == 2) go(V_VISUAL);
@@ -730,6 +849,10 @@ static ui_action_t tap(int x, int y)
     }
     switch (s_view) {
     case V_MAIN: {
+        if (sstv_layout()) {                           /* picture: full size; panel: clear the text */
+            if (x < SSTV_PX) { s_view = V_SSTV; s_img_full_dirty = true; }
+            return a;
+        }
         int hs, hw, ys, ysc, yw, yd;
         int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         if (dec && y >= yd) { a.kind = UIA_CLEAR_DECODES; ui_clear_decodes(); }
@@ -753,7 +876,7 @@ static ui_action_t long_press(int x, int y)
         if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
         return a;
     }
-    if (s_view == V_MAIN && y >= CONT_Y && y < BTN_Y && ST->hz_per_col > 0) {      /* tune to the tapped signal */
+    if (s_view == V_MAIN && y >= CONT_Y && y < BTN_Y && ST->hz_per_col > 0 && !sstv_layout()) {  /* tune to the tapped signal */
         int hs, hw, ys, ysc, yw, yd;
         spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         if (y >= ys && y < yd) {

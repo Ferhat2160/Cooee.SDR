@@ -18,7 +18,7 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
-    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus  decoder\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh  decoder\r\n"
     "  mycall CALL   your call sign (FT8/FT4 a-priori decoding), up to 8 characters\r\n"
     "  qth LOCATOR   your Maidenhead locator (balloon distance/bearing), e.g. PF95hb\r\n"
     "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
@@ -135,8 +135,9 @@ static cmd_t parse(cline_t *c)
         return qth ? CMD_QTH : CMD_MYCALL;
     }
     if (argp && eq(w, "dec")) {
-        static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus" };
-        for (int i = 0; i < 8; ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
+        static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
+                                         "aprs", "ais", "pocsag", "sstv", "mesh" };
+        for (int i = 0; i < (int)(sizeof D / sizeof D[0]); ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
         return CMD_BADARG;
     }
     if (argp && eq(w, "mode")) {          /* arg: 0 AM, 1 USB, 2 LSB */
