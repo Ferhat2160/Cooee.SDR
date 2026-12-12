@@ -45,6 +45,12 @@ bool rtc_start(void)
     if ((RCC->BDCR & RCC_BDCR_RTCSEL) == 0) RCC->BDCR |= 1u << RCC_BDCR_RTCSEL_Pos;   /* LSE */
     if ((RCC->BDCR & RCC_BDCR_RTCSEL) != (1u << RCC_BDCR_RTCSEL_Pos)) { s_ok = false; return false; }
     RCC->BDCR |= RCC_BDCR_RTCEN;
+    /* after a reset the shadow registers read 0 until RSF: wait before the first read */
+    RTC->WPR = 0xCA; RTC->WPR = 0x53;
+    RTC->ISR &= ~RTC_ISR_RSF;
+    RTC->WPR = 0xFF;
+    for (uint32_t t0 = DWT->CYCCNT; !(RTC->ISR & RTC_ISR_RSF);)   /* 2 LSE cycles, ~61 us */
+        if (DWT->CYCCNT - t0 > clock_cpu_hz() / 10u) break;
     s_ok = true;
     return true;
 }
@@ -67,25 +73,44 @@ bool rtc_read_ms(int64_t *utc_ms)
     return true;
 }
 
-/* set to whole seconds (the caller's sub-second part is dropped; FT8 sync refines) */
+/* Set the calendar to utc_ms, to the millisecond: whole seconds in init mode, then
+ * the sub-second part with a shift (SHIFTR: ADD1S advances one second, SUBFS takes
+ * back SUBFS/(PREDIV_S+1) s). Each write costs < 1 ms with the main loop blocked. */
+#define RTC_PREDIV_S 255u                                      /* 32768 / 128 / 256 = 1 Hz */
 bool rtc_write_ms(int64_t utc_ms)
 {
     if (!s_ok || utc_ms < 0) return false;
     int64_t sec = utc_ms / 1000, days = sec / 86400;
-    uint32_t tod = (uint32_t)(sec % 86400);
+    uint32_t tod = (uint32_t)(sec % 86400), frac_ms = (uint32_t)(utc_ms % 1000);
     int y; unsigned mo, d;
     civil_from_days(days, &y, &mo, &d);
-    if (y < 2000 || y > 2099) { y = 2000; mo = 1; d = 1; }    /* clock without a date */
+    /* A clock without a date (set by time of day only, `make settime` or the CLOCK
+     * menu): 2001-01-01, not 2000. INITS ("calendar set") reads 1 only when the year
+     * field is not 0, so with year 2000 the next boot found the RTC "not set". */
+    if (y < 2001 || y > 2099) { y = 2001; mo = 1; d = 1; days = days_from_civil(y, mo, d); }
     unsigned wd = (unsigned)((days + 3) % 7) + 1;              /* 1 = Monday */
+    const uint32_t tmo = clock_cpu_hz() / 10u;                 /* 100 ms; the steps take µs */
     RTC->WPR = 0xCA; RTC->WPR = 0x53;
     RTC->ISR |= RTC_ISR_INIT;
     for (uint32_t t0 = DWT->CYCCNT; !(RTC->ISR & RTC_ISR_INITF);)
-        if (DWT->CYCCNT - t0 > clock_cpu_hz() / 10u) { RTC->WPR = 0xFF; return false; }
-    RTC->PRER = (127u << 16) | 255u;                           /* 32768 / 128 / 256 = 1 Hz */
+        if (DWT->CYCCNT - t0 > tmo) { RTC->WPR = 0xFF; return false; }
+    RTC->PRER = (127u << 16) | RTC_PREDIV_S;
     RTC->CR &= ~RTC_CR_FMT;                                    /* 24 h */
     RTC->TR = tobcd(tod / 3600) << 16 | tobcd(tod / 60 % 60) << 8 | tobcd(tod % 60);
     RTC->DR = tobcd((unsigned)(y - 2000)) << 16 | wd << 13 | tobcd(mo) << 8 | tobcd(d);
-    RTC->ISR &= ~RTC_ISR_INIT;
+    RTC->ISR &= ~(RTC_ISR_INIT | RTC_ISR_RSF);                 /* run; shadow registers re-sync */
+    /* sub-second: advance by frac = 1 - SUBFS/(PREDIV_S+1) */
+    uint32_t subfs = ((1000u - frac_ms) * (RTC_PREDIV_S + 1u) + 500u) / 1000u;
+    if (frac_ms && subfs <= RTC_PREDIV_S) {
+        for (uint32_t t0 = DWT->CYCCNT; RTC->ISR & RTC_ISR_SHPF;)
+            if (DWT->CYCCNT - t0 > tmo) break;
+        RTC->SHIFTR = RTC_SHIFTR_ADD1S | subfs;
+        RTC->ISR &= ~RTC_ISR_RSF;
+        for (uint32_t t0 = DWT->CYCCNT; RTC->ISR & RTC_ISR_SHPF;)
+            if (DWT->CYCCNT - t0 > tmo) break;
+    }
+    for (uint32_t t0 = DWT->CYCCNT; !(RTC->ISR & RTC_ISR_RSF);) /* reads after this are current */
+        if (DWT->CYCCNT - t0 > tmo) break;
     RTC->WPR = 0xFF;
     return true;
 }

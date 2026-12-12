@@ -108,6 +108,8 @@ static volatile uint32_t s_clip_count;
 static volatile float s_pk250;
 static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g; }
 static char s_boot_fram[120], s_boot_clock[80];
+static bool s_clock_set;               /* UTC came from the RTC, the CLOCK menu or `make settime` */
+static uint32_t s_rtc_synced_at;       /* board_millis() of the last FT8 write-back check, 0 = never */
 
 void app_tick_1khz(void) { utc_tick_1khz(); }
 
@@ -680,6 +682,15 @@ static bool pocsag_start(void)
     return true;
 }
 
+/* FT8/FT4/WSPR decode only within about 2 s (FT4: 1 s) of the right time */
+static void clock_warning(int dec)
+{
+    if (s_clock_set || !(dec == DEC_FT8 || dec == DEC_FT4 || dec == DEC_WSPR)) return;
+    ui_decode_line("Clock not set: no decodes until it is right");
+    ui_decode_line("Set it: make settime (USB) or the CLOCK menu");
+    rtt_printf("decoder: the clock is not set; FT8/FT4/WSPR need UTC to within ~1-2 s (make settime)\n");
+}
+
 static void start_decoder(int dec)
 {
     ftx_rx_stop();
@@ -698,6 +709,7 @@ static void start_decoder(int dec)
         ftx_rx_set_mycall(s_set.mycall);
     }
     ui_clear_decodes();
+    clock_warning(dec);
     if (dec == DEC_CW) {
         cw_rx_cfg_t c; cw_rx_default_cfg(&c);
         c.sample_rate = RX_FS_OUT;
@@ -803,6 +815,32 @@ static void save_settings(const char *why)
     rtt_printf("settings: %s (%s)\n", ok ? "saved" : "SAVE FAILED", why);
 }
 
+/* FT8/FT4 time sync is locked and has nothing left to slew: the UTC clock is right
+ * to a few tens of ms. Put it in the RTC (at most every 10 min, and only when the
+ * RTC is more than 50 ms off), so that the next boot starts on time and the RTC's
+ * drift does not build up between `make settime`s. */
+static void rtc_from_timesync(void)
+{
+    const uint32_t now = board_millis();
+    if (!rtc_ok() || utc_slew_pending() != 0) return;
+    if (s_rtc_synced_at && now - s_rtc_synced_at < 10u * 60u * 1000u) return;
+    s_rtc_synced_at = now ? now : 1u;
+    const int64_t DAY = 86400000;
+    int64_t r, u = utc_now_ms();
+    long off = 0;
+    const bool have = rtc_read_ms(&r);
+    if (have) {                                /* time of day only: the date may be a stand-in */
+        int64_t dd = ((u - r) % DAY + DAY) % DAY;
+        off = (long)(dd > DAY / 2 ? dd - DAY : dd);
+        if (off >= -50 && off <= 50) return;
+    }
+    if (rtc_write_ms(utc_now_ms())) {
+        s_clock_set = true;
+        if (have) rtt_printf("RTC corrected by %+ld ms from the FT8 time sync\n", off);
+        else rtt_printf("RTC set from the FT8 time sync\n");
+    }
+}
+
 static void on_decode(const ftx_decode_t *d, void *u)
 {
     (void)u;
@@ -837,7 +875,7 @@ static void do_action(ui_action_t a)
     case UIA_SET_CLOCK: {
         const int64_t DAY = 86400000;
         int64_t now = utc_now_ms(), t = now - now % DAY + (int64_t)a.arg * 1000;
-        utc_set_ms(t); rtc_write_ms(t);
+        utc_set_ms(t); rtc_write_ms(t); s_clock_set = true;
         rtt_printf("clock set from the CLOCK menu\n");
         break; }
     case UIA_CLEAR_DECODES: break;
@@ -896,7 +934,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         if (t - now >  DAY / 2) t -= DAY;
         if (now - t >  DAY / 2) t += DAY;
         if (t < 0) t += DAY;
-        utc_set_ms(t);
+        utc_set_ms(t); s_clock_set = true;     /* applied at the next 1 kHz tick: write t, not utc_now_ms() */
         bool r = rtc_write_ms(t);
         rtt_printf("clock set from host (was %+ld ms off)%s\n", (long)(now - t), r ? ", RTC updated" : ", no RTC");
         break; }
@@ -977,7 +1015,7 @@ int main(void)
     /* clock from the RTC (stock keeps it on LSE + backup battery) */
     bool rtc = rtc_start();
     int64_t t_rtc;
-    if (rtc && rtc_read_ms(&t_rtc)) { utc_set_ms(t_rtc); snprintf(s_boot_clock, sizeof s_boot_clock, "clock: from RTC"); }
+    if (rtc && rtc_read_ms(&t_rtc)) { utc_set_ms(t_rtc); s_clock_set = true; snprintf(s_boot_clock, sizeof s_boot_clock, "clock: from RTC"); }
     else snprintf(s_boot_clock, sizeof s_boot_clock, "clock: %s (set it with make settime or the CLOCK menu)", rtc ? "RTC not set yet" : "no LSE crystal / RTC");
     rtt_printf("%s\n", s_boot_clock);
 
@@ -1049,6 +1087,7 @@ int main(void)
     s_st.now_ms = board_millis();
     s_st.utc_ms = utc_now_ms();
     ui_init(&s_set, &s_st, &s_spec);
+    clock_warning(s_set.decoder);                    /* ui_init() cleared what start_decoder() put up */
 
     uint32_t rd = 0, last_report = 0, last_spec = 0, last_status = 0, last_touch = 0, last_input = 0, last_batt = 0;
     uint32_t last_activity = board_millis(), wf_skip = 0, pwr_down_at = 0;
@@ -1101,6 +1140,7 @@ int main(void)
             uint32_t c0 = board_millis();
             int k = ftx_rx_decode(on_decode, NULL, (float)s_set.min_snr);
             int32_t corr = ts_end_slot();
+            if (k >= TS_MIN_DECODES && ts_state() == TS_LOCKED && corr == 0) rtc_from_timesync();   /* locked on this slot */
             s_st.decoder_busy = false;
             rtt_printf("-- %d decodes in %lu ms, time sync %s, correction %+ld ms\n", k,
                        (unsigned long)(board_millis() - c0),
