@@ -1,0 +1,197 @@
+# Installing the Cooee SDR firmware
+
+This directory has a ready-built firmware image for the Malahit receiver
+(STM32H743). You do not need a compiler to install it.
+
+| File | Use |
+|---|---|
+| `cooee-sdr-f3c1b15.bin` | Raw image for address `0x08000000`. Use it with `dfu-util` (USB). |
+| `cooee-sdr-f3c1b15.hex` | Intel HEX of the same image, with its addresses. Use it with STM32CubeProgrammer or an ST-Link. |
+| `SHA256SUMS` | Checksums of the two images. |
+
+- **Build:** commit `f3c1b15`, built with `arm-none-eabi-gcc` 14.2.1 by `make`. The
+  host tests (`make test`) passed.
+- **Size:** 350 820 bytes. The image uses flash `0x08000000`–`0x08055A63` (sectors 0–2
+  of bank 1). Flash outside those sectors is not erased.
+- **Revision check:** the radio shows the revision `f3c1b15` in its boot log and in the
+  console command `ver`.
+
+Check the files before you start:
+
+```bash
+cd firmware
+sha256sum -c SHA256SUMS
+```
+
+On Windows, use `certutil -hashfile cooee-sdr-f3c1b15.bin SHA256` and compare the
+result with `SHA256SUMS`.
+
+## What you need
+
+- A USB data cable. Some cables can only charge.
+- **Linux or macOS:** `dfu-util` 0.9 or newer (`apt install dfu-util` or
+  `brew install dfu-util`).
+- **Windows:** STM32CubeProgrammer from ST, which includes the DFU driver. You can
+  also use `dfu-util` after you install the WinUSB driver with Zadig.
+- Optional: an ST-Link on connector **J2 (SWD)** with OpenOCD 0.12 or newer.
+
+On Linux, if `dfu-util` says "Cannot open DFU device", run it with `sudo`, or add a
+udev rule for `0483:df11`.
+
+## 1. Put the radio in DFU mode
+
+1. Switch the radio off.
+2. Hold down the **volume-knob button**.
+3. Connect the USB cable to the computer.
+4. Push the power button.
+5. Release the volume knob.
+
+The screen stays dark. This is correct. To make sure that the computer sees the
+radio, run:
+
+```bash
+dfu-util -l
+```
+
+The result must include `0483:df11` and `@Internal Flash  /0x08000000/16*128Kg`. If
+it does not, do the steps again.
+
+The power button does not end DFU mode. To leave DFU mode without changes, see
+"Leave DFU mode" at the end of this file.
+
+## 2. Back up the original firmware (do not skip)
+
+Do this step before you write anything to the radio. The backup is the only way to
+go back to the original firmware. The vendor recovery file does not have the data
+that is specific to your radio (at `0x080E0000`). Your own copy has it.
+
+### With USB (DFU)
+
+With the radio in DFU mode, read all 2 MB of flash two times, and compare the two
+files:
+
+```bash
+dfu-util -a 0 -s 0x08000000:2097152 -U stock_full_2MB.bin
+dfu-util -a 0 -s 0x08000000:2097152 -U check.bin
+cmp stock_full_2MB.bin check.bin && echo "backup OK"
+```
+
+Each read takes approximately one minute. Both files must be exactly 2 097 152 bytes,
+and `cmp` must not show differences. If they are different, do the reads again.
+
+On Windows with STM32CubeProgrammer: select **USB**, click **Connect**, then use
+**Read** with address `0x08000000` and size `0x200000`. Save the result as a `.bin`
+file. Read a second time and compare the two files (for example with
+`fc /b stock_full_2MB.bin check.bin`).
+
+### With an ST-Link (optional)
+
+```bash
+openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+  -c "init; reset halt; flash read_bank 0 stock_bank0.bin; flash read_bank 1 stock_bank1.bin; exit"
+```
+
+If the read fails with a protection error, the chip has read-out protection. Stop.
+Do not remove the protection: that erases the chip.
+
+### Keep the backup safe
+
+- Keep two copies, on different disks.
+- Do not put the backup in this repository or share it. It is vendor firmware and it
+  has data that is specific to your radio.
+- Write down the SHA-256 of the backup: `sha256sum stock_full_2MB.bin`.
+
+### Settings and memories
+
+The original firmware keeps its settings and memory channels in the FRAM chip, not in
+the flash. The flash backup does not include them, but the Cooee SDR firmware does not
+change them. It keeps its own settings at FRAM address `0x4000`, which the original
+firmware does not use. It writes there only if that area is blank or already holds
+Cooee SDR settings. If you go back to the original firmware, your original settings
+are still there.
+
+## 3. Install the firmware
+
+### With USB (DFU)
+
+With the radio in DFU mode:
+
+```bash
+dfu-util -a 0 -s 0x08000000:leave -D cooee-sdr-f3c1b15.bin
+```
+
+Look for `File downloaded successfully`. After that line, `dfu-util` can show a
+`get_status` error. This is normal: the radio restarts immediately and stops
+answering. The radio then starts the new firmware.
+
+If you have the repository and the image in `build/`, `make flash-dfu` does the same
+step.
+
+On Windows with STM32CubeProgrammer: select **USB**, click **Connect**, open
+**Erasing & programming**, select `cooee-sdr-f3c1b15.hex`, set **Verify programming**,
+and click **Start Programming**. Then disconnect and switch the radio off and on.
+
+### With an ST-Link (optional)
+
+```bash
+openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+  -c "program cooee-sdr-f3c1b15.hex verify reset exit"
+```
+
+## 4. Make sure that it works
+
+After approximately 1.3 s, the screen shows the frequency `14.074.000`, the mode
+`USB`, a spectrum and a waterfall.
+
+The radio also connects to the computer as USB device `1209:0001`, "Cooee SDR", with a
+serial console. On Linux, open it with:
+
+```bash
+picocom /dev/serial/by-id/usb-Cooee_SDR_*-if00
+```
+
+Type `ver`. The result must include `f3c1b15`. Type `help` to see all commands.
+
+If the screen stays dark, or the radio does not start, go to step 1 and put the radio
+in DFU mode again. The DFU bootloader is in the chip ROM, so a bad flash cannot
+remove it. If the knob method does not work, switch the radio off, fit jumpers
+**JP1 and JP3** (BOOT0), and switch it on: the radio starts in DFU mode. Remove the
+jumpers when you are done.
+
+## 5. Install a later version
+
+When the Cooee SDR firmware runs, you do not need the knob. On the serial console,
+type `dfu`, and the radio restarts into DFU mode. From the repository, `make dfu`
+sends this command for you. Then do step 3 with the new image.
+
+## 6. Go back to the original firmware
+
+Put the radio in DFU mode (step 1), then write your full backup:
+
+```bash
+dfu-util -a 0 -s 0x08000000:leave -D stock_full_2MB.bin
+```
+
+This writes all 2 MB, so it takes longer than step 3. With an ST-Link backup:
+
+```bash
+openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+  -c "program stock_bank0.bin 0x08000000 verify; program stock_bank1.bin 0x08100000 verify; reset; exit"
+```
+
+## Leave DFU mode
+
+To leave DFU mode without writing anything:
+
+```bash
+dfu-util -a 0 -s 0x08000000:1024:leave -U leave.bin
+```
+
+A `get_status` error at the end is normal. The radio restarts after approximately
+15 s. Delete `leave.bin` afterwards.
+
+## More information
+
+- `docs/BENCH-BRINGUP.md`: the full bench procedure, controls, console commands and
+  decoders.
+- `README.md`: features, known limitations, and how to build from source.
