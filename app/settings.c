@@ -26,7 +26,10 @@ void settings_defaults(settings_t *s)
     static const int16_t HI[DM_COUNT] = { 4500, 2800, 2800, 6000, 15000, 900, 4500 };
     for (int m = 0; m < DM_COUNT; ++m) { s->bw_lo[m] = LO[m]; s->bw_hi[m] = HI[m]; }
     s->enc1_rev = s->enc2_rev = 1;                    /* owner's radio (bench) */
-    s->lna_gr = 1;                                    /* bench: 774 kHz AM overloads without it; costs no FT8 decodes on 20 m */
+    /* LNA gain reduction off: on MW it costs ~13 dB of SNR (bench 2026-12-13, 774 kHz:
+     * carrier/noise 19.5 dB with it, 32.9 dB without; IF gain 30 vs 40 makes no SNR
+     * difference). Strong stations are handled by the IF gain back-off in main.c. */
+    s->lna_gr = 0;
     s->rf_gain = 30;                                  /* see main.c: 40 clipped on the bench */
     s->agc_mode = AGC_MEDIUM; s->agc_lim = 70; s->agc_gain = 60;
     s->nb_thresh = 10; s->nb_config = 1;
