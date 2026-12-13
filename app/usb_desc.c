@@ -55,14 +55,16 @@ const uint8_t *tud_descriptor_configuration_cb(uint8_t index)
 
 static const char *const s_str[] = {
     NULL,                                   /* 0: language, handled below */
-    "Malahit open firmware",                /* 1: manufacturer */
-    "Malahit-DSP (open firmware)",          /* 2: product */
+    /* Linux names the ports /dev/serial/by-id/usb-<manufacturer>_<product>_<serial>-ifNN,
+     * so these two give usb-Cooee_SDR_<serial>-if00 (the Makefile looks for Cooee_SDR) */
+    "Cooee",                                /* 1: manufacturer */
+    "SDR",                                  /* 2: product */
     NULL,                                   /* 3: serial = chip unique ID */
-    "Malahit log and console",              /* 4: CDC interface */
-    "Malahit CAT (TS-480)",                 /* 5: CAT interface */
-    "Malahit receiver audio",               /* 6: audio control */
-    "Malahit audio 16 kHz",                 /* 7: demodulated audio */
-    "Malahit I/Q 160 kHz",                  /* 8: raw I/Q */
+    "Cooee SDR log and console",            /* 4: CDC interface */
+    "Cooee SDR CAT (TS-480)",               /* 5: CAT interface */
+    "Cooee SDR receiver audio",             /* 6: audio control */
+    "Cooee SDR audio 16 kHz",               /* 7: demodulated audio */
+    "Cooee SDR I/Q 160 kHz",                /* 8: raw I/Q */
 };
 
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid)

@@ -56,10 +56,10 @@ With the radio in DFU (knob held at power-on; later just `make dfu`):
 make flash-dfu
 ```
 The radio restarts into the open firmware and shows up as `1209:0001`
-"Malahit-DSP (open firmware)" with one serial port. Open it with any terminal,
+"Cooee SDR" with one serial port. Open it with any terminal,
 for example:
 ```bash
-picocom /dev/serial/by-id/usb-Malahit_open_firmware_*-if00
+picocom /dev/serial/by-id/usb-Cooee_SDR_*-if00
 ```
 Everything logged since power-on is kept (8 KB) until a terminal opens the port,
 so the boot lines are not lost. If text had to be dropped you see
@@ -85,7 +85,7 @@ nc localhost 9090
 Expected first lines (on USB and RTT alike):
 ```
 Malahit open firmware (milestone 1) <git rev> - CPU 480 MHz, SAI Fs 160000 Hz
-USB serial: started (log/console on the 'Malahit-DSP (open firmware)' port)
+USB serial: started (log/console on the 'Cooee SDR' port)
 tune dial 14074000 Hz, LO 14062000 (realised 14061999), shift 12001 Hz
 stat: SAI blocks 390 (expect 390), DSP load ~5%, IQ peak -xx dBFS, ...
 ```

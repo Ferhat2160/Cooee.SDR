@@ -122,7 +122,7 @@ void usb_init(void)
     const tusb_rhport_init_t dev = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
     s_ready = tusb_init(0, &dev);
     NVIC_EnableIRQ(PUMP_IRQn);
-    rtt_printf("USB serial: %s (log/console on the 'Malahit-DSP (open firmware)' port)\n",
+    rtt_printf("USB serial: %s (log/console on the 'Cooee SDR' port)\n",
                s_ready ? "started" : "INIT FAILED");
 }
 

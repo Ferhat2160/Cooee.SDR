@@ -80,7 +80,9 @@ flash-dfu: $(BUILD)/$(TARGET).bin
 	@grep -q "File downloaded successfully" $(BUILD)/flash-dfu.log && echo "flashed: the radio restarts into the new firmware"
 # the open firmware's console port; `dfu` makes it restart into the ROM bootloader
 # (it ignores input for 250 ms after the port opens, so keep the port open around the command)
-DFU_TTY ?= $(firstword $(wildcard /dev/serial/by-id/*Malahit_open_firmware*-if00) $(wildcard /dev/serial/by-id/*Malahit_open_firmware*))
+# (usb-Cooee_SDR_<serial>-if00; firmware before the rename: usb-Malahit_open_firmware_...)
+DFU_TTY ?= $(firstword $(wildcard /dev/serial/by-id/*Cooee_SDR*-if00) $(wildcard /dev/serial/by-id/*Malahit_open_firmware*-if00) \
+                       $(wildcard /dev/serial/by-id/*Cooee_SDR*) $(wildcard /dev/serial/by-id/*Malahit_open_firmware*))
 dfu:
 	@if dfu-util -l 2>/dev/null | grep -q 0483:df11; then echo "already in DFU"; exit 0; fi; \
 	if [ -z "$(DFU_TTY)" ]; then echo "open-firmware serial port not found: hold the volume-encoder button while switching on"; exit 1; fi; \
