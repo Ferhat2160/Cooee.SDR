@@ -134,7 +134,7 @@ static void do_command(cmd_t c)
 {
     switch (c) {
     case CMD_HELP:    reply(CONSOLE_HELP); break;
-    case CMD_VERSION: reply("Malahit open firmware " FW_GIT_REV ", built " __DATE__ " " __TIME__ "\n"); break;
+    case CMD_VERSION: reply("Cooee SDR " FW_GIT_REV ", built " __DATE__ " " __TIME__ "\n"); break;
     case CMD_DFU:
         reply("restarting into the DFU bootloader (dfu-util -l should show 0483:df11)\n");
         s_dfu_at = board_millis() + 200u;          /* let the reply go out first */

@@ -1007,7 +1007,7 @@ int main(void)
     mpu_cache_init();
     board_init();
     utc_init(0);
-    rtt_printf("\nMalahit open firmware %s - CPU %lu MHz, SAI Fs %lu Hz\n", FW_GIT_REV,
+    rtt_printf("\nCooee SDR %s - CPU %lu MHz, SAI Fs %lu Hz\n", FW_GIT_REV,
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
     rtt_printf("%s\n", fault_report());
     rtt_printf("boot: DFU check read PA1 %s (0 = knob held)\n", dfu_boot_pa1_reads());

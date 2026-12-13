@@ -84,7 +84,7 @@ nc localhost 9090
 
 Expected first lines (on USB and RTT alike):
 ```
-Malahit open firmware (milestone 1) <git rev> - CPU 480 MHz, SAI Fs 160000 Hz
+Cooee SDR <git rev> - CPU 480 MHz, SAI Fs 160000 Hz
 USB serial: started (log/console on the 'Cooee SDR' port)
 tune dial 14074000 Hz, LO 14062000 (realised 14061999), shift 12001 Hz
 stat: SAI blocks 390 (expect 390), DSP load ~5%, IQ peak -xx dBFS, ...
