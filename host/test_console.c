@@ -76,6 +76,14 @@ int main(void)
     CHECK(feed(&c, "codec 52\r") == CMD_BADARG, "codec one arg");
     CHECK(feed(&c, "codec 80 1\r") == CMD_BADARG, "codec reg range");
     CHECK(feed(&c, "codec 1 0x200\r") == CMD_BADARG, "codec value range");
+    CHECK(feed(&c, "mem 31 517000 usb\r") == CMD_MEM && c.arg == (31 | (2 << 8)) && c.arg2 == 517000, "mem N HZ MODE");
+    CHECK(feed(&c, "mem 50 19679500 USB\r") == CMD_MEM && (c.arg & 0xff) == 50 && c.arg2 == 19679500, "mem 50, case");
+    CHECK(feed(&c, "mem 7 off\r") == CMD_MEM && c.arg == 7, "mem N off");
+    CHECK(feed(&c, "mem 51 517000 usb\r") == CMD_BADARG, "mem cell range");
+    CHECK(feed(&c, "mem 1 517000\r") == CMD_BADARG, "mem without mode");
+    CHECK(feed(&c, "mem 1 517000 fm\r") == CMD_BADARG, "mem bad mode");
+    CHECK(feed(&c, "dec navtex\r") == CMD_DEC && c.arg == 13, "dec navtex");
+    CHECK(feed(&c, "dec wefax\r") == CMD_DEC && c.arg == 14, "dec wefax");
     CHECK(feed(&c, "gain 0x\r") == CMD_BADARG, "bare 0x");
     CHECK(feed(&c, "out spk\r") == CMD_OUT && c.arg == 1, "out spk");
     CHECK(feed(&c, "OUT Both\r") == CMD_OUT && c.arg == 2, "out both");

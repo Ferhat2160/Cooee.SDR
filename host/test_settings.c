@@ -39,6 +39,17 @@ int main(void)
     CHECK(s.mode == DM_AM && s.volume == 63 && s.zoom == 1 && s.bw_hi[DM_USB] > s.bw_lo[DM_USB], "sanitize");
     CHECK(settings_crc32("123456789", 9) == 0xCBF43926u, "crc32 check value");
 
+    /* BAND pages 4 and 5: NAVTEX and BoM radiofax by default, USB */
+    {
+        settings_t m; settings_defaults(&m);
+        CHECK(m.mem[29].used == 0 && m.mem[30].used && m.mem[31].freq_hz == 517000u && m.mem[39].freq_hz == 22375000u,
+              "page 4: NAVTEX");
+        CHECK(m.mem[40].freq_hz == 2626100u && m.mem[44].freq_hz == 20467100u && m.mem[45].freq_hz == 5753100u &&
+              m.mem[49].freq_hz == 18058100u && m.mem[49].mode == DM_USB, "page 5: VMC then VMW");
+        CHECK(settings_mem_page(&m, 45, DEC_NAVTEX) == 5 && m.mem[49].freq_hz == 6313000u, "a page fill stops at the last cell");
+        CHECK(settings_mem_page(&m, 0, DEC_FT8) == 0 && !m.mem[0].used, "no list: nothing written");
+    }
+
     /* AM presets: broadcast by default, the AM tile swaps them and keeps each one's edges */
     settings_t a; settings_defaults(&a);
     CHECK(a.am_bc == 1 && a.bw_lo[DM_AM] == AM_BC_LO && a.bw_hi[DM_AM] == AM_BC_HI &&

@@ -70,6 +70,16 @@ static const fq_t MESH[]  = { {919875000,N} };          /* Meshtastic AU_915 Lon
 static const fq_t HORUS[] = { {434198500,U} };          /* Project Horus 434.200 MHz, dial 1.5 kHz below */
 static const fq_t SONDE[] = { {401500000,N} };          /* radiosondes: 400-406 MHz, default 401.5 */
 static const fq_t POCSAG[] = { {450375000,N} };         /* pagers: owner's default */
+/* NAVTEX and the HF MSI (SITOR-B) broadcasts: the assigned frequency is the centre of
+ * the two tones; USB dial 1 kHz below (decoder centre 1000 Hz). 490, 518, 4209.5 NAVTEX;
+ * 4210 .. 22376 HF MSI (26100.5 left out: one page of 10). */
+static const uint32_t NAVTEX_HZ[] = { 489000, 517000, 4208500, 4209000, 6313000, 8415500, 12578000,
+                                      16805500, 19679500, 22375000 };
+/* Bureau of Meteorology HF radiofax (NOAA worldwide radiofax schedule, Charleville & Wiluna,
+ * assigned frequencies): VMC Charleville 2628, 5100, 11030, 13920, 20469 kHz; VMW Wiluna
+ * 5755, 7535, 10555, 15615, 18060 kHz. Carrier (USB dial) 1.9 kHz below. */
+static const uint32_t WEFAX_HZ[] = { 2626100, 5098100, 11028100, 13918100, 20467100,
+                                     5753100, 7533100, 10553100, 15613100, 18058100 };
 #undef U
 #undef L
 #undef C
@@ -79,6 +89,28 @@ static const fq_t POCSAG[] = { {450375000,N} };         /* pagers: owner's defau
 typedef struct { const fq_t *t; int n; bool single; int8_t mode; uint32_t stay_lo, stay_hi; } plan_t;
 #define P(a, s, m) { a, (int)(sizeof a / sizeof a[0]), s, m, 0, 0 }
 #define PS(a, m, lo, hi) { a, (int)(sizeof a / sizeof a[0]), true, m, lo, hi }
+
+const uint32_t *band_plan_list(int dec, int *n)
+{
+    switch (dec) {
+    case DEC_NAVTEX: *n = (int)(sizeof NAVTEX_HZ / sizeof NAVTEX_HZ[0]); return NAVTEX_HZ;
+    case DEC_WEFAX:  *n = (int)(sizeof WEFAX_HZ / sizeof WEFAX_HZ[0]); return WEFAX_HZ;
+    default: *n = 0; return NULL;
+    }
+}
+
+/* NAVTEX / WEFAX: the listed frequency nearest hz (by ratio) */
+static uint32_t list_nearest(const uint32_t *t, int n, uint32_t hz)
+{
+    uint32_t best = t[0];
+    double bd = 1e9;
+    if (hz == 0) hz = 1;
+    for (int i = 0; i < n; ++i) {
+        double d = fabs(log((double)t[i] / hz));
+        if (d < bd) { bd = d; best = t[i]; }
+    }
+    return best;
+}
 
 static bool plan_for(int dec, plan_t *p)
 {
@@ -112,6 +144,15 @@ static const fq_t *in_band(const plan_t *p, const band_t *b)
 bool band_plan_snap(int dec, uint32_t new_hz, uint32_t *hz, uint8_t *mode)
 {
     *hz = new_hz;
+    int nl;
+    const uint32_t *l = band_plan_list(dec, &nl);
+    if (l) {
+        uint32_t f = list_nearest(l, nl, new_hz);
+        uint32_t d = f > new_hz ? f - new_hz : new_hz - f;
+        if (d > 5000u) return false;
+        *hz = f; *mode = DM_USB;
+        return true;
+    }
     plan_t p;
     const band_t *b = band_of(new_hz);
     if (!b || !plan_for(dec, &p)) return false;
@@ -130,6 +171,9 @@ bool band_plan_snap(int dec, uint32_t new_hz, uint32_t *hz, uint8_t *mode)
 bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode)
 {
     *hz = cur_hz;
+    int nl;
+    const uint32_t *l = band_plan_list(dec, &nl);
+    if (l) { *hz = list_nearest(l, nl, cur_hz); *mode = DM_USB; return *hz != cur_hz; }
     plan_t p;
     if (!plan_for(dec, &p)) return false;
     const fq_t *e = NULL;

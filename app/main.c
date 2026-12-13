@@ -21,6 +21,8 @@
 #include "ftx_rx.h"
 #include "cw_rx.h"
 #include "rtty_rx.h"
+#include "navtex_rx.h"
+#include "wefax_rx.h"
 #include "wspr_rx.h"
 #include "geo.h"
 #include "band_plan.h"
@@ -72,6 +74,7 @@ static volatile bool s_ap_pending;
 static volatile float s_level_dbfs = -120.0f; /* passband level for the squelch (main loop, 4 Hz) */
 __attribute__((section(".axisram"))) static cw_rx_t   s_cw;
 __attribute__((section(".axisram"))) static rtty_rx_t s_rtty;
+__attribute__((section(".axisram"))) static navtex_rx_t s_navtex;
 static volatile bool s_running;
 
 /* decoder audio ring (16 kHz float) with time stamp of the newest sample */
@@ -119,6 +122,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
 static sstv_rx_t *s_sstv;
+static wefax_rx_t *s_wefax;                  /* WEFAX (heap while selected; draws into s_sstv_img) */
 static aprs_rx_t *s_aprs;
 static uint16_t *s_sstv_img;                 /* UI_SSTV_W x UI_SSTV_H RGB565, heap */
 static int s_sstv_w = UI_SSTV_W, s_sstv_h = UI_SSTV_H;
@@ -530,6 +534,108 @@ static bool sstv_start(void)
     return true;
 }
 
+/* ---- WEFAX: fax lines (320 px) are averaged into picture rows with the chart's own
+ * aspect (IOC 576: pi * 576 = 1810 pixels per line, so 5.65 lines per 320-pixel row);
+ * past the bottom the picture scrolls up. */
+#define WF_LINES_PER_ROW (3.14159265f * 576.0f / (float)UI_SSTV_W)
+static float s_wf_acc[UI_SSTV_W];
+static int s_wf_n, s_wf_row, s_wf_rows_done;
+static uint32_t s_wf_lines;
+
+static void wefax_row_out(void)
+{
+    if (!s_wf_n) return;
+    int row = s_wf_rows_done;
+    if (row >= UI_SSTV_H) {                           /* scroll up one row */
+        memmove(s_sstv_img, s_sstv_img + UI_SSTV_W, (size_t)(UI_SSTV_H - 1) * UI_SSTV_W * sizeof *s_sstv_img);
+        row = UI_SSTV_H - 1;
+    }
+    uint16_t *d = s_sstv_img + (size_t)row * UI_SSTV_W;
+    for (int x = 0; x < UI_SSTV_W; ++x) {
+        unsigned g = (unsigned)(s_wf_acc[x] / (float)s_wf_n + 0.5f);
+        if (g > 255) g = 255;
+        d[x] = (uint16_t)(((g & 0xf8) << 8) | ((g & 0xfc) << 3) | (g >> 3));
+        s_wf_acc[x] = 0;
+    }
+    s_wf_n = 0;
+    if (s_wf_rows_done++ >= UI_SSTV_H) ui_sstv_rows(0, UI_SSTV_H);
+    else ui_sstv_rows(row, row + 1);
+}
+
+static void wefax_clear(void)
+{
+    memset(s_sstv_img, 0xff, UI_SSTV_W * UI_SSTV_H * sizeof *s_sstv_img);   /* white */
+    memset(s_wf_acc, 0, sizeof s_wf_acc);
+    s_wf_n = 0; s_wf_row = 0; s_wf_rows_done = 0; s_wf_lines = 0;
+    ui_sstv_rows(0, UI_SSTV_H);
+}
+
+static void wefax_on_start(int ioc, void *u)
+{
+    (void)u;
+    wefax_clear();
+    ui_sstv_text(0, ioc ? "WEFAX chart (start tone)" : "WEFAX chart (phasing)");
+    ui_sstv_text(1, ioc ? "start tone, then phasing" : "phasing");
+    ui_sstv_text(2, ioc == 288 ? "IOC 288: drawn as 576" : "");
+    ui_sstv_text(5, "");
+    rtt_printf("WEFAX: new chart (%s)\n", ioc ? (ioc == 576 ? "start tone, IOC 576" : "start tone, IOC 288") : "phasing");
+}
+
+static void wefax_on_line(const uint8_t *px, int width, void *u)
+{
+    (void)u;
+    if (width != UI_SSTV_W) return;
+    int row = (int)((float)s_wf_lines / WF_LINES_PER_ROW);
+    if (row != s_wf_row) { wefax_row_out(); s_wf_row = row; }
+    for (int x = 0; x < UI_SSTV_W; ++x) s_wf_acc[x] += px[x];
+    s_wf_n++;
+    s_wf_lines++;
+    if (s_wf_lines % 20u == 0) {
+        wefax_rx_status_t st; wefax_rx_get_status(s_wefax, &st);
+        char t[32]; snprintf(t, sizeof t, "%s, line %lu", wefax_state_name(st.state), (unsigned long)s_wf_lines);
+        ui_sstv_text(1, t);
+    }
+}
+
+static void wefax_on_end(void *u)
+{
+    (void)u;
+    wefax_row_out();
+    char t[32]; snprintf(t, sizeof t, "complete, %lu lines", (unsigned long)s_wf_lines);
+    ui_sstv_text(1, "done: waiting for the next");
+    ui_sstv_text(5, t);
+    rtt_printf("WEFAX: stop tone after %lu lines\n", (unsigned long)s_wf_lines);
+}
+
+static void wefax_stop(void)
+{
+    if (!s_wefax) return;
+    ui_sstv_attach(NULL);
+    free(s_wefax); s_wefax = NULL;
+    free(s_sstv_img); s_sstv_img = NULL;
+}
+
+static bool wefax_start(void)
+{
+    wefax_stop();
+    s_wefax = malloc(sizeof *s_wefax);
+    s_sstv_img = s_wefax ? malloc(UI_SSTV_W * UI_SSTV_H * sizeof *s_sstv_img) : NULL;
+    if (!s_sstv_img) { free(s_wefax); s_wefax = NULL; return false; }
+    wefax_rx_cfg_t c; wefax_rx_default_cfg(&c);
+    c.sample_rate = RX_FS_OUT; c.width = UI_SSTV_W;
+    static const wefax_rx_cbs_t cbs = { wefax_on_start, wefax_on_line, wefax_on_end };
+    wefax_rx_init(s_wefax, &c, &cbs, NULL);
+    wefax_clear();
+    ui_sstv_attach(s_sstv_img);
+    ui_sstv_text(0, "WEFAX 120 lpm, IOC 576");
+    ui_sstv_text(1, "free-running");
+    ui_sstv_text(3, "USB, dial 1.9 kHz below");
+    ui_sstv_text(4, "BAND page 5: VMC, VMW");
+    rtt_printf("wefax: %lu + %lu bytes of heap (decoder + picture)\n", (unsigned long)sizeof *s_wefax,
+               (unsigned long)(UI_SSTV_W * UI_SSTV_H * sizeof *s_sstv_img));
+    return true;
+}
+
 /* ---- APRS: one line per packet: call, range/bearing from `qth`, text */
 static void on_aprs(const aprs_packet_t *p, void *u)
 {
@@ -698,6 +804,7 @@ static void start_decoder(int dec)
     sonde_stop();
     horus_stop();
     sstv_stop();
+    wefax_stop();
     aprs_stop();
     mesh_stop();
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
@@ -728,6 +835,10 @@ static void start_decoder(int dec)
         /* defaults are for LSB reception; USB inverts mark/space */
         c.reverse = (s_set.mode == DM_USB) ^ (s_set.rtty_rev != 0);
         rtty_rx_init(&s_rtty, &c, on_text, NULL);
+    } else if (dec == DEC_NAVTEX) {
+        navtex_rx_cfg_t c; navtex_rx_default_cfg(&c);       /* USB, dial 1 kHz below: tones 915 / 1085 Hz */
+        c.sample_rate = RX_FS_OUT;
+        navtex_rx_init(&s_navtex, &c, on_text, NULL);
     }
     if (dec == DEC_FT8 || dec == DEC_FT4) {
         if (!ftx_rx_start(dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4, RX_FS_OUT, 200.0f, 3000.0f))
@@ -740,12 +851,15 @@ static void start_decoder(int dec)
     if (dec == DEC_APRS && !aprs_start()) rtt_printf("decoder: APRS start failed (heap)\n");
     if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
+    if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
                dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_AIS ? "AIS (both channels)" :
                dec == DEC_MESH ? "MESH (Meshtastic LongFast, receive only)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
-               dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" : "(not available yet)");
+               dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" :
+               dec == DEC_NAVTEX ? "NAVTEX (SITOR-B, USB with the dial 1 kHz below; BAND page 4)" :
+               dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -994,6 +1108,21 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
             rtt_printf("qth %s = %.4f %.4f (balloon distance/bearing from here)\n", s_set.qth, la, lo);
         } else rtt_printf("qth: '%s' is not a 4, 6 or 8 character locator\n", q);
         break; }
+    case CMD_MEM: {
+        static const uint8_t M[7] = { DM_AM, DM_USB, DM_LSB, DM_NFM, DM_WFM, DM_CW, DM_SAM };
+        int n = (int)(ra & 0xff) - 1, m = (int)((ra >> 8) & 0xff) - 1;
+        if (n < 0 || n >= (int)SET_NMEM || m >= 7) break;
+        mem_cell_t *c = &s_set.mem[n];
+        if (m < 0) { memset(c, 0, sizeof *c); rtt_printf("memory M%d cleared\n", n + 1); }
+        else {
+            c->used = 1; c->freq_hz = (uint32_t)ra2; c->mode = M[m];
+            c->bw_lo = s_set.bw_lo[c->mode]; c->bw_hi = s_set.bw_hi[c->mode];
+            rtt_printf("memory M%d (page %d) = %lu Hz %s\n", n + 1, n / 10 + 1, (unsigned long)c->freq_hz, ui_mode_name(c->mode));
+        }
+        ui_full_redraw();
+        apply_settings();                     /* marks the settings changed: autosave */
+        rtt_printf("> ");
+        return; }
     case CMD_PREAMP: s_set.preamp = ra != 0; break;
     case CMD_OUT:    s_set.out = (uint8_t)ra; break;
     default: break;
@@ -1117,6 +1246,8 @@ int main(void)
             if (s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) ftx_rx_push(buf, n, t0);
             else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
             else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
+            else if (s_set.decoder == DEC_NAVTEX) navtex_rx_push(&s_navtex, buf, n);
+            else if (s_set.decoder == DEC_WEFAX && s_wefax) wefax_rx_push(s_wefax, buf, n);
             else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
             else if (s_set.decoder == DEC_HORUS && s_horus) horus_rx_push(s_horus, buf, n);
             else if (s_set.decoder == DEC_SSTV && s_sstv) sstv_rx_push(s_sstv, buf, n);

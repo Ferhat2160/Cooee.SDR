@@ -159,6 +159,23 @@ int main(void)
         tapxy(100, 150); CHECK(!ui_in_menu(), "SSTV full-size tap: back");
         ui_sstv_attach(NULL); S.decoder = DEC_OFF;
     }
+    /* WEFAX uses the same picture view (grey chart) */
+    {
+        static uint16_t img[UI_SSTV_W * UI_SSTV_H];
+        for (int y = 0; y < UI_SSTV_H; ++y)
+            for (int x = 0; x < UI_SSTV_W; ++x) {
+                int g = (abs(x - y) < 2 || x % 64 == 0 || y % 64 == 0) ? 0 : 255;
+                img[y * UI_SSTV_W + x] = (uint16_t)(((g & 0xf8) << 8) | ((g & 0xfc) << 3) | (g >> 3));
+            }
+        S.decoder = DEC_WEFAX;
+        ui_sstv_attach(img);
+        ui_sstv_text(0, "WEFAX chart (start tone)");
+        ui_sstv_text(1, "receiving, line 640");
+        ui_full_redraw(); ppm("wefax");
+        tapxy(100, 150); CHECK(ui_in_menu(), "WEFAX picture tap: full size");
+        tapxy(100, 150); CHECK(!ui_in_menu(), "WEFAX full-size tap: back");
+        ui_sstv_attach(NULL); S.decoder = DEC_OFF;
+    }
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;
 }

@@ -15,12 +15,14 @@
 #define SET_MAGIC       0x4D4C4831u          /* "MLH1" */
 #define SET_VERSION     1u
 #define SET_NMEM        50u                  /* BAND memory cells: 5 pages of 10 (manual §5.6) */
+#define SET_MEM_NAVTEX  30u                  /* page 4: NAVTEX / HF MSI (defaults) */
+#define SET_MEM_WEFAX   40u                  /* page 5: BoM radiofax VMC, VMW (defaults) */
 
 /* demodulators, in MODE-menu order */
 enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
 /* decoders, cycled by the MODE-menu Decoder button */
 enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_HORUS,
-       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_COUNT };
+       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_COUNT };
 enum { AGC_OFF = 0, AGC_FAST, AGC_MEDIUM, AGC_SLOW, AGC_LONG, AGC_COUNT };
 enum { OUT_HP = 0, OUT_SPK, OUT_BOTH };
 
@@ -89,6 +91,9 @@ typedef struct {
 void     settings_am_toggle(settings_t *s);
 
 void     settings_defaults(settings_t *s);
+/* Fill memory cells first.. with decoder dec's frequency list (app/band_plan.c), USB,
+ * the current USB passband; at most 10 (one page). Returns the cells written. */
+int      settings_mem_page(settings_t *s, unsigned first, int dec);
 /* clamp every field to its legal range (after load, and after UI edits) */
 void     settings_sanitize(settings_t *s);
 

@@ -18,7 +18,10 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
-    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh  decoder\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax\r\n"
+    "                decoder\r\n"
+    "  mem N HZ MODE BAND memory N (1..50) = HZ in MODE (am|usb|lsb|nfm|wfm|cw|sam);\r\n"
+    "  mem N off     clear memory N\r\n"
     "  mycall CALL   your call sign (FT8/FT4 a-priori decoding), up to 8 characters\r\n"
     "  qth LOCATOR   your Maidenhead locator (balloon distance/bearing), e.g. PF95hb\r\n"
     "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
@@ -136,9 +139,29 @@ static cmd_t parse(cline_t *c)
     }
     if (argp && eq(w, "dec")) {
         static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
-                                         "aprs", "ais", "pocsag", "sstv", "mesh" };
+                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax" };
         for (int i = 0; i < (int)(sizeof D / sizeof D[0]); ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
         return CMD_BADARG;
+    }
+    if (argp && eq(w, "mem")) {                     /* mem N HZ MODE | mem N off */
+        static const char *const M[] = { "am", "usb", "lsb", "nfm", "wfm", "cw", "sam" };
+        char *a = (char *)argp, *b, *m = NULL;
+        for (b = a; *b && *b != ' '; ++b) {}
+        if (!*b) return CMD_BADARG;
+        *b++ = 0; while (*b == ' ') b++;
+        int32_t n, hz = 0, mode = -1;
+        if (!number(a, &n) || n < 1 || n > 50) return CMD_BADARG;
+        if (eq(b, "off")) mode = -1;
+        else {
+            for (m = b; *m && *m != ' '; ++m) {}
+            if (!*m) return CMD_BADARG;
+            *m++ = 0; while (*m == ' ') m++;
+            if (!number(b, &hz) || hz < 50000 || hz > 2000000000) return CMD_BADARG;
+            for (int i = 0; i < 7; ++i) if (eq(m, M[i])) mode = i;
+            if (mode < 0) return CMD_BADARG;
+        }
+        c->arg = n | ((mode + 1) << 8); c->arg2 = hz;
+        return CMD_MEM;
     }
     if (argp && eq(w, "mode")) {          /* arg: 0 AM, 1 USB, 2 LSB */
         if (eq(argp, "am")) c->arg = 0; else if (eq(argp, "usb")) c->arg = 1;

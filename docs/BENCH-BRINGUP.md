@@ -198,15 +198,27 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   simulation shows ~2.5 dB less sensitivity than a full receiver. Default channel key
   only. Log: `MESH ...` per packet, `mesh: detects/syncs/crc ...` every 5 s.
   First test: a Meshtastic node on LongFast a few metres away.
+- **NAVTEX:** USB, dial 1 kHz below the published frequency (BAND page 4: 489.0 for
+  490, 517.0 for 518, ...). Text as it is decoded; `*` marks a character lost in both
+  copies. Polarity and bit order are found from the signal (the phasing at the start of
+  each message sets the bit order). No NAVTEX station in Australia: 518 kHz needs DX
+  conditions; the HF MSI frequencies carry more. Host-tested only.
+- **WEFAX:** USB, dial 1.9 kHz below the published frequency (BAND page 5: VMC, VMW).
+  The chart replaces the panorama, scaled to 320 pixels wide at the chart's own aspect,
+  and scrolls when it is longer than the picture. The start tone (or phasing) begins a
+  new chart and lines it up; the stop tone keeps it until the next. Log: `WEFAX: new
+  chart ...`, `WEFAX: stop tone after N lines`.
+- **`mem N HZ MODE`** (console) sets BAND memory N (1..50); `mem N off` clears it.
 - **Choosing a decoder retunes** (not at power-on): FT8/FT4/WSPR/CW/RTTY/SSTV go to their
   usual frequency in the current band, else in the nearest amateur band, else on 20 m
   (else stay); APRS 145.175, AIS 162.000, MESH 919.875, HORUS 434.1985 USB, POCSAG
-  450.375 NFM, SONDE 401.5 NFM (stays if already in 400-406 MHz). Log: `decoder preset: <Hz> <mode>, <band>`. Table: app/band_plan.c.
+  450.375 NFM, SONDE 401.5 NFM (stays if already in 400-406 MHz); NAVTEX and WEFAX to the
+  nearest frequency of their list. Log: `decoder preset: <Hz> <mode>, <band>`. Table: app/band_plan.c.
 - `qth LOCATOR` (console, saved) sets home for range/bearing/elevation.
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
 - MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR → SONDE → HORUS →
-  APRS → AIS → POCSAG → SSTV → MESH;
+  APRS → AIS → POCSAG → SSTV → MESH → NAVTEX → WEFAX;
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)

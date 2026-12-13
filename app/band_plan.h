@@ -4,6 +4,8 @@
  * Rule (band_plan_preset):
  *   - single-channel services (APRS, AIS, MESH, HORUS, POCSAG 450.375): their channel;
  *     SONDE: stay inside 400-406 MHz, else 401.5 MHz;
+ *   - services with a list of their own frequencies (NAVTEX, WEFAX): the listed
+ *     frequency nearest the current one (by ratio);
  *   - HF/VHF modes with a frequency table (FT8, FT4, WSPR, CW, RTTY, SSTV):
  *       1. the decoder's frequency in the band the radio is in;
  *       2. else its frequency in the nearest amateur band;
@@ -31,7 +33,12 @@ bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode);
 /* After a band change (a BAND memory recall) with decoder `dec` active: if new_hz is
  * in an amateur band where the decoder has a standard frequency, *hz / *mode = the
  * closest one and true; else false and *hz = new_hz, *mode unchanged. Services
- * outside the amateur bands (SONDE, AIS, MESH, POCSAG) never snap. */
+ * outside the amateur bands (SONDE, AIS, MESH, POCSAG) never snap; NAVTEX and WEFAX
+ * snap to a listed frequency within 5 kHz. */
 bool band_plan_snap(int dec, uint32_t new_hz, uint32_t *hz, uint8_t *mode);
+
+/* NAVTEX / WEFAX: the dial frequencies (USB) of the decoder's list, in list order;
+ * NULL and *n = 0 for the others. */
+const uint32_t *band_plan_list(int dec, int *n);
 
 #endif

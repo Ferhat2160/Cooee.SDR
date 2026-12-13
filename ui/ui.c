@@ -181,7 +181,7 @@ static const tile_t T_CLOCKM[] = {
     { "SET (UTC)", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, UIA_SET_CLOCK },
 };
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
-                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH" };
+                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX" };
 
 static const tile_t *tiles(view_t v, int *n)
 {
@@ -336,7 +336,7 @@ static char s_sstv_txt[SSTV_LINES][32];
 static bool s_sstv_txt_dirty;
 static bool s_need_full;                     /* leaving the full-screen picture: redraw all */
 
-static bool sstv_layout(void) { return s_img && S->decoder == DEC_SSTV; }
+static bool sstv_layout(void) { return s_img && (S->decoder == DEC_SSTV || S->decoder == DEC_WEFAX); }
 
 void ui_sstv_attach(const uint16_t *img)
 {

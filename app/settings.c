@@ -1,5 +1,6 @@
 /* settings.c — see settings.h. */
 #include "settings.h"
+#include "band_plan.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -46,6 +47,23 @@ void settings_defaults(settings_t *s)
     s->decoder = DEC_OFF; s->min_snr = -20;
     s->rtty_baud_i = 0; s->rtty_shift_i = 1;
     s->am_bc = 1; s->am_alt_lo = AM_HAM_LO; s->am_alt_hi = AM_HAM_HI;   /* broadcast active */
+    settings_mem_page(s, SET_MEM_NAVTEX, DEC_NAVTEX);
+    settings_mem_page(s, SET_MEM_WEFAX, DEC_WEFAX);
+}
+
+int settings_mem_page(settings_t *s, unsigned first, int dec)
+{
+    int n = 0;
+    const uint32_t *hz = band_plan_list(dec, &n);
+    if (first >= SET_NMEM) return 0;
+    if (n > (int)(SET_NMEM - first)) n = (int)(SET_NMEM - first);
+    if (n > 10) n = 10;
+    for (int i = 0; i < n; ++i) {
+        mem_cell_t *c = &s->mem[first + i];
+        c->used = 1; c->freq_hz = hz[i]; c->mode = DM_USB;
+        c->bw_lo = s->bw_lo[DM_USB]; c->bw_hi = s->bw_hi[DM_USB];
+    }
+    return n;
 }
 
 void settings_am_toggle(settings_t *s)

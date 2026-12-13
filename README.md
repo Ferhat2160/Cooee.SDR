@@ -31,8 +31,8 @@ on air. `docs/ROADMAP.md` has the full status.
 ### Display and controls
 - Stock-style screen: indicator row, S-meter with SNR, large frequency, spectrum with
   frequency scale, waterfall and three decoder lines.
-- Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories), CLOCK, and a
-  keypad for direct frequency entry.
+- Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
+  preset for NAVTEX and radiofax), CLOCK, and a keypad for direct frequency entry.
 - Touch and knob controls follow the stock manual. Long-press the waterfall to tune
   there. Hold both knob buttons to reset the settings.
 - Backlight brightness, dimming and sleep timers. Battery percentage.
@@ -56,17 +56,28 @@ positions appear on the screen and in the USB log.
 | POCSAG | Pagers at 512, 1200 and 2400 Bd (found automatically): numeric, alphanumeric and tone-only | Host-tested |
 | SSTV | Slow-scan TV pictures: Robot 36/72, Martin, Scottie, PD 50–290 (ISS); picture on screen, tap for full size | Host-tested |
 | MESH | Meshtastic LoRa, receive only: LongFast (919.875 MHz AU), default channel key; text, positions, node names, telemetry | Host-tested |
+| NAVTEX | Marine safety messages (SITOR-B, 100 Bd FSK): NAVTEX on 490/518/4209.5 kHz and the HF MSI broadcasts. USB with the dial 1 kHz below the published frequency; finds the tone polarity and bit order itself, AFC ±150 Hz | Host-tested to 2 dB SNR (500 Hz); not yet heard on air (Australia has no NAVTEX station) |
+| WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Host-tested; first on-air try (2026-12-13) heard no signal |
 
 For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with the
 `qth` console command. The screen then shows the distance and bearing from you.
 Choosing a decoder sets its mode and tunes to its usual frequency (`app/band_plan.c`):
 in the band you are on, else the nearest amateur band, else 20 m. APRS, AIS, MESH and
 HORUS go to their channel, POCSAG to 450.375 MHz, SONDE to 401.5 MHz (or stays
-if already in 400–406 MHz).
+if already in 400–406 MHz). NAVTEX and WEFAX go to the nearest frequency in their list.
+
+BAND memory pages 4 and 5 hold the NAVTEX and radiofax frequencies (defaults, and the
+`mem` console command): page 4 is NAVTEX 490, 518 and 4209.5 kHz, then HF MSI 4210,
+6314, 8416.5, 12579, 16806.5, 19680.5 and 22376 kHz. Page 5 is VMC Charleville 2628,
+5100, 11030, 13920 and 20469 kHz, then VMW Wiluna 5755, 7535, 10555, 15615 and
+18060 kHz. The memories hold the USB dial frequency, so they read 1 kHz (NAVTEX) or
+1.9 kHz (WEFAX) below the published frequency. The radiofax frequencies are from NOAA's
+worldwide radiofax schedule (Australian entries dated 2020): check them against the
+Bureau of Meteorology's current schedule.
 
 ### USB
 - **Console:** the serial port shows a log, and you can type commands such as
-  `status`, `tune`, `mode`, `dec`, `mycall`, `qth`, `save` and `dfu`. Type `help` for
+  `status`, `tune`, `mode`, `dec`, `mem`, `mycall`, `qth`, `save` and `dfu`. Type `help` for
   the full list.
 - **CAT control:** a second serial port emulates a Kenwood TS-480 and replies as stock
   does. It works with logging and digital-mode programs.
@@ -126,8 +137,8 @@ drivers/    portable chip drivers: MSI001, NAU88C22, front end, ILI9488, FT6x36,
 dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise blanker,
             spectrum FFT, 32 kHz and 160 kHz I/Q taps for the decoders
 ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console
-decoders/   FT8/FT4, WSPR, CW, RTTY, RS41, Horus, APRS, AIS, POCSAG, SSTV, LoRa/Meshtastic,
-            time sync, geometry
+decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, Horus, APRS, AIS, POCSAG, SSTV,
+            LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
 tools/      filter design, font generation, Unicorn boot test
 third_party/  pinned copies: ft8_lib, TinyUSB, CMSIS (see third_party/VERSIONS.txt)

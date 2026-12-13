@@ -145,9 +145,9 @@ note_dsp = cells.append(("v", nid(), dsp_p,
                          "text;html=1;whiteSpace=wrap;fontSize=11;align=left;", 20, 472, 660, 40))
 
 # ------------------------------------------------------------------ decoders
-dec_p = package("decoders/", 1360, 330, 1000, 820, "#ffe6cc", "#d79b00",
+dec_p = package("decoders/", 1360, 330, 1000, 880, "#ffe6cc", "#d79b00",
                 "digital-mode decoders; main.start_decoder() runs one at a time (heap-allocated)")
-g_audio = group(dec_p, "fed by 16 kHz demodulated audio (decoder ring in main)", 20, 45, 960, 400, "#d79b00")
+g_audio = group(dec_p, "fed by 16 kHz demodulated audio (decoder ring in main)", 20, 45, 960, 460, "#d79b00")
 W, H = 170, 70
 ftx_rx = comp(g_audio, "ftx_rx", "FT8 / FT4 slot buffer, a-priori, subtraction", 15, 30, W, H, stroke="#d79b00", stereo="component")
 ftx_dec = comp(g_audio, "ftx_dec", "candidate decode, LDPC, CRC", 205, 30, W, H)
@@ -163,23 +163,25 @@ horus = comp(g_audio, "horus_rx", "Horus Binary v1/v2 + UKHAS RTTY", 15, 290, W,
 horus_fsk = comp(g_audio, "horus_fsk", "4FSK demod (horusdemodlib port)", 205, 290, W, H)
 horus_l2 = comp(g_audio, "horus_l2", "Golay FEC, de-interleave, CRC", 395, 290, W, H)
 sstv = comp(g_audio, "sstv_rx", "Robot, Martin, Scottie, PD; VIS", 585, 290, W, H, stroke="#d79b00", stereo="component")
+navtex = comp(g_audio, "navtex_rx", "NAVTEX / SITOR-B FEC, 100 Bd FSK, AFC", 15, 380, W, H, stroke="#d79b00", stereo="component")
+wefax = comp(g_audio, "wefax_rx", "HF fax 120/576: tones, phasing, lines", 205, 380, W, H, stroke="#d79b00", stereo="component")
 
-g_iq32 = group(dec_p, "fed by 32 kHz complex I/Q (sonde_iq)", 20, 465, 570, 120, "#d79b00")
+g_iq32 = group(dec_p, "fed by 32 kHz complex I/Q (sonde_iq)", 20, 525, 570, 120, "#d79b00")
 rs41 = comp(g_iq32, "rs41_rx", "Vaisala RS41 radiosonde", 15, 32, W, H, stroke="#d79b00", stereo="component")
 pocsag = comp(g_iq32, "pocsag_rx", "512/1200/2400 Bd pagers", 200, 32, W, H, stroke="#d79b00", stereo="component")
 ais = comp(g_iq32, "ais_rx", "AIS ch A + B (two taps)", 385, 32, W, H, stroke="#d79b00", stereo="component")
 
-g_iq160 = group(dec_p, "fed by 160 kHz I/Q (wide_iq)", 610, 465, 370, 120, "#d79b00")
+g_iq160 = group(dec_p, "fed by 160 kHz I/Q (wide_iq)", 610, 525, 370, 120, "#d79b00")
 mesh = comp(g_iq160, "mesh_rx", "Meshtastic: decrypt, packet decode", 15, 32, W, H, stroke="#d79b00", stereo="component")
 lora = comp(g_iq160, "lora_rx", "LoRa CSS demod (SF/BW)", 190, 32, W, H)
 
-g_sup = group(dec_p, "shared support", 20, 605, 960, 120, "#d79b00")
+g_sup = group(dec_p, "shared support", 20, 665, 960, 120, "#d79b00")
 ts = comp(g_sup, "ft8_timesync", "DT-based clock correction (TS_LOCKED)", 15, 32, 200, H)
 utc = comp(g_sup, "utc_clock", "software UTC, 1 kHz tick, slew; seeded from hal/rtc", 245, 32, 200, H)
 geo = comp(g_sup, "geo", "Maidenhead locator, distance & bearing", 475, 32, 200, H)
 cells.append(("v", nid(), dec_p,
               "<i>Each decoder: *_create()/*_init() with a cfg + callback; main pushes samples and receives decodes via on_*() callbacks → ui_decode_line() + USB log.</i>",
-              "text;html=1;whiteSpace=wrap;fontSize=11;align=left;", 20, 762, 960, 40))
+              "text;html=1;whiteSpace=wrap;fontSize=11;align=left;", 20, 822, 960, 40))
 
 # ------------------------------------------------------------------ drivers
 drv_p = package("drivers/", 40, 790, 540, 330, "#f8cecc", "#b85450",
@@ -225,7 +227,7 @@ hw_xtal = node(hw_p, "32 kHz LSE", "RTC + backup battery", nx(7), 50, 125, 80)
 hw_pc = node(hw_p, "USB host (PC)", "console, CAT, UAC1, DFU", nx(8), 50, 125, 80)
 
 # ------------------------------------------------------------------ third_party
-tp_p = package("third_party/", 1360, 1190, 1000, 170, "#eeeeee", "#888888",
+tp_p = package("third_party/", 1360, 1250, 1000, 170, "#eeeeee", "#888888",
                "pinned vendored code (third_party/VERSIONS.txt)")
 ft8lib = comp(tp_p, "ft8_lib", "ft8/ (decode, LDPC, CRC, message) + fft/kiss_fft", 20, 50, 220, 90, fill="#f9f9f9", stereo="library")
 tusb = comp(tp_p, "TinyUSB", "device stack: usbd, CDC, dwc2 driver", 260, 50, 220, 90, fill="#f9f9f9", stereo="library")
@@ -233,7 +235,7 @@ cmsis = comp(tp_p, "CMSIS core + cmsis_device_h7", "registers, startup, system_s
 cmsisdsp = comp(tp_p, "CMSIS-DSP", "vendored; not in the firmware build", 740, 50, 220, 90, fill="#f9f9f9", stereo="library")
 
 # ------------------------------------------------------------------ host / tools
-ht_p = package("host/ + tools/", 1360, 1400, 1000, 270, "#f0f0f0", "#999999", "off-target verification and generators")
+ht_p = package("host/ + tools/", 1360, 1460, 1000, 270, "#f0f0f0", "#999999", "off-target verification and generators")
 tests = comp(ht_p, "host/test_*.c", "make test: links app/, drivers/ (fake board transport, stock golden vectors), dsp/, decoders/, ui/", 20, 50, 300, 100, stereo="test suite")
 m7 = comp(ht_p, "host/*_m7/ benches", "decoder cycle counts on the M7 (m7bench)", 340, 50, 200, 100, stereo="test suite")
 smoke = comp(ht_p, "tools/fw_smoke.py", "make smoke: boot firmware in Unicorn, compare HW set-up with stock", 560, 50, 200, 100, stereo="tool")
@@ -327,7 +329,7 @@ edge(hal_p, hw_p, USE, "GPIO · SPI · I²C · SAI · USB OTG FS", "exitX=0.5;ex
 out = ['<mxfile host="app.diagrams.net" type="device">',
        '  <diagram id="arch" name="Component view">',
        '    <mxGraphModel dx="2400" dy="1700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" '
-       'arrows="1" fold="1" page="1" pageScale="1" pageWidth="2420" pageHeight="1720" math="0" shadow="0">',
+       'arrows="1" fold="1" page="1" pageScale="1" pageWidth="2420" pageHeight="1780" math="0" shadow="0">',
        '      <root>', '        <mxCell id="0" />', '        <mxCell id="1" parent="0" />']
 for c in cells:
     if c[0] == "v":

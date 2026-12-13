@@ -45,6 +45,13 @@ int main(void)
     chk("POCSAG -> 450.375",         DEC_POCSAG, 148812500u, DM_AM, 450375000u, DM_NFM);
     chk("POCSAG from HF -> 450.375", DEC_POCSAG, 7074000u,  DM_USB, 450375000u, DM_NFM);
     chk("OFF stays, mode kept",      DEC_OFF,  7074000u,   DM_USB, 7074000u,   DM_USB);
+    /* NAVTEX / WEFAX: the nearest listed frequency, USB */
+    chk("NAVTEX from MW 774 kHz",    DEC_NAVTEX, 774000u,  DM_AM,  517000u,    DM_USB);
+    chk("NAVTEX from 40 m",          DEC_NAVTEX, 7074000u, DM_USB, 6313000u,   DM_USB);
+    chk("NAVTEX on 4209.5 stays",    DEC_NAVTEX, 4208500u, DM_USB, 4208500u,   DM_USB);
+    chk("WEFAX from 40 m -> VMW 7535", DEC_WEFAX, 7074000u, DM_USB, 7533100u,  DM_USB);
+    chk("WEFAX from 20 m -> VMC 13920", DEC_WEFAX, 14074000u, DM_LSB, 13918100u, DM_USB);
+    chk("WEFAX from MW -> VMC 2628", DEC_WEFAX, 774000u,   DM_AM,  2626100u,   DM_USB);
 
     /* band change (BAND memory recall) with a decoder on: snap within the band only */
     struct { const char *what; int dec; uint32_t hz; uint8_t mode0; bool snap; uint32_t want_hz; int want_mode; } S[] = {
@@ -62,6 +69,9 @@ int main(void)
         { "SONDE, 403 MHz never snaps",   DEC_SONDE, 403250000u, DM_NFM, false, 403250000u, DM_NFM },
         { "AIS, outside amateur bands",   DEC_AIS,   156800000u, DM_NFM, false, 156800000u, DM_NFM },
         { "decoder off",                  DEC_OFF,    14200000u, DM_LSB, false, 14200000u,  DM_LSB },
+        { "WEFAX, memory on 11030 (assigned)", DEC_WEFAX, 11030000u, DM_AM, true, 11028100u, DM_USB },
+        { "WEFAX, 7.4 MHz memory: too far", DEC_WEFAX,  7400000u, DM_AM,  false,  7400000u,  DM_AM  },
+        { "NAVTEX, memory on 518 kHz",    DEC_NAVTEX,   518000u, DM_AM,  true,    517000u,  DM_USB },
     };
     for (unsigned i = 0; i < sizeof S / sizeof S[0]; ++i) {
         uint32_t hz; uint8_t mode = S[i].mode0;
@@ -71,6 +81,13 @@ int main(void)
                (unsigned long)hz, mode, ok ? "" : " (unexpected)");
         if (!ok) fails++;
     }
+
+    int n;
+    const uint32_t *l = band_plan_list(DEC_WEFAX, &n);
+    if (n != 10 || l[0] != 2626100u || l[5] != 5753100u) { printf("  FAIL WEFAX list\n"); fails++; }
+    l = band_plan_list(DEC_NAVTEX, &n);
+    if (n != 10 || l[1] != 517000u) { printf("  FAIL NAVTEX list\n"); fails++; }
+    if (band_plan_list(DEC_FT8, &n) || n) { printf("  FAIL FT8 has no list\n"); fails++; }
 
     const band_t *b = band_of(14074000u);
     if (!b || b->lo_hz != 14000000u) { printf("  FAIL band_of 20 m\n"); fails++; }
