@@ -227,12 +227,11 @@ hw_xtal = node(hw_p, "32 kHz LSE", "RTC + backup battery", nx(7), 50, 125, 80)
 hw_pc = node(hw_p, "USB host (PC)", "console, CAT, UAC1, DFU", nx(8), 50, 125, 80)
 
 # ------------------------------------------------------------------ third_party
-tp_p = package("third_party/", 1360, 1250, 1000, 170, "#eeeeee", "#888888",
+tp_p = package("third_party/", 1360, 1250, 760, 170, "#eeeeee", "#888888",
                "pinned vendored code (third_party/VERSIONS.txt)")
 ft8lib = comp(tp_p, "ft8_lib", "ft8/ (decode, LDPC, CRC, message) + fft/kiss_fft", 20, 50, 220, 90, fill="#f9f9f9", stereo="library")
 tusb = comp(tp_p, "TinyUSB", "device stack: usbd, CDC, dwc2 driver", 260, 50, 220, 90, fill="#f9f9f9", stereo="library")
 cmsis = comp(tp_p, "CMSIS core + cmsis_device_h7", "registers, startup, system_stm32h7xx", 500, 50, 220, 90, fill="#f9f9f9", stereo="library")
-cmsisdsp = comp(tp_p, "CMSIS-DSP", "vendored; not in the firmware build", 740, 50, 220, 90, fill="#f9f9f9", stereo="library")
 
 # ------------------------------------------------------------------ host / tools
 ht_p = package("host/ + tools/", 1360, 1460, 1000, 270, "#f0f0f0", "#999999", "off-target verification and generators")
