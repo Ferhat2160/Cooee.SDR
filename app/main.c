@@ -24,6 +24,7 @@
 #include "wspr_rx.h"
 #include "geo.h"
 #include "band_plan.h"
+#include "battery.h"
 #include "sonde_iq.h"
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
@@ -1217,10 +1218,9 @@ int main(void)
         }
         if (now_ms - last_batt >= 5000 || !last_batt) {
             last_batt = now_ms | 1u;
+            static batt_avg_t avg;
             uint16_t raw = battery_adc_read();
-            uint32_t mv = battery_mv(raw);
-            int pct = (int)((int32_t)mv - 3300) * 100 / (4150 - 3300);
-            s_st.batt_pct = raw == 0xffff ? -1 : pct < 0 ? 0 : pct > 100 ? 100 : pct;
+            s_st.batt_pct = raw == 0xffff ? -1 : batt_pct_from_mv(batt_avg_push(&avg, battery_mv(raw)));
         }
 
         /* console + CAT requests */
