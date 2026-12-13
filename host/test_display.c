@@ -115,7 +115,7 @@ int main(void)
             I += 0.0005 * ((rand() % 2001) - 1000) / 1000.0; Q += 0.0005 * ((rand() % 2001) - 1000) / 1000.0;
             iq[2 * k] = (int16_t)(Q * 32767); iq[2 * k + 1] = (int16_t)(I * 32767);
         }
-        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, 1, col);
+        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, 1, 0.0f, col);
         spec_push(&sp, col);
     }
     sp.marker_x = 240 + (int)lroundf(12000 / spec_fft_hz_per_col(1));
@@ -139,11 +139,21 @@ int main(void)
             double ph = 2 * M_PI * 15000.0 * k / 160000.0;
             iq[2 * k] = (int16_t)(0.3 * sin(ph) * 32767); iq[2 * k + 1] = (int16_t)(0.3 * cos(ph) * 32767);
         }
-        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, z, col);
+        float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, z, 0.0f, col);
         int bx = 0; for (int i = 1; i < SPEC_COLS; ++i) if (col[i] > col[bx]) bx = i;
         int want = 240 + (int)lroundf(15000.0f / spec_fft_hz_per_col(z));
         printf("%s zoom x%d: +15 kHz tone at column %d (expect %d), peak %.1f dBFS\n", abs(bx - want) <= 1 ? "OK  " : "FAIL", z, bx, want, col[bx]);
         fails += abs(bx - want) > 1;
+        /* centred on the dial (12 kHz above the LO, as the firmware tunes): the tone at
+         * the dial must be in the middle column at every zoom */
+        float cc[SPEC_COLS]; spec_fft_columns(iq, 0, 0, z, 15000.0f, cc);
+        int cx = 0; for (int i = 1; i < SPEC_COLS; ++i) if (cc[i] > cc[cx]) cx = i;
+        int nodata = 0; for (int i = 0; i < SPEC_COLS; ++i) nodata += cc[i] == SPEC_NO_DATA_DB;
+        int want_nd = z == 1 ? (int)lroundf(15000.0f / spec_fft_hz_per_col(1)) : 0;   /* x1: the far edge is past +80 kHz */
+        bool ok = abs(cx - 240) <= 1 && abs(nodata - want_nd) <= 1;
+        printf("%s zoom x%d centred on +15 kHz: tone at column %d (expect 240), %d no-data columns (expect %d)\n",
+               ok ? "OK  " : "FAIL", z, cx, nodata, want_nd);
+        fails += !ok;
     }
     int hits_ok = screen_hit(400, 10) == HIT_CLOCK && screen_hit(300, 30) == HIT_SMETER &&
                   screen_hit(100, 100) == HIT_SPECTRUM && screen_hit(100, 250) == HIT_TEXT && screen_hit(100, 10) == HIT_NONE;

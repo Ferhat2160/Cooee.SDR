@@ -65,7 +65,7 @@ int main(void)
     settings_defaults(&S);
     S.freq_hz = 7107300; S.mode = DM_LSB; S.decoder = DEC_FT8; S.nr_on = 1; S.agc_mode = AGC_MEDIUM;
     ST.smeter_dbm = -90; ST.snr_db = 12; ST.utc_ms = (4 * 3600 + 15 * 60 + 9) * 1000LL; ST.sync_state = 2;
-    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.lo_hz = 7095300; ST.hz_per_col = 160000.0f / 480 / 2;
+    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.centre_hz = 7095300; ST.hz_per_col = 160000.0f / 480 / 2;
     ST.now_ms = 1000;
     spec_init(&SP);
     float col[SPEC_W];

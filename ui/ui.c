@@ -450,7 +450,7 @@ static void draw_scale(int y)
     static const double nice[] = { 1e3, 2e3, 5e3, 1e4, 2e4, 25e3, 5e4, 1e5 };
     double st = nice[0];
     for (unsigned i = 0; i < sizeof nice / sizeof nice[0]; ++i) if (nice[i] <= stepf) st = nice[i];
-    double f0 = ST->lo_hz - 240.0 * ST->hz_per_col;
+    double f0 = ST->centre_hz - 240.0 * ST->hz_per_col;
     double first = ((long long)(f0 / st) + 1) * st;
     for (double f = first; f < f0 + span; f += st) {
         int x = (int)((f - f0) / ST->hz_per_col);
@@ -880,7 +880,7 @@ static ui_action_t long_press(int x, int y)
         int hs, hw, ys, ysc, yw, yd;
         spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         if (y >= ys && y < yd) {
-            double f = ST->lo_hz + (x - 240) * (double)ST->hz_per_col;
+            double f = ST->centre_hz + (x - 240) * (double)ST->hz_per_col;
             uint32_t st = ui_steps[S->step_i] < 1000 ? ui_steps[S->step_i] : 1000;
             if (f > 50000) S->freq_hz = (uint32_t)(f / st + 0.5) * st;
         }

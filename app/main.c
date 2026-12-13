@@ -308,8 +308,7 @@ static void retune(void)
     if (s_aprs) aprs_rx_reset(s_aprs);
     if (s_horus) horus_rx_reset(s_horus);
     float hpc = spec_fft_hz_per_col(s_set.zoom);
-    s_spec.marker_x = 240 + (int)lroundf((float)((int64_t)dial - real) / hpc);
-    if (s_spec.marker_x < 0 || s_spec.marker_x >= 480) s_spec.marker_x = -1;
+    s_spec.marker_x = 240;                            /* the spectrum is centred on the dial (spec_fft) */
     /* passband shading */
     int lo_e = s_set.bw_lo[s_set.mode], hi_e = s_set.bw_hi[s_set.mode];
     float a, b;
@@ -320,7 +319,7 @@ static void retune(void)
     }
     s_spec.band_x0 = s_spec.marker_x < 0 ? -1 : s_spec.marker_x + (int)lroundf(a / hpc);
     s_spec.band_x1 = s_spec.marker_x < 0 ? -1 : s_spec.marker_x + (int)lroundf(b / hpc);
-    s_st.lo_hz = real; s_st.hz_per_col = hpc;
+    s_st.centre_hz = dial; s_st.hz_per_col = hpc;
 }
 
 static void on_text(const char *t, void *u) { (void)u; ui_decode_text(t); rtt_printf("%s", t); }
@@ -1160,7 +1159,7 @@ int main(void)
         /* panorama (~10 fps; "WTF delay" skips waterfall rows) */
         if (s_snap_ready) {
             static float cols[SPEC_COLS];
-            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, cols);
+            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo), cols);
             s_snap_ready = false;
             if (wf_skip++ >= s_set.wtf_delay) { spec_push(&s_spec, cols); wf_skip = 0; ui_spectrum_updated(); }
             s_st.snr_db = snr_from_columns(cols);
