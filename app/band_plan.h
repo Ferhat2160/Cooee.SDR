@@ -28,4 +28,10 @@ const band_t *band_nearest(uint32_t hz);
  * decoder has no preferred mode). Returns true if the frequency changes. */
 bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode);
 
+/* After a band change (a BAND memory recall) with decoder `dec` active: if new_hz is
+ * in an amateur band where the decoder has a standard frequency, *hz / *mode = the
+ * closest one and true; else false and *hz = new_hz, *mode unchanged. Services
+ * outside the amateur bands (SONDE, AIS, MESH, POCSAG) never snap. */
+bool band_plan_snap(int dec, uint32_t new_hz, uint32_t *hz, uint8_t *mode);
+
 #endif

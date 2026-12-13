@@ -46,6 +46,32 @@ int main(void)
     chk("POCSAG from HF -> 450.375", DEC_POCSAG, 7074000u,  DM_USB, 450375000u, DM_NFM);
     chk("OFF stays, mode kept",      DEC_OFF,  7074000u,   DM_USB, 7074000u,   DM_USB);
 
+    /* band change (BAND memory recall) with a decoder on: snap within the band only */
+    struct { const char *what; int dec; uint32_t hz; uint8_t mode0; bool snap; uint32_t want_hz; int want_mode; } S[] = {
+        { "FT8, 20 m memory 14.200 LSB",  DEC_FT8,    14200000u, DM_LSB, true,  14074000u,  DM_USB },
+        { "FT4, 40 m memory 7.150",       DEC_FT4,     7150000u, DM_LSB, true,   7047500u,  DM_USB },
+        { "WSPR, 30 m memory",            DEC_WSPR,   10120000u, DM_CW,  true,  10138700u,  DM_USB },
+        { "CW, 80 m memory 3.700",        DEC_CW,      3700000u, DM_LSB, true,   3560000u,  DM_CW  },
+        { "RTTY, 60 m (no RTTY freq)",    DEC_RTTY,    5357000u, DM_USB, false,  5357000u,  DM_USB },
+        { "FT8, MW broadcast memory",     DEC_FT8,      774000u, DM_AM,  false,   774000u,  DM_AM  },
+        { "FT8, 7.4 MHz SW broadcast",    DEC_FT8,     7400000u, DM_AM,  false,  7400000u,  DM_AM  },
+        { "SSTV, 2 m memory -> ISS",      DEC_SSTV,  146500000u, DM_NFM, true, 145800000u,  DM_NFM },
+        { "APRS, 2 m memory -> 145.175",  DEC_APRS,  147000000u, DM_NFM, true, 145175000u,  DM_NFM },
+        { "APRS, 70 cm memory stays",     DEC_APRS,  439000000u, DM_NFM, false, 439000000u, DM_NFM },
+        { "HORUS, 70 cm memory",          DEC_HORUS, 439000000u, DM_NFM, true, 434198500u,  DM_USB },
+        { "SONDE, 403 MHz never snaps",   DEC_SONDE, 403250000u, DM_NFM, false, 403250000u, DM_NFM },
+        { "AIS, outside amateur bands",   DEC_AIS,   156800000u, DM_NFM, false, 156800000u, DM_NFM },
+        { "decoder off",                  DEC_OFF,    14200000u, DM_LSB, false, 14200000u,  DM_LSB },
+    };
+    for (unsigned i = 0; i < sizeof S / sizeof S[0]; ++i) {
+        uint32_t hz; uint8_t mode = S[i].mode0;
+        bool sn = band_plan_snap(S[i].dec, S[i].hz, &hz, &mode);
+        int ok = sn == S[i].snap && hz == S[i].want_hz && mode == S[i].want_mode;
+        printf("  %s  snap: %-30s %10lu -> %10lu mode %d%s\n", ok ? "ok  " : "FAIL", S[i].what, (unsigned long)S[i].hz,
+               (unsigned long)hz, mode, ok ? "" : " (unexpected)");
+        if (!ok) fails++;
+    }
+
     const band_t *b = band_of(14074000u);
     if (!b || b->lo_hz != 14000000u) { printf("  FAIL band_of 20 m\n"); fails++; }
     if (band_of(100000000u)) { printf("  FAIL band_of FM broadcast\n"); fails++; }

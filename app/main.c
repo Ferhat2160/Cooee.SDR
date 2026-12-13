@@ -866,6 +866,12 @@ static void do_action(ui_action_t a)
         const mem_cell_t *c = &s_set.mem[a.arg];
         s_set.freq_hz = c->freq_hz; s_set.mode = c->mode;
         s_set.bw_lo[c->mode] = c->bw_lo; s_set.bw_hi[c->mode] = c->bw_hi;
+        uint32_t hz; uint8_t mode = s_set.mode;
+        if (s_set.decoder != DEC_OFF && band_plan_snap(s_set.decoder, c->freq_hz, &hz, &mode)) {
+            s_set.freq_hz = hz; s_set.mode = mode;            /* the decoder's frequency in that band */
+            rtt_printf("memory M%ld: %lu Hz -> %lu Hz %s for the decoder\n", (long)a.arg + 1,
+                       (unsigned long)c->freq_hz, (unsigned long)hz, ui_mode_name(mode));
+        }
         break; }
     case UIA_RESET_SETTINGS:
         settings_defaults(&s_set);

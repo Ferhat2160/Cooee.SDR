@@ -109,6 +109,24 @@ static const fq_t *in_band(const plan_t *p, const band_t *b)
     return NULL;
 }
 
+bool band_plan_snap(int dec, uint32_t new_hz, uint32_t *hz, uint8_t *mode)
+{
+    *hz = new_hz;
+    plan_t p;
+    const band_t *b = band_of(new_hz);
+    if (!b || !plan_for(dec, &p)) return false;
+    const fq_t *best = NULL;
+    uint32_t bd = 0;
+    for (int i = 0; i < p.n; ++i) {
+        if (p.t[i].hz < b->lo_hz || p.t[i].hz > b->hi_hz) continue;
+        uint32_t d = p.t[i].hz > new_hz ? p.t[i].hz - new_hz : new_hz - p.t[i].hz;
+        if (!best || d < bd) { best = &p.t[i]; bd = d; }
+    }
+    if (!best) return false;
+    *hz = best->hz; *mode = best->mode;
+    return true;
+}
+
 bool band_plan_preset(int dec, uint32_t cur_hz, uint32_t *hz, uint8_t *mode)
 {
     *hz = cur_hz;
