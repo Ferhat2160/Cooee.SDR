@@ -1066,7 +1066,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                      (unsigned long)(mi.fordblks + heap_unclaimed()), (unsigned long)mi.fordblks, (unsigned long)heap_unclaimed()); }
         rtt_printf("autosave: changed_at %lu now %lu, set!=hw %d, set!=saved %d\n", (unsigned long)s_changed_at,
                    (unsigned long)board_millis(), memcmp(&s_set, &s_hw, sizeof s_set) != 0, memcmp(&s_set, &s_saved, sizeof s_set) != 0);
-        rtt_printf("%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV if 1:2), RTC %s\n> ", s_boot_fram, s_boot_clock,
+        rtt_printf("%s\n%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV if 1:2), RTC %s\n> ", clock_report(), s_boot_fram, s_boot_clock,
                    (unsigned)sizeof(settings_t), memcmp(&s_set, &s_saved, sizeof s_set) ? "unsaved changes" : "saved",
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
         return;
@@ -1144,6 +1144,7 @@ int main(void)
     utc_init(0);
     rtt_printf("\nCooee SDR %s - CPU %lu MHz, SAI Fs %lu Hz\n", FW_GIT_REV,
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
+    rtt_printf("%s\n", clock_report());
     rtt_printf("%s\n", fault_report());
     rtt_printf("boot: DFU check read PA1 %s (0 = knob held)\n", dfu_boot_pa1_reads());
 

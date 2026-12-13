@@ -96,6 +96,9 @@ Bureau of Meteorology's current schedule.
 - Crash recovery: on a fault, the firmware records where it happened and restarts. A
   watchdog restarts the radio after about 8 s if it hangs. After a crash or hang, the
   next boot starts with the decoder off, and the console shows the reset cause.
+- Clock start-up has timeouts. If the TCXO does not start, the PLLs run from the
+  internal 64 MHz oscillator: the radio works, but frequency and timing are less
+  accurate. The boot log and `status` show the `oscillator:` line.
 
 ## Known limitations
 - The S-meter is not calibrated against a signal generator.

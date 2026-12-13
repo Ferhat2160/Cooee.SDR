@@ -11,6 +11,13 @@
  * USB from HSI48 (stock). */
 #define HAL_SAI_FS_HZ 160000u
 void     clock_init(void);
+/* start-up steps that timed out (clock_init carries on with a fallback) */
+#define CLOCK_FAIL_HSE     1u   /* TCXO did not start: PLLs from HSI */
+#define CLOCK_FAIL_PLL     2u   /* PLLs did not lock from the TCXO: PLLs from HSI */
+#define CLOCK_FAIL_PLL_HSI 4u   /* PLLs did not lock from HSI either: core on HSI, no PLLs */
+#define CLOCK_FAIL_OTHER   8u   /* a power, flash, switch or HSI48 step */
+uint32_t    clock_failures(void);
+const char *clock_report(void);
 uint32_t clock_cpu_hz(void);
 
 /* ---- board (hal/board.c) ---- */
