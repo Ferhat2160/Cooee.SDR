@@ -171,7 +171,7 @@ int ais_nmea_build(const uint8_t *bits, int nbits, char channel, int seq_id,
 
 int ais_nmea_dearmour(const char *payload, int len, int fill, uint8_t *bits, int maxbytes)
 {
-    if (fill < 0 || fill > 5 || len * 6 - fill > maxbytes * 8) return -1;
+    if (fill < 0 || fill > 5 || len < 0 || len * 6 > maxbytes * 8) return -1;   /* all len*6 bits are written */
     memset(bits, 0, (size_t)maxbytes);
     int nb = 0;
     for (int i = 0; i < len; ++i) {
@@ -542,6 +542,7 @@ static void frame_symbol(ais_rx_t *rx, frm_t *F, int li, float y)
     F->prev = sym;
     F->sr = (uint8_t)((F->sr << 1) | bit);
     int n = F->nsym;
+    if (n >= RAW_MAX) { F->active = 0; return; }       /* full: a zero-bit run never ends the frame */
     if ((n & 7) == 0) F->raw[n >> 3] = 0;
     F->raw[n >> 3] |= (uint8_t)(sym << (n & 7));
     F->nsym = (uint16_t)(n + 1);

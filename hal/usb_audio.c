@@ -163,7 +163,10 @@ static bool ua_control(uint8_t rhport, uint8_t stage, const tusb_control_request
     if (itf == ITF_AU || itf == ITF_IQ) {
         bool iq = itf == ITF_IQ;
         uint8_t ep = iq ? EP_IQ : EP_AU;
-        if (alt == 1) {
+        if (alt == 1 && (iq ? s_iq_on : s_au_on)) {
+            /* already streaming: the ISR chain owns send(); starting a second
+             * chain here would race it */
+        } else if (alt == 1) {
             TU_ASSERT(usbd_edpt_iso_activate(rhport, iq ? s_ep_iq : s_ep_au));
             if (iq) { s_iq_r = s_iq_w; s_iq_on = true; } else { s_au_r = s_au_w; s_au_on = true; }
             send(rhport, iq, false);                    /* first (empty) packet starts the chain */

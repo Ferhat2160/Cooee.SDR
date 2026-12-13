@@ -69,6 +69,10 @@ static void hash_save(const char *call, uint32_t n22)
             return;
         }
     }
+    /* full: replace the home slot (lookup scans every slot, so any slot will do) */
+    i = n22 % HASH_SLOTS;
+    strncpy(s_hash[i].call, call, 11); s_hash[i].call[11] = '\0';
+    s_hash[i].hash = n22;
 }
 
 static bool hash_lookup(ftx_callsign_hash_type_t type, uint32_t hash, char *call)

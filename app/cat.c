@@ -79,12 +79,16 @@ size_t cat_feed(cat_t *c, const cat_radio_t *r, const char *in, size_t n, char *
         if (ch == '\r' || ch == '\n' || ch == ' ') continue;
         if (ch == ';') {
             c->line[c->n] = 0;
-            if (c->n) command(c, r, c->line, out, cap, &len);
+            if (c->n && !c->overflow) command(c, r, c->line, out, cap, &len);
             c->n = 0;
+            c->overflow = false;
+        } else if (c->overflow) {
+            /* rest of an overlong command: skip to its ';' */
         } else if (c->n < sizeof c->line - 1) {
             c->line[c->n++] = ch;
         } else {
-            c->n = 0;                                 /* overlong: drop */
+            c->n = 0;                                 /* overlong: drop all of it */
+            c->overflow = true;
         }
     }
     return len;

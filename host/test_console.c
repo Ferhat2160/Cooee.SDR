@@ -79,6 +79,11 @@ int main(void)
     CHECK(feed(&c, "mem 31 517000 usb\r") == CMD_MEM && c.arg == (31 | (2 << 8)) && c.arg2 == 517000, "mem N HZ MODE");
     CHECK(feed(&c, "mem 50 19679500 USB\r") == CMD_MEM && (c.arg & 0xff) == 50 && c.arg2 == 19679500, "mem 50, case");
     CHECK(feed(&c, "mem 7 off\r") == CMD_MEM && c.arg == 7, "mem N off");
+    CHECK(feed(&c, "mem 9 145175000 nfm\r") == CMD_MEM && c.arg2 == 145175000, "mem 9-digit decimal Hz");
+    CHECK(feed(&c, "mem 9 1999999999 nfm\r") == CMD_MEM && c.arg2 == 1999999999, "mem 10-digit decimal Hz");
+    CHECK(feed(&c, "mem 9 2000000001 nfm\r") == CMD_BADARG, "mem above 2 GHz");
+    CHECK(feed(&c, "mem 9 99999999999 nfm\r") == CMD_BADARG, "mem 11 digits");
+    CHECK(feed(&c, "mem 9 4294967296 nfm\r") == CMD_BADARG, "mem past 32 bits");
     CHECK(feed(&c, "mem 51 517000 usb\r") == CMD_BADARG, "mem cell range");
     CHECK(feed(&c, "mem 1 517000\r") == CMD_BADARG, "mem without mode");
     CHECK(feed(&c, "mem 1 517000 fm\r") == CMD_BADARG, "mem bad mode");

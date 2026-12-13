@@ -57,7 +57,9 @@ SECTIONS
 
   /* DMA-reachable sample buffers (SAI IQ-in / audio-out) — keep MPU non-cacheable */
   .d2_dma (NOLOAD) : { . = ALIGN(32); *(.d2_dma) *(.d2_dma*) . = ALIGN(32); } >D2SRAM
-  /* bulk working buffers (FFT etc.): D2 SRAM, non-cacheable via the MPU region */
+  /* the MPU's non-cacheable region (hal/board.c) is the first 256K of D2 */
+  ASSERT(ADDR(.d2_dma) + SIZEOF(.d2_dma) <= ORIGIN(D2SRAM) + 256K, "DMA buffers past the non-cacheable MPU region")
+  /* bulk working buffers (FFT etc.): CPU only; past 256K they are cached */
   .d2_ram (NOLOAD) : { . = ALIGN(8); *(.d2_ram) *(.d2_ram*) . = ALIGN(8); } >D2SRAM
 
   .ARM.attributes 0 : { *(.ARM.attributes) }

@@ -222,7 +222,7 @@ static void test_parser(void)
 
 /* ------------------------------------------------------------------ transmitter */
 
-#define MAXSYM 1400
+#define MAXSYM 4000
 
 typedef struct {
     double t0;                   /* start, samples at 160 kHz */
@@ -588,6 +588,40 @@ static void test_snr(int quick)
     printf("  50 %% at %.0f dB, 90 %% at %.0f dB Eb/N0\n", r50, r90);
 }
 
+/* a start flag followed by a long alternating signal (every symbol a change,
+ * so every bit 0): the frame never sees an end flag or a run of ones and must
+ * stop at the raw buffer's end, then a normal packet must still decode */
+static void test_zero_run(void)
+{
+    static pkt_t pk[2][2];
+    tx_t tx[2] = { { pk[0], 0, 0, 0 }, { pk[1], 0, 0, 0 } };
+    pkt_t *z = &pk[0][tx[0].npk++];
+    int n = 0, lev = 1;
+    static uint8_t raw[MAXSYM];
+    for (int i = 0; i < 8; ++i) raw[n++] = 0;
+    for (int i = 0; i < 24; ++i) raw[n++] = (uint8_t)(i & 1);
+    for (int i = 0; i < 8; ++i) raw[n++] = (uint8_t)((0x7E >> i) & 1);
+    while (n < MAXSYM - 4) raw[n++] = 0;
+    for (int i = 0; i < n; ++i) { if (!raw[i]) lev = -lev; z->a[i] = (int8_t)lev; }
+    z->nsym = n; z->nbits = 0; z->hit = 1;      /* not a message: not counted */
+    z->t0 = 3000.0; z->baud = 9600.0; z->foff = 0.0; z->ch = 'A';
+    ais_msg_t m;
+    parse1("!AIVDM,1,1,,A,15NPOOPP00o?b=bE`UNv4?w428D;,0*24", &m);
+    pkt_t *p = &pk[0][tx[0].npk++];
+    build_pkt(p, m.bits, m.nbits);
+    p->ch = 'A'; p->t0 = z->t0 + (n + 4) * FS / 9600.0 + 1000.0;
+    p->baud = 9600.0; p->foff = 0.0;
+    chain_t c;
+    chain_init(&c);
+    run(&c, tx, (long)(p->t0 + (p->nsym + 4) * FS / 9600.0) + 5000, sigma_for(30.0));
+    int hits, total, fals = match(tx, &hits, &total);
+    CHECK(pk[0][1].hit && fals == 0, "long zero-bit run after a start flag: next packet %s, %d false",
+          pk[0][1].hit ? "decoded" : "lost", fals);
+    printf("  %d-symbol zero-bit run after a start flag: stopped at the buffer end, next packet %s\n",
+           n - 40, pk[0][1].hit ? "decoded" : "lost");
+    chain_free(&c);
+}
+
 static void test_noise(double minutes)
 {
     chain_t c;
@@ -636,6 +670,7 @@ int main(int argc, char **argv)
     test_crc();
     test_parser();
     test_known_over_air();
+    test_zero_run();
     test_offsets(quick);
     test_snr(quick);
     test_noise(quick ? 0.5 : 10.0);

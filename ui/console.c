@@ -97,21 +97,22 @@ static bool eq(const char *a, const char *b)
     return *a == *b;
 }
 
-/* decimal or 0x-hex, non-negative, at most 8 digits */
+/* decimal or 0x-hex, non-negative, up to INT32_MAX (frequencies to 2 GHz) */
 static bool number(const char *p, int32_t *out)
 {
-    int32_t v = 0; int nd = 0;
+    int64_t v = 0; int nd = 0;
     bool hex = p[0] == '0' && (p[1] == 'x' || p[1] == 'X');
     if (hex) p += 2;
     for (; *p; ++p, ++nd) {
         int d = *p >= '0' && *p <= '9' ? *p - '0'
               : hex && *p >= 'a' && *p <= 'f' ? *p - 'a' + 10
               : hex && *p >= 'A' && *p <= 'F' ? *p - 'A' + 10 : -1;
-        if (d < 0 || nd >= 8) return false;
+        if (d < 0 || nd >= 10) return false;
         v = v * (hex ? 16 : 10) + d;
+        if (v > INT32_MAX) return false;
     }
     if (!nd) return false;
-    *out = v;
+    *out = (int32_t)v;
     return true;
 }
 

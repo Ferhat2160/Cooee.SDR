@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     char   line[48];
     size_t n;
+    bool   overflow;                     /* overlong command: drop it up to its ';' */
     int    ai;                           /* auto-information (AI) level, stored only */
 } cat_t;
 

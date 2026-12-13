@@ -26,6 +26,11 @@ int main(void)
     t("TX;", "?;"); t("ZZ;", "?;"); t("SM0;", "SM00007;");
     t("AG0;", "AG0100;"); t("AG0050;", ""); t("AG0;", "AG0050;");
     t("F", ""); t("A;", "FA00014074000;");                     /* split across reads */
+    /* an overlong command is dropped up to its ';', so a tail that looks like FA does not retune */
+    t("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXFA00007000000;", "");
+    t("FA;", "FA00014074000;");
+    t("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", ""); t("XXXXFA00007000000;", "");  /* across reads */
+    t("FA;", "FA00014074000;");
     if (strlen("IF00145825000     +00000000004000000 ;") != 38) { printf("FAIL IF length\n"); fails++; }
     printf(fails ? "cat: FAILED\n" : "cat: OK\n");
     return fails;

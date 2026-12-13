@@ -269,9 +269,9 @@ static void apply_audio(void)
     c.sql_hyst_db = 3.0f;
     c.asq_on = s_set.asql_on;
     c.asq_kind = s_set.mode == DM_NFM ? AP_ASQ_FM_NOISE : AP_ASQ_SNR;
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);               /* the SAI block reads s_ap_cfg */
     s_ap_cfg = c;
     s_ap_pending = true;
-    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
     nb_set(&s_nb, s_set.nb_on, (float)s_set.nb_thresh, s_set.nb_config + 1);
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
 }

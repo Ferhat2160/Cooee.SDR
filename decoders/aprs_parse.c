@@ -261,7 +261,8 @@ static void parse_mice(const char *dest, const uint8_t *s, size_t n, aprs_packet
     if (n < 9 || strlen(dest) < 6) return;
     int d[6], bit[6], cust[6], flag[6], amb = 0;
     for (int i = 0; i < 6; ++i)
-        if (!mice_dest_char(dest[i], &d[i], &bit[i], &cust[i], &flag[i])) return;
+        if (!mice_dest_char(dest[i], &d[i], &bit[i], &cust[i], &flag[i])
+            || (i >= 3 && cust[i])) return;              /* A-K only in the message-bit places 1-3 */
     for (int i = 0; i < 6; ++i) if (d[i] < 0) { d[i] = 0; amb++; }
     double lat = (d[0] * 10 + d[1]) + ((d[2] * 10 + d[3]) + d[4] / 10.0 + d[5] / 100.0) / 60.0;
     if (amb > 4) amb = 4;
