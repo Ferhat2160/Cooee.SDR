@@ -292,6 +292,8 @@ static void siq_set_shifts(void)
     wide_iq_set_iq(&s_wiq, s_rx.iq_swap, s_rx.q_invert);
 }
 
+static float s_spec_off_hz;                     /* spectrum centre - LO (set by retune) */
+
 static void retune(void)
 {
     uint32_t dial = s_set.freq_hz;
@@ -313,7 +315,11 @@ static void retune(void)
     if (s_aprs) aprs_rx_reset(s_aprs);
     if (s_horus) horus_rx_reset(s_horus);
     float hpc = spec_fft_hz_per_col(s_set.zoom);
-    s_spec.marker_x = 240;                            /* the spectrum is centred on the dial (spec_fft) */
+    /* Spectrum centre: at 1x the whole +-80 kHz I/Q band around the LO fills the screen and
+     * the dial marker sits right of centre by the IF shift; at 2x/4x it is centred on the dial. */
+    uint32_t centre = s_set.zoom == 2 || s_set.zoom == 4 ? dial : real;
+    s_spec_off_hz = (float)((int64_t)centre - (int64_t)real);
+    s_spec.marker_x = 240 + (int)lroundf((float)((int64_t)dial - (int64_t)centre) / hpc);
     /* passband shading */
     int lo_e = s_set.bw_lo[s_set.mode], hi_e = s_set.bw_hi[s_set.mode];
     float a, b;
@@ -324,7 +330,7 @@ static void retune(void)
     }
     s_spec.band_x0 = s_spec.marker_x < 0 ? -1 : s_spec.marker_x + (int)lroundf(a / hpc);
     s_spec.band_x1 = s_spec.marker_x < 0 ? -1 : s_spec.marker_x + (int)lroundf(b / hpc);
-    s_st.centre_hz = dial; s_st.hz_per_col = hpc;
+    s_st.centre_hz = centre; s_st.hz_per_col = hpc;
 }
 
 static void on_text(const char *t, void *u) { (void)u; ui_decode_text(t); rtt_printf("%s", t); }
@@ -1298,7 +1304,7 @@ int main(void)
         /* panorama (~10 fps; "WTF delay" skips waterfall rows) */
         if (s_snap_ready) {
             static float cols[SPEC_COLS];
-            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, (float)((int64_t)s_set.freq_hz - (int64_t)s_real_lo), cols);
+            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, s_spec_off_hz, cols);
             s_snap_ready = false;
             if (wf_skip++ >= s_set.wtf_delay) { spec_push(&s_spec, cols); wf_skip = 0; ui_spectrum_updated(); }
             s_st.snr_db = snr_from_columns(cols);
@@ -1358,7 +1364,8 @@ int main(void)
             last_batt = now_ms | 1u;
             static batt_avg_t avg;
             uint16_t raw = battery_adc_read();
-            s_st.batt_pct = raw == 0xffff ? -1 : batt_pct_from_mv(batt_avg_push(&avg, battery_mv(raw)));
+            s_st.batt_mv = raw == 0xffff ? 0 : batt_avg_push(&avg, battery_mv(raw));
+            s_st.batt_pct = raw == 0xffff ? -1 : batt_pct_from_mv(s_st.batt_mv);
         }
 
         /* console + CAT requests */

@@ -69,6 +69,10 @@ static bool     s_down;
 static int      s_dx, s_dy;
 static uint32_t s_down_ms;
 static bool     s_long_done;
+#define LONG_MS       800u                   /* long press: buttons, BAND cells */
+#define LONG_SPEC_MS  2000u                  /* long press on the spectrum / waterfall: zoom */
+#define BATT_SHOW_MS  2000u                  /* battery tapped: voltage shown this long */
+static uint32_t s_batt_until;                /* show the voltage until this time (0 = no) */
 
 /* draw cache: last text drawn per element */
 enum { E_SQL, E_NB, E_NR, E_AGC, E_ANT, E_PRE, E_MODE, E_AGCL, E_VOL, E_FLT, E_BAT,
@@ -519,9 +523,23 @@ static void draw_main_content(bool all)
 }
 
 /* ---------------------------------------------------------------- header */
+bool ui_batt_volts_shown(void)
+{
+    if (s_batt_until && (int32_t)(s_batt_until - ST->now_ms) <= 0) s_batt_until = 0;
+    return s_batt_until != 0;
+}
+
+static void batt_volts_text(char *b, size_t n)  /* "BAT 4.12V" */
+{
+    unsigned long cv = (ST->batt_mv + 5u) / 10u;     /* centivolts, rounded */
+    if (ST->batt_mv) snprintf(b, n, "BAT %lu.%02luV", cv / 100u, cv % 100u);
+    else snprintf(b, n, "BAT -.--V");
+}
+
 static void draw_battery(int x, int y)
 {
-    char b[16]; snprintf(b, sizeof b, "%d%d", ST->batt_pct, ST->charging);
+    char b[16];
+    snprintf(b, sizeof b, "%d%d", ST->batt_pct, ST->charging);
     if (!changed(E_BAT, b)) return;
     gfx_fill(x, y, 24, 14, BG);
     gfx_rect(x, y, 21, 14, FG);
@@ -557,6 +575,7 @@ static void draw_top(void)
     snprintf(b, sizeof b, "VOL %d", S->volume);
     IND(E_VOL, 50, b, CYAN, CYAN);
     snprintf(b, sizeof b, "FLT %d-%d", S->bw_lo[S->mode], S->bw_hi[S->mode]);
+    if (ui_batt_volts_shown()) batt_volts_text(b, sizeof b);   /* battery tapped: its voltage, 2 s */
     int fw = 480 - 28 - x - 2;
     IND(E_FLT, fw, b, s_flt_focus ? YELLOW : CYAN, s_flt_focus ? YELLOW : CYAN);
 #undef IND
@@ -842,6 +861,7 @@ static ui_action_t tap(int x, int y)
             default: break;
             }
         }
+        if (x >= s_ind_x[E_FLT] + s_ind_w[E_FLT]) s_batt_until = (ST->now_ms + BATT_SHOW_MS) | 1u;   /* battery: voltage */
         return a;
     }
     if (y < CONT_Y) {
@@ -859,7 +879,10 @@ static ui_action_t tap(int x, int y)
         int hs, hw, ys, ysc, yw, yd;
         int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         if (dec && y >= yd) { a.kind = UIA_CLEAR_DECODES; ui_clear_decodes(); }
-        else if (y >= ys && y < yd) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }
+        else if (y >= ys && y < yd && ST->hz_per_col > 0) {   /* tune to the tapped spot, nearest kHz */
+            double f = ST->centre_hz + (x - 240) * (double)ST->hz_per_col;
+            if (f > 50000) S->freq_hz = (uint32_t)(f / 1000.0 + 0.5) * 1000u;
+        }
         return a; }
     case V_BAND: {
         int i = hit_tile(x, y, 10);
@@ -868,6 +891,15 @@ static ui_action_t tap(int x, int y)
     case V_KEYPAD: return tap_keypad(x, y);
     default: return tap_menu(x, y);
     }
+}
+
+static bool in_spectrum(int x, int y)            /* main view, spectrum + scale + waterfall */
+{
+    (void)x;
+    if (s_view != V_MAIN || y < CONT_Y || y >= BTN_Y || sstv_layout()) return false;
+    int hs, hw, ys, ysc, yw, yd;
+    spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
+    return y >= ys && y < yd;
 }
 
 static ui_action_t long_press(int x, int y)
@@ -879,15 +911,7 @@ static ui_action_t long_press(int x, int y)
         if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
         return a;
     }
-    if (s_view == V_MAIN && y >= CONT_Y && y < BTN_Y && ST->hz_per_col > 0 && !sstv_layout()) {  /* tune to the tapped signal */
-        int hs, hw, ys, ysc, yw, yd;
-        spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
-        if (y >= ys && y < yd) {
-            double f = ST->centre_hz + (x - 240) * (double)ST->hz_per_col;
-            uint32_t st = ui_steps[S->step_i] < 1000 ? ui_steps[S->step_i] : 1000;
-            if (f > 50000) S->freq_hz = (uint32_t)(f / st + 0.5) * st;
-        }
-    }
+    if (in_spectrum(x, y)) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }  /* 1x 2x 4x */
     return a;
 }
 
@@ -897,7 +921,7 @@ ui_action_t ui_touch(int x, int y, bool down)
     if (down && !s_down) {
         s_down = true; s_dx = x; s_dy = y; s_down_ms = ST->now_ms; s_long_done = false;
     } else if (down && s_down) {
-        if (!s_long_done && ST->now_ms - s_down_ms >= 800u && abs(x - s_dx) < 20 && abs(y - s_dy) < 20) {
+        if (!s_long_done && ST->now_ms - s_down_ms >= (in_spectrum(s_dx, s_dy) ? LONG_SPEC_MS : LONG_MS) && abs(x - s_dx) < 20 && abs(y - s_dy) < 20) {
             s_long_done = true;
             a = long_press(s_dx, s_dy);
         }

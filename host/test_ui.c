@@ -52,6 +52,13 @@ static ui_action_t tapxy(int x, int y)
     ui_touch(x, y, true); ST.now_ms += 50; ui_touch(x, y, true); ST.now_ms += 50;
     ui_action_t a = ui_touch(x, y, false); ui_draw(); return a;
 }
+static ui_action_t holdxy_ms(int x, int y, int ms)
+{
+    ui_action_t a = { UIA_NONE, 0 }, b;
+    for (int i = 0; i < ms / 50; ++i) { b = ui_touch(x, y, true); if (b.kind) a = b; ST.now_ms += 50; }
+    b = ui_touch(x, y, false); if (b.kind) a = b;
+    ui_draw(); return a;
+}
 static ui_action_t holdxy(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 }, b;
@@ -135,8 +142,31 @@ int main(void)
     ui_encoders(0, -5); CHECK(S.volume == 0x30 - 5, "volume");
     /* indicators */
     tapxy(15, 10); CHECK(S.sql_on, "SQL box toggles");
-    a = holdxy(240, 150); ui_draw();
-    CHECK(S.freq_hz != 0, "long press on waterfall tunes");
+    {   /* spectrum / waterfall: tap tunes to the nearest kHz, a 2 s hold steps the zoom */
+        S.freq_hz = 14074000u; ST.centre_hz = 14074000u; ST.hz_per_col = 160000.0f / 480 / 2;  /* 166.7 Hz */
+        uint8_t z0 = S.zoom;
+        tapxy(240 + 10, 150);                              /* +1667 Hz -> 14.076 MHz */
+        CHECK(S.freq_hz == 14076000u && S.zoom == z0, "spectrum tap tunes to the nearest kHz (%lu)", (unsigned long)S.freq_hz);
+        tapxy(240 - 4, 150);                               /* -667 Hz -> 14.073 MHz */
+        CHECK(S.freq_hz == 14073000u, "spectrum tap rounds to the nearest kHz (%lu)", (unsigned long)S.freq_hz);
+        S.zoom = 1; uint32_t f1 = S.freq_hz;
+        holdxy_ms(240 + 60, 150, 1000);                    /* 1 s: not long yet -> a tap on release */
+        CHECK(S.zoom == 1 && S.freq_hz == 14084000u, "1 s on the spectrum is a tap (zoom %d, %lu)", S.zoom, (unsigned long)S.freq_hz);
+        S.freq_hz = f1;
+        holdxy_ms(240 + 60, 150, 2100);
+        CHECK(S.zoom == 2 && S.freq_hz == f1, "2 s hold: zoom 2x, no retune (zoom %d, %lu)", S.zoom, (unsigned long)S.freq_hz);
+        holdxy_ms(240, 150, 2100); CHECK(S.zoom == 4, "2 s hold again: 4x");
+        holdxy_ms(240, 150, 2100); CHECK(S.zoom == 1, "2 s hold again: back to 1x");
+    }
+    {   /* battery: tap shows the voltage for 2 s, FLT box narrows meanwhile */
+        ST.batt_mv = 4123; ST.batt_pct = 90;
+        settings_t before = S;
+        tapxy(470, 10); ppm("batt_volts");
+        CHECK(ui_batt_volts_shown(), "battery tap shows the voltage");
+        CHECK(memcmp(&before, &S, sizeof S) == 0, "battery tap changes no setting");
+        ST.now_ms += 1500; ui_draw(); CHECK(ui_batt_volts_shown(), "voltage still shown at 1.5 s");
+        ST.now_ms += 600; ui_draw(); CHECK(!ui_batt_volts_shown(), "voltage gone after 2 s");
+    }
     ui_action_t r = ui_knob_button(3, UIB_LONG); CHECK(r.kind == UIA_RESET_SETTINGS, "both knobs long = reset");
     ui_full_redraw(); ppm("main2");
 

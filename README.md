@@ -33,9 +33,11 @@ on air. `docs/ROADMAP.md` has the full status.
   frequency scale, waterfall and three decoder lines.
 - Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
   preset for NAVTEX and radiofax), CLOCK, and a keypad for direct frequency entry.
-- Touch and knob controls follow the stock manual. Long-press the waterfall to tune
-  there. Hold both knob buttons to reset the settings.
-- Backlight brightness, dimming and sleep timers. Battery percentage.
+- Touch and knob controls follow the stock manual, except on the spectrum: tap the
+  spectrum or waterfall to tune there (to the nearest kHz), and hold it for 2 s to step
+  the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings.
+- Backlight brightness, dimming and sleep timers. Battery percentage; tap the battery
+  icon to see the voltage for 2 s.
 - Power button: a short press turns the display off and on; hold it to save the
   settings and power off.
 

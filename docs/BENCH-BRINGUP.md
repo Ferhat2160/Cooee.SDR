@@ -136,8 +136,9 @@ HARD / AUDIO / VISUAL / NR / MODE / BAND.
 | S-meter tap | HARD menu (stock) |
 | Frequency tap | Keypad: digits, ".", then MHz or kHz |
 | Output icon tap | SPK → HP → BOTH |
-| Spectrum / waterfall tap | Zoom 1× / 2× / 4× |
-| Spectrum / waterfall long press | Tune to that spot |
+| Spectrum / waterfall tap | Tune to that spot, rounded to the nearest kHz |
+| Spectrum / waterfall hold 2 s | Zoom 1× / 2× / 4× |
+| Battery icon tap | The FLT box shows the battery voltage for 2 s |
 | Decoder text tap | Clear it |
 | HARD button long press | CLOCK menu (set UTC by hand) |
 | BAND: tap / long press a cell | Recall / store the memory (50 cells, 5 pages) |

@@ -1,9 +1,9 @@
 /* spec_fft.h — panorama FFT: 2048 complex IQ frames @160 kHz (78 Hz/bin) -> 480
- * columns (dB), peak-hold within a column. Column 240 = LO + centre_hz (the caller
- * passes dial - LO, so the tuned frequency is always in the middle at every zoom).
+ * columns (dB), peak-hold within a column. Column 240 = LO + centre_hz. The firmware
+ * passes 0 at x1 (the whole I/Q band fills the screen, the dial marker sits off centre
+ * by the IF shift) and dial - LO at x2/x4 (the tuned frequency in the middle).
  * Zoom 1/2/4 = 160/80/40 kHz span (stock "spectrum magnification 1x/2x/4x").
- * Columns outside the +-80 kHz I/Q band (at x1, the edge on the far side of the
- * shift) read SPEC_NO_DATA_DB. */
+ * Columns outside the +-80 kHz I/Q band read SPEC_NO_DATA_DB. */
 #ifndef SPEC_FFT_H
 #define SPEC_FFT_H
 #include <stdint.h>

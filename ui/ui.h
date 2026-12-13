@@ -2,10 +2,12 @@
  *
  * Layout (480 x 320, as the stock screen photos in the manual):
  *   y   0..21  indicator boxes: SQL NB NR AGC ANT PRE <mode> AGC nn VOL nn FLT lo-hi battery
+ *              (tap the battery: the FLT box shows its voltage for 2 s)
  *   y  22..67  S-meter + SNR (left; tap = HARD menu), step + frequency (right; tap = keypad),
  *              audio-output icon, settings-saved dot
  *   y  70..263 main: info strip (zoom, decoder, clock), spectrum, frequency scale,
- *              waterfall, decoder text; or a menu (title + tiles); or the keypad
+ *              waterfall, decoder text; or a menu (title + tiles); or the keypad.
+ *              Spectrum / waterfall: tap = tune there (nearest kHz), hold 2 s = zoom 1x/2x/4x
  *   y 266..319 buttons HARD AUDIO VISUAL NR MODE BAND
  *
  * The UI edits a settings_t in place; the application compares it with what it
@@ -25,6 +27,7 @@ typedef struct {                   /* live values the UI shows (owned by the app
     int64_t  utc_ms;
     int      sync_state;           /* 0 unsynced, 1 acquiring, 2 locked */
     int      batt_pct;             /* -1 unknown */
+    uint32_t batt_mv;              /* averaged battery voltage, 0 unknown (shown when tapped) */
     bool     charging;
     float    agc_gain_db;
     bool     stereo;               /* WFM pilot locked */
@@ -32,7 +35,7 @@ typedef struct {                   /* live values the UI shows (owned by the app
     bool     dirty_settings;       /* changed since the last save (orange dot) */
     uint32_t saved_flash_ms;       /* green dot until this time */
     bool     decoder_busy;         /* activity indicator */
-    uint32_t centre_hz;            /* frequency at the spectrum's centre column (the dial) */
+    uint32_t centre_hz;            /* frequency at the spectrum's centre column (x1: the LO, x2/x4: the dial) */
     float    hz_per_col;           /* spectrum scale at the current zoom */
     const char *decoder_name;      /* label on the MODE-menu decoder tile */
     uint32_t now_ms;
@@ -58,6 +61,7 @@ void ui_init(settings_t *s, ui_status_t *st, spec_t *spec);
 ui_action_t ui_touch(int x, int y, bool down);         /* call every poll (down/up), long press inside */
 ui_action_t ui_encoders(int tune_detents, int vol_detents);
 ui_action_t ui_knob_button(int knob, ui_btn_t ev);      /* knob 1 = tuning, 2 = volume, 3 = both (long = reset) */
+bool        ui_batt_volts_shown(void);                  /* battery voltage on show (tapped < 2 s ago) */
 void        ui_tick(void);                              /* long-press timing; uses st->now_ms */
 /* drawing: call often; redraws only what changed */
 void ui_draw(void);
