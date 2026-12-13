@@ -52,10 +52,11 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ FT8/FT4 on air (bench: 40 m and 20 m); RTC + DT time sync
 - ✅ CW (auto speed, optional auto pitch), RTTY (45.45/50/75 Bd, all shifts, reverse):
   host-tested; 🔶 on air
-- ✅ WSPR-2 (wsprd port, 100 % to −29 dB on the host, 143 KB static RAM); 🔶 on air
+- ✅ WSPR-2 (wsprd port, 100 % to −29 dB on the host, 143 KB static RAM); decodes on air
 - ✅ Balloon tracking: SONDE (Vaisala RS41 weather balloons, own 32 kHz I/Q tap) and HORUS (Horus Binary v1/v2 + UKHAS RTTY, horusdemodlib port), range/bearing/elevation from `qth`; 🔶 on air
-- ✅ APRS (AFSK 1200, Mic-E/compressed/objects/messages), AIS (both channels, NMEA out),
-  POCSAG (512/1200/2400), SSTV (Robot/Martin/Scottie/PD, picture view), NAVTEX (SITOR-B),
+- ✅ APRS (AFSK 1200, Mic-E/compressed/objects/messages), AIS (both channels, NMEA out) and
+  SSTV (Robot/Martin/Scottie/PD, picture view): decode on air
+- ✅ POCSAG (512/1200/2400), NAVTEX (SITOR-B),
   WEFAX (120/576, picture view, BoM VMC/VMW in BAND page 5), Meshtastic LongFast
   receive (LoRa through the ~145 kHz I/Q band, ~2.5 dB penalty in simulation): host-tested,
   in the firmware; 🔶 on air

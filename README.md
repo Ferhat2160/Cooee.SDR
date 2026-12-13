@@ -46,15 +46,15 @@ positions appear on the screen and in the USB log.
 | Decoder | What it receives | Status |
 |---|---|---|
 | FT8 / FT4 | Weak-signal digital modes, with a-priori decoding of your call (`mycall`), signal subtraction and DT time sync | Decodes on air (40 m, 20 m) |
-| WSPR | WSPR-2 beacons (port of wsprd) | Host-tested to −29 dB |
+| WSPR | WSPR-2 beacons (port of wsprd) | Decodes on air; host-tested to −29 dB |
 | CW | Morse, with automatic speed and optional automatic pitch | Host-tested |
 | RTTY | Baudot RTTY: 45.45/50/75 Bd, all common shifts, normal or reversed | Host-tested |
 | SONDE | Vaisala RS41 radiosondes on weather balloons (400–406 MHz): serial, position, altitude, climb rate, burst-kill state | Host-tested |
 | HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY | Host-tested |
-| APRS | AFSK 1200 packet (145.175 MHz in Australia): positions (plain, compressed, Mic-E), objects, messages, status | Host-tested |
-| AIS | Ship positions and names on both marine AIS channels (161.975 and 162.025 MHz) at once; NMEA `!AIVDM` in the log | Host-tested |
+| APRS | AFSK 1200 packet (145.175 MHz in Australia): positions (plain, compressed, Mic-E), objects, messages, status | Decodes on air |
+| AIS | Ship positions and names on both marine AIS channels (161.975 and 162.025 MHz) at once; NMEA `!AIVDM` in the log | Decodes on air |
 | POCSAG | Pagers at 512, 1200 and 2400 Bd (found automatically): numeric, alphanumeric and tone-only | Host-tested |
-| SSTV | Slow-scan TV pictures: Robot 36/72, Martin, Scottie, PD 50–290 (ISS); picture on screen, tap for full size | Host-tested |
+| SSTV | Slow-scan TV pictures: Robot 36/72, Martin, Scottie, PD 50–290 (ISS); picture on screen, tap for full size | Decodes on air |
 | MESH | Meshtastic LoRa, receive only: LongFast (919.875 MHz AU), default channel key; text, positions, node names, telemetry | Host-tested |
 | NAVTEX | Marine safety messages (SITOR-B, 100 Bd FSK): NAVTEX on 490/518/4209.5 kHz and the HF MSI broadcasts. USB with the dial 1 kHz below the published frequency; finds the tone polarity and bit order itself, AFC ±150 Hz | Host-tested to 2 dB SNR (500 Hz); not yet heard on air (Australia has no NAVTEX station) |
 | WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Host-tested; first on-air try (2026-12-13) heard no signal |
