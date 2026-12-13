@@ -114,8 +114,9 @@ Bureau of Meteorology's current schedule.
 
 ## Build and flash
 
-To install without building, use the ready-built image in `firmware/` and follow
-`firmware/Install.md`.
+To install without building, download the image from the latest GitHub Release (or use
+the one in `firmware/`) and follow `firmware/Install.md`. CI builds and tests every
+push; pushing a `v*` tag publishes a Release with the images.
 
 You need `arm-none-eabi-gcc` 13, GNU make, `dfu-util` 0.9 or newer, and a C compiler
 for the host tests.

@@ -1,29 +1,38 @@
 # Installing the Cooee SDR firmware
 
-This directory has a ready-built firmware image for the Malahit receiver
-(STM32H743). You do not need a compiler to install it.
+These instructions install a ready-built firmware image on the Malahit receiver
+(STM32H743). You do not need a compiler.
+
+## Get the image
+
+- **Recommended:** download the files from the latest release on the repository's
+  GitHub **Releases** page. CI builds each release from a version tag, after the host
+  tests and the emulator smoke test pass.
+- **Alternative:** the repository's `firmware/` directory has an image built from
+  commit `f3c1b15` with `arm-none-eabi-gcc` 14.2.1. It can be older than the latest
+  release.
+
+In the commands below, replace `<version>` with the version in the file names, for
+example `v0.1` or `f3c1b15`.
 
 | File | Use |
 |---|---|
-| `cooee-sdr-f3c1b15.bin` | Raw image for address `0x08000000`. Use it with `dfu-util` (USB). |
-| `cooee-sdr-f3c1b15.hex` | Intel HEX of the same image, with its addresses. Use it with STM32CubeProgrammer or an ST-Link. |
-| `SHA256SUMS` | Checksums of the two images. |
+| `cooee-sdr-<version>.bin` | Raw image for address `0x08000000`. Use it with `dfu-util` (USB). |
+| `cooee-sdr-<version>.hex` | Intel HEX of the same image, with its addresses. Use it with STM32CubeProgrammer or an ST-Link. |
+| `cooee-sdr-<version>.elf` | Releases only. With debug symbols, for an ST-Link debugger. You do not need it to install. |
+| `SHA256SUMS` | Checksums of the `.bin` and `.hex` images. |
 
-- **Build:** commit `f3c1b15`, built with `arm-none-eabi-gcc` 14.2.1 by `make`. The
-  host tests (`make test`) passed.
-- **Size:** 350 820 bytes. The image uses flash `0x08000000`–`0x08055A63` (sectors 0–2
-  of bank 1). Flash outside those sectors is not erased.
-- **Revision check:** the radio shows the revision `f3c1b15` in its boot log and in the
-  console command `ver`.
+The image is approximately 350 KB. It uses only the first sectors of flash bank 1,
+from `0x08000000`. Flash outside those sectors is not erased. The radio shows the
+version in its boot log and in the console command `ver`.
 
-Check the files before you start:
+Check the files before you start. In the directory that has the files, run:
 
 ```bash
-cd firmware
 sha256sum -c SHA256SUMS
 ```
 
-On Windows, use `certutil -hashfile cooee-sdr-f3c1b15.bin SHA256` and compare the
+On Windows, use `certutil -hashfile cooee-sdr-<version>.bin SHA256` and compare the
 result with `SHA256SUMS`.
 
 ## What you need
@@ -117,7 +126,7 @@ are still there.
 With the radio in DFU mode:
 
 ```bash
-dfu-util -a 0 -s 0x08000000:leave -D cooee-sdr-f3c1b15.bin
+dfu-util -a 0 -s 0x08000000:leave -D cooee-sdr-<version>.bin
 ```
 
 Look for `File downloaded successfully`. After that line, `dfu-util` can show a
@@ -128,14 +137,14 @@ If you have the repository and the image in `build/`, `make flash-dfu` does the 
 step.
 
 On Windows with STM32CubeProgrammer: select **USB**, click **Connect**, open
-**Erasing & programming**, select `cooee-sdr-f3c1b15.hex`, set **Verify programming**,
+**Erasing & programming**, select `cooee-sdr-<version>.hex`, set **Verify programming**,
 and click **Start Programming**. Then disconnect and switch the radio off and on.
 
 ### With an ST-Link (optional)
 
 ```bash
 openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
-  -c "program cooee-sdr-f3c1b15.hex verify reset exit"
+  -c "program cooee-sdr-<version>.hex verify reset exit"
 ```
 
 ## 4. Make sure that it works
@@ -150,7 +159,7 @@ serial console. On Linux, open it with:
 picocom /dev/serial/by-id/usb-Cooee_SDR_*-if00
 ```
 
-Type `ver`. The result must include `f3c1b15`. Type `help` to see all commands.
+Type `ver`. The result must include the version of the image that you installed. Type `help` to see all commands.
 
 If the screen stays dark, or the radio does not start, go to step 1 and put the radio
 in DFU mode again. The DFU bootloader is in the chip ROM, so a bad flash cannot
@@ -190,7 +199,7 @@ dfu-util -a 0 -s 0x08000000:1024:leave -U leave.bin
 A `get_status` error at the end is normal. The radio restarts after approximately
 15 s. Delete `leave.bin` afterwards.
 
-## More information
+## More information (in the repository)
 
 - `docs/BENCH-BRINGUP.md`: the full bench procedure, controls, console commands and
   decoders.
