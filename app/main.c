@@ -1066,7 +1066,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                      (unsigned long)(mi.fordblks + heap_unclaimed()), (unsigned long)mi.fordblks, (unsigned long)heap_unclaimed()); }
         rtt_printf("autosave: changed_at %lu now %lu, set!=hw %d, set!=saved %d\n", (unsigned long)s_changed_at,
                    (unsigned long)board_millis(), memcmp(&s_set, &s_hw, sizeof s_set) != 0, memcmp(&s_set, &s_saved, sizeof s_set) != 0);
-        rtt_printf("%s\n%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV if 1:2), RTC %s\n> ", clock_report(), s_boot_fram, s_boot_clock,
+        rtt_printf("%s\n%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV), RTC %s\n> ", clock_report(), s_boot_fram, s_boot_clock,
                    (unsigned)sizeof(settings_t), memcmp(&s_set, &s_saved, sizeof s_set) ? "unsaved changes" : "saved",
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
         return;
@@ -1507,7 +1507,7 @@ int main(void)
                            (unsigned long)iu, (unsigned long)io, aon ? "streaming" : "idle", (unsigned long)au, (unsigned long)ao);
             }
             static uint32_t nb;
-            if ((nb++ % 12) == 0) rtt_printf("battery: raw %u (%lu mV assuming a 1:2 divider)\n", battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()));
+            if ((nb++ % 12) == 0) rtt_printf("battery: raw %u (%lu mV)\n", battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()));
         }
     }
 }

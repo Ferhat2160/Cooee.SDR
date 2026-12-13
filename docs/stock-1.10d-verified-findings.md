@@ -41,21 +41,59 @@ Licence/activation code was not examined (out of scope, as in the original packa
   is still a good idea). Stock VCO2 is 1024 MHz, above the RM's 960 MHz limit.
 - The codec runs with R7 SMPLR = 48 kHz code at this rate (see §4).
 
-## 3. Hardware the package missed: PD10/PD12/PD13 serial bus
+## 3. PD serial bus: the optional HF board
 
-The 2020 schematic marks PD10–PD15 **RESERVED**, but 1.10d drives an 8-bit serial
-shift-register bus on **PD10 = latch/CS (active low), PD12 = data, PD13 = clock**
-(`0x0800a05c`, rising-edge, MSB first), every main-loop pass (`0x0800e84e`):
+The 2020 main-board schematic marks PD10–PD15 **RESERVED**, but 1.10d drives an 8-bit
+serial shift-register bus on **PD10 = latch/CS (active low), PD12 = data, PD13 = clock**
+(`0x0800a05c`, rising-edge, MSB first), every main-loop pass (`0x0800e84e`). The bus goes
+to the **optional HF board**, not to a later main board. Source: the 2019 schematics in
+the radiohound/Malahit-SDR mirror (main board `Malahit_schematics_15012020.pdf`, optional
+board `Optional_board/Receiver20_Optional_PCB.pdf`) and the manual (§6.4, §6.6).
 
-- **Bits 1–4: low-frequency preselector**, set from tuned frequency (`0x080076f0`):
-  ≤ 540 kHz → `0x1c`; 540 kHz–1.5 MHz → `0x16`; 1.5–4.5 MHz → `0x02`; > 4.5 MHz → `0x08`
-  (field mask `0x1e`).
-- **Bits 5/6/7 bit-bang a 6-bit word to a second device** (`0x0800776c`: Q5 = latch,
-  Q6 = clock, Q7 = data). The value comes from a settings byte. *Inferred:* a 6-bit serial
-  digital step attenuator (stock ATT).
-- So the owner's board is likely a later revision than the published schematic. Check the
-  board for the shift register near the RF front end before trusting the 2020 schematic for
-  the front end.
+**Main-board connector J7 "OPTIONAL"** (10 pins): 1 = BAT through jumper JP4 OPT_PWR;
+2–9 = PD15, PD14, PD13, PD12, PD11, PD10, PD9, PD8; 10 = GND.
+
+**Optional board:**
+- 74HC595 shift register (595DIN, 595CLK, 595LE). Outputs: QA = BPFE21, QB = BPFE22
+  (V1, V2 of output switch D6); QC = BPFE11, QD = BPFE12 (V1, V2 of input switch D5);
+  QE = ATT_LE, QF = ATT_CLK, QG = ATT_DATA; QH not connected.
+- Two PE42641 switches select one of four LF filters. PE42641 truth table (V2,V1):
+  00 → RF1, 10 → RF2, 01 → RF3, 11 → RF4.
+  D5 (input): RF1 = 1.5–4.5 MHz, RF2 = 0.5–1.5 MHz, RF3 = HPF 4.5 MHz, RF4 = LPF 500 kHz.
+  D6 (output): RF1 = HPF 4.5 MHz, RF2 = LPF 500 kHz, RF3 = 1.5–4.5 MHz, RF4 = 0.5–1.5 MHz.
+- PE4312 step attenuator: 6 bits, 0.5 dB steps, serial mode (P/S tied high), LE/CLK/DATA
+  from the 595. So word = dB × 2 is right; the manual's 0–30 dB in 1 dB steps fits.
+- Latching relay K1 (HFD2/003-S-L2), set and reset coils on REL_S_ON and REL_R_ON:
+  direct 50 Ω antenna path or a Hi-Z buffer (2SK544 JFET follower, TC4-1+ transformer).
+  This is the manual's "SW antenna: 50 Ohm / Hi-Z" (below 50 MHz only).
+- LD3985 3.3 V regulator, enabled by Vext_ON.
+
+**Bit offset:** stock byte bit n lands on 595 output n−1 (bit 1 = QA … bit 7 = QG).
+With that offset all four LF preselector codes select the matching filter on both
+D5 and D6, set from the tuned frequency (`0x080076f0`, field mask `0x1e`):
+
+| Tuned frequency | Byte | Filter |
+|---|---|---|
+| ≤ 540 kHz | `0x1c` | LPF 500 kHz |
+| 540 kHz – 1.5 MHz | `0x16` | 0.5–1.5 MHz |
+| 1.5 – 4.5 MHz | `0x02` | 1.5–4.5 MHz |
+| > 4.5 MHz | `0x08` | HPF 4.5 MHz |
+
+(Stock 1.10b moved the LPF switch point from 500 to 540 kHz.) Bits 5/6/7 bit-bang the
+6-bit attenuator word (`0x0800776c`): bit 5 = LE (idles high, stock `0x20`), bit 6 = CLK,
+bit 7 = DATA. The open firmware copies stock byte for byte, so it needs no change.
+
+**The owner's radio most likely has no optional board**, which explains why the
+attenuator and LF preselector have no effect (§14.y).
+
+**Still open: Vext_ON, REL_S_ON, REL_R_ON.** The optional board's drawing is wired for
+an older 8-pin header, so its pin table does not map onto J7. Known: PD10 = 595LE,
+PD12 = 595DIN, PD13 = 595CLK; from the 1.10c changelog, PD15 = input selecting one-press
+or three-press power-on (open = one, grounded = three) and PD14 = switched output for
+user equipment. That leaves PD8, PD9 and PD11 for Vext_ON and the relay coils. Stock sets
+PD9 high at boot and leaves it (§14), which fits Vext_ON (a steady enable) better than a
+relay coil (pulsed). *Inferred, not checked.* Next step: find the GPIOD writes to PD8 and
+PD11 when "SW antenna" changes in stock; expect short pulses (latching relay).
 
 ## 4. Stock codec init (recovered by emulating `0x080091e0`)
 
@@ -106,7 +144,16 @@ RGE = 2–4 MHz. The scaffold uses DIVN1 = 240 / DIVP1 = 1; DIVP1 = 1 is not a p
 PLL1 P divider on H743. Copy stock. Add PLL2 (M = 11, N = 512, P = 25) and SAI1SEL = PLL2P.
 Stock USB uses HSI48 (`D2CCIP2R.USBSEL = 11`).
 
-## 7. Band filters (`PE10–PE15`) are encoded, not one-hot
+**Rev Y silicon:** stock 1.0f runs rev Y at 465 MHz. The open firmware uses 400 MHz,
+ST's limit for rev Y, and 480 MHz on rev V.
+
+**TCXO:** X1 is a 22 MHz TCXO (22 / 11 = 2 MHz PLL reference). Its output drives both
+PH0 (HSE) and REF_CLK_MSI001, the tuner's reference. Its EN pin is not connected (always
+on); it is powered from 3.3 V through ferrite L27. So if the TCXO fails, the tuner has no
+reference and nothing is received: the HSI fallback in `hal/clock.c` keeps only the CPU,
+display, USB and console running (DFU and diagnostics).
+
+## 7. Band filters (`PE10–PE15`) are encoded, not one-hot (confirmed by the schematic)
 
 Stock `0x08007eb4` (exact thresholds by emulated sweep; bits shown PE15..PE10):
 
@@ -120,7 +167,18 @@ Stock `0x08007eb4` (exact thresholds by emulated sweep; bits shown PE15..PE10):
 | 250 MHz – 1 GHz | `001001` |
 | ≥ 1 GHz | `001010` |
 
-These pins drive RF switch control lines (PE42641 / PE4259 are on the schematic).
+**Schematic check** (2019 main board): PE10 = BPF1 … PE15 = BPF6 drive three PE42641
+switches (truth table in §3).
+- D3 takes RF_IN; V2 = BPF3, V1 = BPF4: RF1 = 30–60 MHz, RF2 = 0–12 MHz, RF3 = VHF,
+  RF4 = 12–30 MHz.
+- D6 takes VHF; V2 = BPF1, V1 = BPF2: RF1 = VHF1 (50–120 MHz), RF2 = B45 (250–1000 MHz),
+  RF3 = LBAND (> 1 GHz), RF4 = VHF2 (120–250 MHz).
+- D4 feeds HF to the MSI001 SW input; V2 = BPF5, V1 = BPF6: RF1 = 12–30 MHz,
+  RF2 = 0–12 MHz, RF4 = 30–60 MHz.
+
+All seven rows of the table select the right filter. Front end: ANT → PE4259 → BGA614
+preamp or bypass → PE4259 → RF_IN; both PE4259 switches follow the PREAMP net (PE0),
+which also switches 5V_PREAMP through Q3/Q7.
 `board_set_band_filter()` ("exactly one high") and the `osc_msi001.c` edges
 (12/30/60/120/250) are wrong. Use this table. PE0 (preamp) is set from the tune struct.
 
@@ -261,8 +319,9 @@ traced to stock addresses. Unverified against the image until then.
   *(0x1FF09804): the STM32H7 ROM bootloader (USB DFU on PA11/PA12, `0483:df11`).
   The manual's gesture is "hold the volume encoder while switching on", so the PA1
   switch is (per the manual) the volume encoder's. Bench: confirm.
-- PD9 is `RESERVED_PD9` on the schematic (expansion); its role at boot is unknown and
-  the open firmware leaves it alone.
+- PD9 is `RESERVED_PD9` on the main-board schematic: pin 8 of the optional-board
+  connector J7 (§3). Possibly Vext_ON (the optional board's regulator enable); not
+  checked. The open firmware leaves it alone.
 - **USB device hardware** (MSP init `0x0800c78c`, pins `0x0800a87c`): PWR_CR3.USB33DEN,
   RCC_AHB1ENR.USB2OTGFSEN (bit 27), PA11/PA12 alternate function 10, very-high speed;
   OTG_FS IRQ 101 at NVIC priority 1. A second branch handles USB1_OTG_HS
@@ -324,8 +383,9 @@ Bench, 14.074 MHz, owner's HF antenna, IF gain 30, 90 s (6 FT8 cycles) per setti
 | Preamp on, IF gain 18 | 9354 | 11748 | 37 | -7 |
 | Baseline again | 5250 | 50 | 43 | -10 |
 
-Attenuator 0/10/20 dB: no change at 774 kHz or 14 MHz (optional board absent, or not
-in the external-antenna path: unverified).
+Attenuator 0/10/20 dB: no change at 774 kHz or 14 MHz. The attenuator, LF preselector
+and SW antenna select are on the optional HF board (§3), which the owner's radio most
+likely does not have.
 
 ## 15. FRAM, RTC, battery (bench 2026-12-12, open firmware on the owner's radio)
 - **FRAM = FM25W256 (32 KB):** addresses wrap at 0x8000 (0x8000 reads as 0x0000).
@@ -340,8 +400,8 @@ in the external-antenna path: unverified).
   writes while that area holds anything that is not its own.
 - **RTC:** the LSE crystal is fitted and runs. The time survives a reboot (error
   0.3 s, from the seconds resolution) and power cycles (backup battery).
-- **Battery (PA0, ADC1 ch16):** raw ~42300 of 65535 with the charger connected. That
-  is 4.26 V if the divider is 1:2, a plausible charged Li-ion value, but the divider
-  is not verified against the schematic.
+- **Battery (PA0, ADC1 ch16):** the divider is 1:2, confirmed by the schematic: PA0
+  (ADC_IN) is at the junction of R36 (10 kΩ from BAT) and R34 (10 kΩ to GND), with C78
+  = 100 nF. Raw ~42300 of 65535 with the charger connected = 4.26 V, a charged Li-ion.
 - **Local AM overload:** 774 kHz (a 50 kW station near the owner) drives the codec
   to full scale at IF gain 30 even with LNA/MIX1 GR on. IF gain 6–10 dB is clean.

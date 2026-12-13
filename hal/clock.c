@@ -8,8 +8,12 @@ uint32_t clock_cpu_hz(void) { return s_cpu_hz; }
 /* Every start-up wait has a timeout, so a dead TCXO or a PLL that will not lock
  * cannot hang the radio before the watchdog runs. The waits are timed with the
  * DWT cycle counter at the HSI's 64 MHz (the core runs on HSI until the switch).
+ * The 22 MHz TCXO (X1) also drives the MSI001's reference, so a dead TCXO means no
+ * reception: the fallback keeps the CPU, display, USB console and DFU working.
  *   HSE fails      -> the PLLs run from HSI / 32 = 2 MHz, the same reference as
- *                     HSE / 11, so every clock is the same, only less accurate
+ *                     HSE / 11, so every MCU clock is the same, only less accurate
+ *                     (CLOCK_TEST_NO_HSE only leaves HSEON off: the TCXO and tuner
+ *                     keep running, so that test does not show a real failure)
  *   PLL fails      -> retried from HSI; if that fails too, the core stays on HSI
  *                     64 MHz without PLLs (no SAI clock: no audio, console only)
  *   others         -> noted and continued */
@@ -26,8 +30,8 @@ uint32_t clock_failures(void) { return s_fail; }
 const char *clock_report(void)
 {
     if (s_fail & CLOCK_FAIL_PLL_HSI) return "oscillator: PLL did not lock - core on HSI 64 MHz, no audio (console only)";
-    if (s_fail & CLOCK_FAIL_HSE)     return "oscillator: TCXO (HSE) did not start - running from HSI, frequency and timing accuracy reduced";
-    if (s_fail & CLOCK_FAIL_PLL)     return "oscillator: PLL did not lock from the TCXO - running from HSI, frequency and timing accuracy reduced";
+    if (s_fail & CLOCK_FAIL_HSE)     return "oscillator: TCXO (HSE) did not start - running from HSI; the tuner shares the TCXO, so no reception (console and display only)";
+    if (s_fail & CLOCK_FAIL_PLL)     return "oscillator: PLL did not lock from the TCXO - running from HSI, timing accuracy reduced";
     if (s_fail)                      return "oscillator: a start-up step timed out (power/flash/switch/HSI48) - continuing";
     return "oscillator: TCXO and PLLs ok";
 }

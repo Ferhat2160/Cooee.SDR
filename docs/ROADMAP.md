@@ -44,7 +44,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   Value ranges and time constants are ours (stock's not recovered)
 - ✅ HARD menu: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
-- 🔶 ATT/preselector: protocol as stock, but no effect on the owner's radio (open question)
+- 🔶 ATT/preselector: protocol as stock; needs the optional HF board, not fitted on the owner's radio (untested). SW antenna (50 Ω / Hi-Z relay) not implemented: pins not found yet
 - ✅ Stock's LO offset (tune struct +0x30) investigated: 0 at boot, no writer found, so stock
   tunes LO = dial. We keep a fixed 12 kHz shift (0 for WFM) to stay off the DC spike
 
@@ -70,7 +70,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   HARD menu or one-shot `usbaudio`), bench: both streams record cleanly. Stock's audio-OUT
   stream and RNDIS/ECM are not offered
 - ✅ FRAM settings + 50 BAND memories (bench: save/load across reboot)
-- ✅ RTC on LSE (bench: keeps time across reboots); battery % (🔶 divider assumed 1:2)
+- ✅ RTC on LSE (bench: keeps time across reboots); battery % (divider 1:2, confirmed by the schematic)
 - ✅ Crash/hang recovery: fault capture to backup registers, IWDG ~8 s, reset cause in the log
 
 ## M7 — UI parity

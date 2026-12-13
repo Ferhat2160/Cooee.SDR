@@ -108,9 +108,7 @@ bool input_power_button(void) { return (GPIOC->IDR >> 13) & 1u; }
 uint16_t knob_adc_read(void) { return adc_convert(17); }
 
 /* Battery: PA0 = ADC1 channel 16 (stock 0x08009460 converts channel 16 with the same
- * ADC set-up). The divider ratio is NOT recovered: battery_mv() assumes 1:2 (a common
- * choice for a 1-cell Li-ion on a 3.3 V ADC) and must be checked with a meter; the raw
- * value is logged so the scale can be fixed in one place. */
+ * ADC set-up). Divider 1:2 (schematic: R36 10k from BAT, R34 10k to GND). */
 uint16_t battery_adc_read(void) { return adc_convert(16); }
 uint32_t battery_mv(uint16_t raw) { return (uint32_t)raw * 3300u * 2u / 65535u; }
 

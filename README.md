@@ -96,15 +96,17 @@ Bureau of Meteorology's current schedule.
 - Crash recovery: on a fault, the firmware records where it happened and restarts. A
   watchdog restarts the radio after about 8 s if it hangs. After a crash or hang, the
   next boot starts with the decoder off, and the console shows the reset cause.
-- Clock start-up has timeouts. If the TCXO does not start, the PLLs run from the
-  internal 64 MHz oscillator: the radio works, but frequency and timing are less
-  accurate. The boot log and `status` show the `oscillator:` line.
+- Clock start-up has timeouts. If the TCXO does not start, the CPU runs from its
+  internal oscillator instead of hanging. The tuner shares the TCXO, so nothing is
+  received, but the display, USB console and DFU still work. The boot log and `status`
+  show the `oscillator:` line.
 
 ## Known limitations
 - The S-meter is not calibrated against a signal generator.
-- On the owner's radio the attenuator and the LF preselector have no effect yet
-  (cause not found).
-- The battery percentage assumes a 1:2 voltage divider (not measured).
+- The attenuator, LF preselector and SW antenna select need the optional HF board
+  (manual §6.4/§6.6), which the owner's radio does not have, so they are untested. The
+  firmware drives the attenuator and preselector like stock; the antenna select is not
+  implemented yet.
 - WFM stereo output to the headphones is new and not yet checked by ear (left and right
   could be swapped).
 - Stock's USB audio output (PC to radio) and USB network functions are not provided.
