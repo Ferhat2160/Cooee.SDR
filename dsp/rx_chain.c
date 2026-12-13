@@ -122,7 +122,9 @@ void rx_design_mode(rx_modecfg_t *m, rx_mode_t mode, float lo, float hi)
         break;
     }
     case RX_MODE_AM: case RX_MODE_SAM:
-        hi = clampf(hi, 500.0f, 5000.0f);
+        /* 6 kHz: the decimators and the audio interpolator are within 1 dB there, and
+         * a channel 9 kHz away aliases to 7 kHz (DEC2 -23 dB), outside the filter */
+        hi = clampf(hi, 500.0f, 6000.0f);
         lo = clampf(lo, 0.0f, hi - 100.0f);
         design_bandpass(m, RX_FS_OUT, 0.0, hi, 500.0);
         break;

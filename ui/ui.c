@@ -51,6 +51,7 @@ const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[
 typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV } view_t;
 
 static settings_t  *S;
+static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
 static ui_status_t *ST;
 static spec_t      *SP;
 static view_t s_view;
@@ -255,8 +256,9 @@ static void draw_tile(view_t v, int i)
     gfx_rect(x, y, TILE_W, TILE_H, i == s_sel ? GREEN : GRID);
     if (i == s_sel) gfx_rect(x + 1, y + 1, TILE_W - 2, TILE_H - 2, GREEN);
     if (ti->kind == T_MODESEL || ti->kind == T_ACTION) {
-        int w = gfx_text_width(&font_med, ti->label);
-        gfx_text(x + (TILE_W - w) / 2, y + 8, &font_med, ti->label, FG, TILE_BG);
+        const char *lb = (ti->kind == T_MODESEL && ti->act == DM_AM) ? ui_am_name() : ti->label;
+        int w = gfx_text_width(&font_med, lb);
+        gfx_text(x + (TILE_W - w) / 2, y + 8, &font_med, lb, FG, TILE_BG);
         if (ti->kind == T_MODESEL) gfx_fill(x + 25, y + TILE_H - 8, TILE_W - 50, 3, active ? GREEN : RGB(40, 80, 40));
         return;
     }
@@ -549,7 +551,7 @@ static void draw_top(void)
     IND(E_AGC, 44, AGCI[S->agc_mode], S->agc_mode ? YELLOW : DIM, S->agc_mode ? YELLOW : GRID);
     IND(E_ANT, 30, "ANT", S->ant_hiz ? GREEN : DIM, S->ant_hiz ? GREEN : GRID);
     IND(E_PRE, 30, "PRE", S->preamp ? GREEN : DIM, S->preamp ? GREEN : GRID);
-    IND(E_MODE, 38, ui_mode_name(S->mode), GREEN, GREEN);
+    IND(E_MODE, 44, S->mode == DM_AM ? ui_am_name() : ui_mode_name(S->mode), GREEN, GREEN);
     if (S->agc_mode) snprintf(b, sizeof b, "AGC %d", (int)(ST->agc_gain_db + 0.5f)); else snprintf(b, sizeof b, "OFF");
     IND(E_AGCL, 50, b, CYAN, CYAN);
     snprintf(b, sizeof b, "VOL %d", S->volume);
@@ -776,6 +778,7 @@ static ui_action_t tap_menu(int x, int y)
     case T_TOGGLE: tset(ti, !tget(ti)); break;
     case T_DECODER: S->decoder = (uint8_t)((S->decoder + 1) % DEC_COUNT); break;
     case T_MODESEL: {
+        if (ti->act == DM_AM && S->mode == DM_AM) settings_am_toggle(S);   /* AM <-> AM BC */
         S->mode = (uint8_t)ti->act;
         s_content_dirty = true;                  /* active bars on several tiles */
         break; }

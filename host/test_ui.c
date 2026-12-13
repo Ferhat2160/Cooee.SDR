@@ -94,6 +94,17 @@ int main(void)
     tapxy(360, 290); ppm("mode");
     tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); CHECK(S.decoder == DEC_FT4, "Decoder cycles FT8 -> FT4");
+    {   /* AM tile: first tap selects AM (broadcast preset), taps in AM swap the presets */
+        const int ax = 8 + 2 * 94 + 40, ay = 70 + 22 + 25;
+        tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile: AM BC (0..6000)");
+        tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 0 && S.bw_lo[DM_AM] == AM_HAM_LO && S.bw_hi[DM_AM] == AM_HAM_HI,
+                             "AM tile again: amateur AM (100..3000)");
+        tapxy(ax, ay); CHECK(S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile again: back to AM BC");
+        ppm("mode_ambc");
+        ui_knob_button(2, UIB_SHORT); ui_full_redraw(); ppm("main_ambc");
+        tapxy(360, 290);                                    /* MODE menu again for the checks below */
+        S.mode = DM_WFM;
+    }
     ui_knob_button(2, UIB_SHORT); CHECK(!ui_in_menu(), "knob press leaves menu");
     tapxy(440, 290); ppm("band");
     ui_action_t a = holdxy(8 + 2 * 94 + 40, 70 + 22 + 25);

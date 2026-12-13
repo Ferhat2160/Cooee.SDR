@@ -1,5 +1,6 @@
 /* settings: defaults, sanitize, FRAM round trip, blank/foreign/corrupt areas. */
 #include "settings.h"
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -37,6 +38,36 @@ int main(void)
     settings_sanitize(&s);
     CHECK(s.mode == DM_AM && s.volume == 63 && s.zoom == 1 && s.bw_hi[DM_USB] > s.bw_lo[DM_USB], "sanitize");
     CHECK(settings_crc32("123456789", 9) == 0xCBF43926u, "crc32 check value");
+
+    /* AM presets: broadcast by default, the AM tile swaps them and keeps each one's edges */
+    settings_t a; settings_defaults(&a);
+    CHECK(a.am_bc == 1 && a.bw_lo[DM_AM] == AM_BC_LO && a.bw_hi[DM_AM] == AM_BC_HI &&
+          a.am_alt_lo == AM_HAM_LO && a.am_alt_hi == AM_HAM_HI, "AM defaults: broadcast 0..6000, amateur 100..3000 stored");
+    settings_am_toggle(&a);
+    CHECK(a.am_bc == 0 && a.bw_lo[DM_AM] == AM_HAM_LO && a.bw_hi[DM_AM] == AM_HAM_HI, "AM toggle -> amateur");
+    a.bw_hi[DM_AM] = 2500;                                    /* FLT edit in the amateur preset */
+    settings_am_toggle(&a);
+    CHECK(a.am_bc == 1 && a.bw_hi[DM_AM] == AM_BC_HI && a.am_alt_hi == 2500, "AM toggle back keeps both presets' edges");
+
+    /* a record saved before the AM presets: shorter, AM at the old default 0..4500 */
+    {
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        settings_t o; settings_defaults(&o);
+        o.bw_lo[DM_AM] = 0; o.bw_hi[DM_AM] = 4500; o.freq_hz = 774000u;
+        uint32_t old_len = (uint32_t)offsetof(settings_t, am_bc);
+        memset(fram, 0xA5, sizeof fram);                      /* garbage past the old record */
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
+        hdr_t h = { SET_MAGIC, SET_VERSION, old_len, settings_crc32(&o, old_len) };
+        memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
+        CHECK(settings_load(&t, rd) == SET_LOADED, "old record loads");
+        CHECK(t.am_bc == 1 && t.bw_hi[DM_AM] == AM_BC_HI && t.am_alt_lo == AM_HAM_LO && t.am_alt_hi == AM_HAM_HI,
+              "old record: AM presets from defaults, 0..4500 widened to 6000 (got bc %u, %d..%d, alt %d..%d)",
+              t.am_bc, t.bw_lo[DM_AM], t.bw_hi[DM_AM], t.am_alt_lo, t.am_alt_hi);
+        o.bw_hi[DM_AM] = 3800;                                /* the owner's own width stays */
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
+        h.crc = settings_crc32(&o, old_len); memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
+        CHECK(settings_load(&t, rd) == SET_LOADED && t.bw_hi[DM_AM] == 3800, "old record: a chosen AM width is kept");
+    }
     printf(fails ? "settings: FAILED\n" : "settings: OK\n");
     return fails;
 }

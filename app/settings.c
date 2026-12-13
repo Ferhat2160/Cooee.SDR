@@ -1,5 +1,6 @@
 /* settings.c — see settings.h. */
 #include "settings.h"
+#include <stddef.h>
 #include <string.h>
 
 typedef struct { uint32_t magic, version, len, crc; } hdr_t;
@@ -23,7 +24,7 @@ void settings_defaults(settings_t *s)
     s->step_i = 2;                                    /* 1 kHz */
     s->volume = 0x30; s->out = OUT_SPK;
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
-    static const int16_t HI[DM_COUNT] = { 4500, 2800, 2800, 6000, 15000, 900, 4500 };
+    static const int16_t HI[DM_COUNT] = { AM_BC_HI, 2800, 2800, 6000, 15000, 900, 4500 };
     for (int m = 0; m < DM_COUNT; ++m) { s->bw_lo[m] = LO[m]; s->bw_hi[m] = HI[m]; }
     s->enc1_rev = s->enc2_rev = 1;                    /* owner's radio (bench) */
     /* LNA gain reduction off: on MW it costs ~13 dB of SNR (bench 2026-12-13, 774 kHz:
@@ -44,6 +45,15 @@ void settings_defaults(settings_t *s)
     s->zoom = 1;
     s->decoder = DEC_OFF; s->min_snr = -20;
     s->rtty_baud_i = 0; s->rtty_shift_i = 1;
+    s->am_bc = 1; s->am_alt_lo = AM_HAM_LO; s->am_alt_hi = AM_HAM_HI;   /* broadcast active */
+}
+
+void settings_am_toggle(settings_t *s)
+{
+    int16_t lo = s->bw_lo[DM_AM], hi = s->bw_hi[DM_AM];
+    s->bw_lo[DM_AM] = s->am_alt_lo; s->bw_hi[DM_AM] = s->am_alt_hi;
+    s->am_alt_lo = lo; s->am_alt_hi = hi;
+    s->am_bc ^= 1;
 }
 
 #define CLAMP(f, lo, hi) do { if ((f) < (lo)) (f) = (lo); if ((f) > (hi)) (f) = (hi); } while (0)
@@ -60,6 +70,10 @@ void settings_sanitize(settings_t *s)
         CLAMP(s->bw_hi[m], 100, m == DM_WFM ? 15000 : 8000);
         if (s->bw_hi[m] <= s->bw_lo[m] + 50) s->bw_hi[m] = (int16_t)(s->bw_lo[m] + 50);
     }
+    s->am_bc &= 1;
+    CLAMP(s->am_alt_lo, 0, 15000);
+    CLAMP(s->am_alt_hi, 100, 8000);
+    if (s->am_alt_hi <= s->am_alt_lo + 50) s->am_alt_hi = (int16_t)(s->am_alt_lo + 50);
     s->enc1_rev &= 1; s->enc2_rev &= 1; s->vbat_low &= 1; s->ant_hiz &= 1; s->preamp &= 1;
     CLAMP(s->att_db, 0, 30);
     CLAMP(s->rf_gain, 0, 59);
@@ -119,6 +133,13 @@ set_load_t settings_load(settings_t *s, set_read_fn rd)
     if (settings_crc32(&tmp, h.len) != h.crc) return SET_BAD_CRC;
     if (h.version != SET_VERSION) {                  /* only version 1 exists: keep defaults */
         return SET_BAD_CRC;
+    }
+    /* a record from before the AM presets: its length (or its trailing padding) does
+     * not hold them, so put the defaults back; an AM filter still at the old default
+     * width (0..4500) becomes the broadcast preset's 0..6000 */
+    if (h.len < offsetof(settings_t, am_alt_hi) + sizeof tmp.am_alt_hi) {
+        tmp.am_bc = 1; tmp.am_alt_lo = AM_HAM_LO; tmp.am_alt_hi = AM_HAM_HI;
+        if (tmp.bw_lo[DM_AM] == 0 && tmp.bw_hi[DM_AM] == 4500) tmp.bw_hi[DM_AM] = AM_BC_HI;
     }
     *s = tmp;
     settings_sanitize(s);

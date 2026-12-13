@@ -315,6 +315,7 @@ static void test_edges(void)
     edge("CW", RX_MODE_CW, 500, 900, 500, 1);     edge("CW", RX_MODE_CW, 500, 900, 900, 0);
     edge("AM", RX_MODE_AM, 200, 4000, 4000, 0);   edge("AM", RX_MODE_AM, 200, 4000, 200, 1);
     edge("AM", RX_MODE_AM, 100, 2500, 2500, 0);
+    edge("AM", RX_MODE_AM, 0, 6000, 6000, 0);     /* broadcast preset: the widest AM filter */
     edge("SAM", RX_MODE_SAM, 0, 3000, 3000, 0);
     edge("SAMU", RX_MODE_SAMU, 300, 2800, 300, 1); edge("SAMU", RX_MODE_SAMU, 300, 2800, 2800, 0);
     edge("SAML", RX_MODE_SAML, 300, 2800, 2800, 0);

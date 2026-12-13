@@ -75,7 +75,18 @@ typedef struct {
     /* added after the first records were written: keep new fields at the end */
     uint8_t  usb_audio;            /* 1: USB audio streams at every boot (HARD menu) */
     char     qth[10];              /* home Maidenhead locator (balloon distance/bearing), "" = unset */
+    /* AM has two filter presets; tapping the AM tile in AM swaps them. bw_lo/hi[DM_AM]
+     * hold the active one, am_alt_lo/hi the other. */
+    uint8_t  am_bc;                /* 1: broadcast (wide) preset active, 0: amateur */
+    int16_t  am_alt_lo, am_alt_hi; /* edges of the preset not in use */
 } settings_t;
+
+#define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
+#define AM_BC_HI   6000
+#define AM_HAM_LO  100              /* amateur: 3 kHz audio, 100 Hz low cut */
+#define AM_HAM_HI  3000
+/* swap the AM presets (in AM mode, from the AM tile) */
+void     settings_am_toggle(settings_t *s);
 
 void     settings_defaults(settings_t *s);
 /* clamp every field to its legal range (after load, and after UI edits) */
