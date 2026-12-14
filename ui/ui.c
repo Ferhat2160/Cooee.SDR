@@ -118,7 +118,7 @@ static const char *const ANT[]   = { "50 Ohm", "Hi-Z" };
 static const char *const VBAT[]  = { "Standart", "Low" };
 static const char *const AGCN[]  = { "OFF", "FAST", "MEDIUM", "SLOW", "LONG" };
 static const char *const EQN[]   = { "OFF", "SOFT", "LIVE", "CLUB", "ROCK", "BASS", "JAZZ", "POP", "VOICE" };
-static const char *const COLN[]  = { "RAINBOW", "GREEN", "GREY", "BLUE" };
+static const char *const COLN[]  = { "Rainbow", "Turbo", "Inferno", "Magma", "Okabe-Ito" };
 static const char *const NBC[]   = { "1", "2", "3", "4" };
 static const char *const BAUDN[] = { "45.45", "50", "75" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
@@ -165,7 +165,7 @@ static const tile_t T_VISUAL[] = {
     { "LCD SLEEP",   T_TOGGLE, 1, F(lcd_sleep), 0, 1, 1, ONOFF, NULL, 0 },
     { "FFT ave",     T_INT,    1, F(fft_ave), 0, 10, 1, NULL, "", 0 },
     { "FFT scale",   T_INT,    1, F(fft_scale), 20, 120, 5, NULL, "dB", 0 },
-    { "FFT color",   T_ENUM,   1, F(fft_color), 0, 3, 1, COLN, NULL, 0 },
+    { "FFT color",   T_ENUM,   1, F(fft_color), 0, SPEC_NPAL - 1, 1, COLN, NULL, 0 },   /* a tap steps through */
     { "Pan percent", T_INT,    1, F(pan_percent), 10, 90, 5, NULL, "", 0 },
     { "WTF delay",   T_INT,    1, F(wtf_delay), 0, 10, 1, NULL, "", 0 },
     { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
@@ -946,7 +946,7 @@ static ui_action_t tap_menu(int x, int y)
     switch (ti->kind) {
     case T_TOGGLE: tset(ti, !tget(ti)); break;
     case T_ENUM:
-        if (ti->off == F(haptic)) tset(ti, (tget(ti) + 1) % HAPTIC_COUNT);   /* Off -> Audio -> Flash -> Both */
+        if (ti->off == F(haptic) || ti->off == F(fft_color)) tset(ti, (tget(ti) + 1) % (ti->mx + 1));   /* steps, wraps */
         break;
     case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */
     case T_MODESEL: {

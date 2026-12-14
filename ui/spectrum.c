@@ -29,19 +29,31 @@ void spec_push(spec_t *s, const float *col_db)
 }
 
 static int s_pal_id;
+/* Waterfall palettes (VISUAL > FFT color), weakest to strongest, as colour stops
+ * spaced evenly and interpolated linearly:
+ *   0 Rainbow: black -> blue -> cyan -> yellow -> red -> white (the original)
+ *   1 Turbo, 2 Inferno, 3 Magma: every 16th entry of matplotlib's 256-entry maps
+ *   4 Okabe-Ito: the colour-blind-safe set (Okabe & Ito 2008), ordered dark to light
+ *     from black: blue, sky blue, bluish green, yellow, orange, vermillion */
+static const uint8_t PAL_RAINBOW[][3] = { {0,0,0}, {0,0,200}, {0,200,220}, {240,230,0}, {240,30,0}, {255,255,255} };
+static const uint8_t PAL_TURBO[][3]   = { {48,18,59}, {64,64,162}, {70,107,227}, {66,148,255}, {40,188,235}, {24,221,194}, {50,242,152}, {109,254,98}, {164,252,60}, {205,236,52}, {238,207,58}, {253,172,52}, {251,126,33}, {235,80,14}, {208,47,5}, {169,22,1}, {122,4,3} };
+static const uint8_t PAL_INFERNO[][3] = { {0,0,4}, {11,7,36}, {33,12,74}, {61,9,101}, {87,16,110}, {113,25,110}, {138,34,106}, {163,44,97}, {188,55,84}, {210,70,68}, {228,90,49}, {241,115,29}, {249,142,9}, {252,172,17}, {249,203,53}, {242,234,105}, {252,255,164} };
+static const uint8_t PAL_MAGMA[][3]   = { {0,0,4}, {10,8,34}, {29,17,71}, {54,16,107}, {81,18,124}, {106,28,129}, {131,38,129}, {156,46,127}, {183,55,121}, {208,65,111}, {231,82,99}, {245,107,92}, {252,137,97}, {254,167,114}, {254,196,136}, {253,226,163}, {252,253,191} };
+static const uint8_t PAL_OKABE[][3]   = { {0,0,0}, {0,114,178}, {86,180,233}, {0,158,115}, {240,228,66}, {230,159,0}, {213,94,0} };
+#define PAL(p) { p, (int)(sizeof p / sizeof p[0]) }
+static const struct { const uint8_t (*k)[3]; int n; } PALS[SPEC_NPAL] = {
+    PAL(PAL_RAINBOW), PAL(PAL_TURBO), PAL(PAL_INFERNO), PAL(PAL_MAGMA), PAL(PAL_OKABE),
+};
+
 gfx_color_t spec_palette(uint8_t v)
 {
-    /* 0: black -> blue -> cyan -> yellow -> red -> white (default)
-     * 1: green phosphor, 2: grey scale, 3: blue -> white */
-    static const uint8_t P[4][6][3] = {
-        { {0,0,0}, {0,0,200}, {0,200,220}, {240,230,0}, {240,30,0}, {255,255,255} },
-        { {0,0,0}, {0,40,0}, {0,110,20}, {40,200,40}, {160,255,120}, {255,255,255} },
-        { {0,0,0}, {40,40,40}, {90,90,90}, {150,150,150}, {210,210,210}, {255,255,255} },
-        { {0,0,0}, {0,0,90}, {20,60,180}, {80,140,255}, {180,210,255}, {255,255,255} },
-    };
-    const uint8_t (*K)[3] = P[s_pal_id & 3];
-    int seg = v * 5 / 256, f = (v * 5) % 256;
-    const uint8_t *a = K[seg], *b = K[seg + 1 > 5 ? 5 : seg + 1];
+    int id = s_pal_id >= 0 && s_pal_id < SPEC_NPAL ? s_pal_id : 0;
+    const uint8_t (*K)[3] = PALS[id].k;
+    int segs = PALS[id].n - 1;
+    int pos = v * segs * 256 / 255;                  /* 8.8 fixed point along the stops */
+    int seg = pos >> 8, f = pos & 255;
+    if (seg >= segs) { seg = segs - 1; f = 255; }
+    const uint8_t *a = K[seg], *b = K[seg + 1];
     return RGB(a[0] + (b[0] - a[0]) * f / 255, a[1] + (b[1] - a[1]) * f / 255, a[2] + (b[2] - a[2]) * f / 255);
 }
 

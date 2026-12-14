@@ -142,6 +142,7 @@ HARD / AUDIO / VISUAL / NR / MODE / BAND.
 | Decoder text tap | Clear it |
 | HARD > Set Clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the green field), Set / Back |
 | HARD > Haptic | Tap steps Off / Audio (a click) / Flash (screen inverts ~60 ms) / Both; feedback on any button tap |
+| VISUAL > FFT color | Tap steps the waterfall palette: Rainbow / Turbo / Inferno / Magma / Okabe-Ito (colour-blind safe) |
 | BAND: tap / long press a cell | Recall / store the memory (50 cells, 5 pages) |
 | Power button short / hold 1.5 s | Display off-on / save settings and power off |
 | Volume-knob button held at power-on | USB DFU bootloader (as stock) |

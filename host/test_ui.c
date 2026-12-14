@@ -97,7 +97,15 @@ int main(void)
     ppm("hard2");
     tapxy(40, 290); CHECK(!ui_in_menu(), "HARD closes");
     tapxy(120, 290); ppm("audio"); tapxy(120, 290);
-    tapxy(200, 290); ppm("visual"); tapxy(200, 290);
+    tapxy(200, 290); ppm("visual");
+    {   /* FFT color: a tap steps Rainbow -> Turbo -> Inferno -> Magma -> Okabe-Ito -> Rainbow */
+        uint8_t c0 = S.fft_color;
+        for (int i = 1; i <= 5; ++i) {
+            tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+            CHECK(S.fft_color == (c0 + i) % 5, "FFT color step %d: %d", i, S.fft_color);
+        }
+    }
+    tapxy(200, 290);
     tapxy(360, 290); ppm("mode");
     tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);

@@ -25,5 +25,6 @@ void spec_init(spec_t *s);
 void spec_push(spec_t *s, const float *col_db);
 void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf);
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf);
+#define SPEC_NPAL 5                   /* Rainbow, Turbo, Inferno, Magma, Okabe-Ito */
 gfx_color_t spec_palette(uint8_t v);
 #endif
