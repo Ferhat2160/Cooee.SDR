@@ -2,7 +2,7 @@
  * well-known activity frequencies per decoder, used when a decoder is picked.
  *
  * Rule (band_plan_preset):
- *   - single-channel services (APRS, AIS, MESH, HORUS, POCSAG 450.375): their channel;
+ *   - single-channel services (APRS, AIS, MESH, HORUS, POCSAG 148.3375): their channel;
  *     SONDE: stay inside 400-406 MHz, else 401.5 MHz;
  *   - services with a list of their own frequencies (NAVTEX, WEFAX): the listed
  *     frequency nearest the current one (by ratio);

@@ -69,7 +69,7 @@ static const fq_t AIS[]   = { {162000000,N} };          /* between AIS 1 (161.97
 static const fq_t MESH[]  = { {919875000,N} };          /* Meshtastic AU_915 LongFast */
 static const fq_t HORUS[] = { {434198500,U} };          /* Project Horus 434.200 MHz, dial 1.5 kHz below */
 static const fq_t SONDE[] = { {401500000,N} };          /* radiosondes: 400-406 MHz, default 401.5 */
-static const fq_t POCSAG[] = { {450375000,N} };         /* pagers: owner's default */
+static const fq_t POCSAG[] = { {148337500,N} };         /* pagers: owner's default */
 /* NAVTEX and the HF MSI (SITOR-B) broadcasts: the assigned frequency is the centre of
  * the two tones; USB dial 1 kHz below (decoder centre 1000 Hz). 490, 518, 4209.5 NAVTEX;
  * 4210 .. 22376 HF MSI (26100.5 left out: one page of 10). */

@@ -65,7 +65,7 @@ For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with t
 `qth` console command. The screen then shows the distance and bearing from you.
 Choosing a decoder sets its mode and tunes to its usual frequency (`app/band_plan.c`):
 in the band you are on, else the nearest amateur band, else 20 m. APRS, AIS, MESH and
-HORUS go to their channel, POCSAG to 450.375 MHz, SONDE to 401.5 MHz (or stays
+HORUS go to their channel, POCSAG to 148.3375 MHz, SONDE to 401.5 MHz (or stays
 if already in 400–406 MHz). NAVTEX and WEFAX go to the nearest frequency in their list.
 
 BAND memory pages 4 and 5 hold the NAVTEX and radiofax frequencies (defaults, and the
