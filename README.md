@@ -86,14 +86,39 @@ Bureau of Meteorology's current schedule.
 - **USB audio (UAC1):** two streams, 16 kHz receiver audio and 160 kHz stereo I/Q, for
   SDR programs on the PC. Turn it on in the HARD menu, or for one boot with the
   `usbaudio` command.
-- **Screen on a PC:** a third serial port ("Cooee SDR screen") sends a copy of the
-  screen to `web/index.html`, a page for Chrome or Edge (Web Serial). Click on the copy to
-  touch the screen; use the mouse wheel, the arrow keys or the on-page buttons for the
-  knobs. Open the page from the file, from `localhost` or over HTTPS, then press
-  Connect and choose the screen port. The radio's own screen keeps working as usual.
-  On the bench, the screen copy arrives complete; browser input is host-tested only.
+- **Screen on a PC:** a third serial port shows the radio's screen in a web browser,
+  where you can also operate the radio. See [Screen on a PC](#screen-on-a-pc) below.
 - **Firmware update:** `make dfu` puts the running radio into the ROM DFU bootloader,
   and `make flash-dfu` writes the new firmware. No buttons needed.
+
+### Screen on a PC
+The radio sends a live copy of its screen over USB to `web/index.html`, a page that runs
+in **Chrome or Edge** on a desktop computer (it uses Web Serial; Firefox and Safari do not
+have it). Nothing needs to be installed. The radio's own screen keeps working as usual,
+and the mirror costs nothing while no page is connected.
+
+1. Connect the radio with USB.
+2. Serve the page locally and open it:
+   `python3 -m http.server -d web 8000`, then go to `http://localhost:8000`.
+   (Web Serial needs `localhost` or HTTPS. Opening the file directly may also work.)
+3. Press **Connect** and choose the radio's **screen** port. The radio has three ports
+   with the same name: on Linux the screen port is the one ending in `-if04`
+   (`/dev/serial/by-id/usb-Cooee_SDR_<serial>-if04`, usually `ttyACM2`). On Windows it is
+   usually the highest of the three COM numbers. If you choose the wrong port, the page
+   says so. Next time, the page reconnects to the same port without asking.
+
+Controls:
+- Click or drag on the screen copy to touch the screen.
+- Mouse wheel: tuning knob. Shift + mouse wheel: volume knob.
+- Keys: left/right arrows turn the tuning knob, down/up arrows the volume knob. Enter
+  presses the tuning knob and Space the volume knob; hold either for 1 s for a long press.
+- The buttons under the screen do the same, and **Reset settings** is the same as holding
+  both knobs (it asks first). **Screenshot** saves the screen as a PNG.
+
+On Linux, Chrome needs permission to open the port: if it cannot, add yourself to the
+`dialout` group and log in again. With USB audio on, the screen port moves to `-if07`.
+On the bench, the screen copy arrives complete and without errors; touch and knob input
+from the browser is host-tested only.
 
 ### Storage and reliability
 - Settings and 50 memory channels are kept in the FRAM. They save 4 s after a change
@@ -118,6 +143,8 @@ Bureau of Meteorology's current schedule.
 - WFM stereo output to the headphones is new and not yet checked by ear (left and right
   could be swapped).
 - Stock's USB audio output (PC to radio) and USB network functions are not provided.
+- The screen on a PC needs Chrome or Edge (Web Serial). Colours are sent at 16 bits per
+  pixel, so the copy can differ very slightly from the radio's 18-bit panel.
 - The USB ID `1209:0001` is a test ID.
 
 ## Build and flash
@@ -153,7 +180,8 @@ hal/        STM32 clocks, GPIO, SAI/DMA, MPU, USB (TinyUSB CDC + UAC1), DFU, FRA
 drivers/    portable chip drivers: MSI001, NAU88C22, front end, ILI9488, FT6x36, encoders
 dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise blanker,
             spectrum FFT, 32 kHz and 160 kHz I/Q taps for the decoders
-ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console
+ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console,
+            screen mirror for the PC
 decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, Horus, APRS, AIS, POCSAG, SSTV,
             LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
