@@ -49,6 +49,7 @@
 #include "console.h"
 #include "settings.h"
 #include "ui.h"
+#include "mirror.h"
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -1179,6 +1180,11 @@ int main(void)
     }
     s_saved = s_set;
 
+    {   /* screen mirror for the browser page (third USB port); ring in D3 SRAM */
+        static const mirror_port_t port = { board_millis, NULL, FW_GIT_REV };
+        MIRROR_RAM_SECTION static uint8_t ring[32768];
+        mirror_init(ring, sizeof ring, &port);
+    }
     usb_audio_boot_check();
     bool usba_test = g_usb_audio;
     if (s_set.usb_audio) usb_audio_enable();
@@ -1376,7 +1382,10 @@ int main(void)
         if (now_ms - last_input >= 20) {
             last_input = now_ms;
             int32_t d = input_take(&g_enc_tune), v = input_take(&g_enc_vol);
+            int md, mv; mirror_knobs(&md, &mv); d += md; v += mv;          /* browser knobs */
             if (d || v) { do_action(ui_encoders((int)d, (int)v)); last_activity = now_ms; }
+            int mk; bool ml;
+            while (mirror_button(&mk, &ml)) { do_action(ui_knob_button(mk, ml ? UIB_LONG : UIB_SHORT)); last_activity = now_ms; }
             /* knob buttons: ADC ladder on PA1, 1 = tuning, 2 = volume, 3 = both (bench) */
             uint16_t kadc = knob_adc_read();
             int kc = knob_code(kadc);
@@ -1411,21 +1420,33 @@ int main(void)
         }
 
         /* touch (20 ms) */
-        if (tid && now_ms - last_touch >= 20) {
+        if ((tid || mirror_active()) && now_ms - last_touch >= 20) {
             last_touch = now_ms;
-            static int up_polls; static bool was_down;
-            bool raw = ft6x36_poll(&tp);
-            up_polls = raw ? 0 : up_polls + 1;
-            bool down = raw || (was_down && up_polls < 3);
-            if (down) last_activity = now_ms;
-            if (lcd_off && raw) {
-                lcd_off = false;
-                ui_splash_show(); splash = true; splash_at = now_ms;
-                lcd_backlight(s_set.bright_max);
+            int vx, vy; bool vdown;
+            if (mirror_touch(&vx, &vy, &vdown)) {     /* browser: exact press/release, no debounce */
+                if (vdown) last_activity = now_ms;
+                if (lcd_off && vdown) {
+                    lcd_off = false;
+                    ui_splash_show(); splash = true; splash_at = now_ms;
+                    lcd_backlight(s_set.bright_max);
+                }
+                else do_action(ui_touch(vx, vy, vdown));
             }
-            else do_action(ui_touch(tp.x, tp.y, down));
-            if (raw && !was_down) rtt_printf("touch %d,%d\n", tp.x, tp.y);
-            was_down = down;
+            else if (tid) {
+                static int up_polls; static bool was_down;
+                bool raw = ft6x36_poll(&tp);
+                up_polls = raw ? 0 : up_polls + 1;
+                bool down = raw || (was_down && up_polls < 3);
+                if (down) last_activity = now_ms;
+                if (lcd_off && raw) {
+                    lcd_off = false;
+                    ui_splash_show(); splash = true; splash_at = now_ms;
+                    lcd_backlight(s_set.bright_max);
+                }
+                else do_action(ui_touch(tp.x, tp.y, down));
+                if (raw && !was_down) rtt_printf("touch %d,%d\n", tp.x, tp.y);
+                was_down = down;
+            }
         }
 
         /* backlight: dim after REDUCE TIME, off after SLEEP TIME if LCD SLEEP (stock VISUAL) */
@@ -1442,6 +1463,10 @@ int main(void)
         apply_settings();
         if (s_changed_at && (int32_t)(board_millis() - s_changed_at) >= (int32_t)SAVE_DELAY_MS) { s_changed_at = 0; if (memcmp(&s_set, &s_saved, sizeof s_set)) save_settings("auto"); }
         if (splash && board_millis() - splash_at >= SPLASH_MS) { splash = false; ui_splash_end(); }
+        if (mirror_poll()) {              /* the PC needs the whole screen: bring the panel up to date, */
+            ui_draw();                    /* then redraw for the PC only (the panel does not flash) */
+            gfx_mirror_only(true); ui_full_redraw(); gfx_mirror_only(false);
+        }
         ui_draw();
 
         if (board_millis() - last_report >= 5000) {
@@ -1456,6 +1481,13 @@ int main(void)
                        (double)audio_proc_agc_db(&s_ap), audio_proc_open(&s_ap) ? "" : " (squelched)",
                        (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns);
             s_iq_peak = 0;
+            if (mirror_active()) {
+                static uint32_t mb0;
+                uint32_t mb, mr, mw; mirror_stats(&mb, &mr, &mw);
+                rtt_printf("screen mirror: %lu kB/s, %lu resyncs, %lu ms waiting for USB\n",
+                           (unsigned long)((mb - mb0) / 5120u), (unsigned long)mr, (unsigned long)mw);
+                mb0 = mb;
+            }
             __disable_irq();
             iqstat_t q = s_iqs;
             s_iqs = (iqstat_t){ { 32767, 32767 }, { -32768, -32768 }, { 0, 0 }, { 0, 0 }, 0, 0 };

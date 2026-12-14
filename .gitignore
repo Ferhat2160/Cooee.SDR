@@ -13,3 +13,5 @@ host/ais_m7/out/
 host/mesh_m7/out/
 .claude/
 CLAUDE.md
+host/mirror_stream.bin
+host/mirror_expect.rgb565

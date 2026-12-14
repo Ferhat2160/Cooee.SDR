@@ -18,7 +18,8 @@ FT8     = $(TP)/ft8_lib
 
 FPU    ?= fpv5-d16
 MCU     = -mcpu=cortex-m7 -mthumb -mfpu=$(FPU) -mfloat-abi=hard
-DEFS    = -DSTM32H743xx '-DGFX_DMA_SECTION=__attribute__((section(".d2_dma")))' '-DBULK_RAM_SECTION=__attribute__((section(".d2_ram")))' $(EXTRA_DEFS)
+DEFS    = -DSTM32H743xx '-DGFX_DMA_SECTION=__attribute__((section(".d2_dma")))' '-DBULK_RAM_SECTION=__attribute__((section(".d2_ram")))' \
+          '-DMIRROR_RAM_SECTION=__attribute__((section(".d3_ram")))' $(EXTRA_DEFS)
 TUSB    = $(TP)/tinyusb/src
 GIT_REV := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 DEFS   += -DFW_GIT_REV='"$(GIT_REV)"'

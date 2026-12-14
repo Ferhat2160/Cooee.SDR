@@ -9,7 +9,11 @@
 #define STRIP_PIXELS (LCD_W * 12)
 GFX_DMA_SECTION static uint8_t s_strip[2][STRIP_PIXELS * 3] __attribute__((aligned(32)));
 
+gfx_tap_fn gfx_tap;
+static bool s_tap_only;
+
 void gfx_init(void) {}
+void gfx_mirror_only(bool on) { s_tap_only = on; }
 
 void gfx_rows(int x, int y, int w, int h, gfx_row_fn fn, void *ctx)
 {
@@ -18,6 +22,18 @@ void gfx_rows(int x, int y, int w, int h, gfx_row_fn fn, void *ctx)
     if (x + w > LCD_W) w = LCD_W - x;
     if (y + h > LCD_H) h = LCD_H - y;
     if (w <= 0 || h <= 0) return;
+    const gfx_tap_fn tap = gfx_tap;
+    if (s_tap_only) {                                  /* the PC only: nothing to the panel */
+        if (!tap) return;
+        const int rows_per = STRIP_PIXELS / w;
+        for (int r = 0; r < h; ) {
+            int n = (h - r < rows_per) ? h - r : rows_per;
+            for (int k = 0; k < n; ++k) fn(r + k, s_strip[0] + (size_t)k * w * 3, w, ctx);
+            tap(x, y + r, w, n, s_strip[0]);
+            r += n;
+        }
+        return;
+    }
     ili9488_window((uint16_t)x, (uint16_t)y, (uint16_t)(x + w - 1), (uint16_t)(y + h - 1));
     lcd_bus_pixels_begin();
     const int rows_per = STRIP_PIXELS / w;
@@ -27,6 +43,7 @@ void gfx_rows(int x, int y, int w, int h, gfx_row_fn fn, void *ctx)
         uint8_t *buf = s_strip[b];
         for (int k = 0; k < n; ++k) fn(r + k, buf + (size_t)k * w * 3, w, ctx);
         lcd_bus_pixels(buf, (size_t)n * w * 3);        /* returns while DMA runs */
+        if (tap) tap(x, y + r, w, n, buf);             /* reads the strip while DMA also reads it */
         b ^= 1; r += n;
     }
     lcd_bus_pixels_end();

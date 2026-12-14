@@ -1,6 +1,8 @@
-/* usb_desc.c — USB descriptors for the open firmware: two CDC ACM ports.
+/* usb_desc.c — USB descriptors for the open firmware: three CDC ACM ports.
  *   interface 0/1: log + console (kept first: `make dfu` / `make settime` use if00)
  *   interface 2/3: Kenwood TS-480 CAT, as stock's first port (findings §13)
+ *   interface 4/5: screen mirror for the browser page web/index.html (ui/mirror.h);
+ *                  last in the configuration: 7/8 when USB audio takes 4..6
  *
  * VID:PID 1209:0001 is the pid.codes *test* ID (fine for private bench use; get
  * a registered PID before any release). Deliberately not stock's ffff:0737, so
@@ -11,14 +13,20 @@
 #include "stm32h7xx.h"
 #include <string.h>
 
-enum { ITF_CDC = 0, ITF_CDC_DATA, ITF_CAT, ITF_CAT_DATA, ITF_COUNT };
+enum { ITF_CDC = 0, ITF_CDC_DATA, ITF_CAT, ITF_CAT_DATA, ITF_SCR, ITF_SCR_DATA, ITF_COUNT };
+#define ITF_SCR_AUDIO 7                 /* after the audio function's interfaces 4..6 */
 #define EP_CDC_NOTIF 0x81
 #define EP_CDC_OUT   0x02
 #define EP_CDC_IN    0x82
 #define EP_CAT_NOTIF 0x83
 #define EP_CAT_OUT   0x04
 #define EP_CAT_IN    0x84
-#define CONFIG_LEN   (TUD_CONFIG_DESC_LEN + 2 * TUD_CDC_DESC_LEN)
+/* 0x85/0x86 are the audio streams (hal/usb_audio.c) */
+#define EP_SCR_NOTIF 0x87
+#define EP_SCR_OUT   0x08
+#define EP_SCR_IN    0x88
+#define CONFIG_LEN   (TUD_CONFIG_DESC_LEN + 3 * TUD_CDC_DESC_LEN)
+#define CONFIG2_LEN  (TUD_CONFIG_DESC_LEN + 2 * TUD_CDC_DESC_LEN)   /* console + CAT */
 
 static const tusb_desc_device_t s_dev = {
     .bLength = sizeof(tusb_desc_device_t), .bDescriptorType = TUSB_DESC_DEVICE, .bcdUSB = 0x0200,
@@ -32,10 +40,15 @@ static const uint8_t s_cfg[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_COUNT, 0, CONFIG_LEN, 0x00, 100),
     TUD_CDC_DESCRIPTOR(ITF_CDC, 4, EP_CDC_NOTIF, 8, EP_CDC_OUT, EP_CDC_IN, 64),
     TUD_CDC_DESCRIPTOR(ITF_CAT, 5, EP_CAT_NOTIF, 8, EP_CAT_OUT, EP_CAT_IN, 64),
+    TUD_CDC_DESCRIPTOR(ITF_SCR, 9, EP_SCR_NOTIF, 8, EP_SCR_OUT, EP_SCR_IN, 64),
+};
+static const uint8_t s_scr_audio[] = {  /* the screen port after the audio function */
+    TUD_CDC_DESCRIPTOR(ITF_SCR_AUDIO, 9, EP_SCR_NOTIF, 8, EP_SCR_OUT, EP_SCR_IN, 64),
 };
 
 const uint8_t *tud_descriptor_device_cb(void) { return (const uint8_t *)&s_dev; }
-/* test boot (hal/usb_audio.c): the same two ports plus the UAC1 function */
+/* USB audio on (hal/usb_audio.c): console + CAT, the UAC1 function (interfaces
+ * 4..6, as before the screen port existed), then the screen port */
 extern bool g_usb_audio;
 extern const uint8_t usb_audio_desc[];
 extern const uint16_t usb_audio_desc_len;
@@ -43,13 +56,14 @@ const uint8_t *tud_descriptor_configuration_cb(uint8_t index)
 {
     (void)index;
     if (!g_usb_audio) return s_cfg;
-    static uint8_t cfg[CONFIG_LEN + 256];
-    uint16_t total = (uint16_t)(CONFIG_LEN + usb_audio_desc_len);
+    static uint8_t cfg[CONFIG_LEN + 512];
+    uint16_t total = (uint16_t)(CONFIG2_LEN + usb_audio_desc_len + sizeof s_scr_audio);
     if (total > sizeof cfg) return s_cfg;
-    memcpy(cfg, s_cfg, CONFIG_LEN);
-    memcpy(cfg + CONFIG_LEN, usb_audio_desc, usb_audio_desc_len);
+    memcpy(cfg, s_cfg, CONFIG2_LEN);
+    memcpy(cfg + CONFIG2_LEN, usb_audio_desc, usb_audio_desc_len);
+    memcpy(cfg + CONFIG2_LEN + usb_audio_desc_len, s_scr_audio, sizeof s_scr_audio);
     cfg[2] = (uint8_t)total; cfg[3] = (uint8_t)(total >> 8);
-    cfg[4] = ITF_COUNT + 3;                       /* bNumInterfaces: AC + 2 AS */
+    cfg[4] = ITF_COUNT + 3;                       /* bNumInterfaces: 3 CDC x 2 + AC + 2 AS */
     return cfg;
 }
 
@@ -65,6 +79,7 @@ static const char *const s_str[] = {
     "Cooee SDR receiver audio",             /* 6: audio control */
     "Cooee SDR audio 16 kHz",               /* 7: demodulated audio */
     "Cooee SDR I/Q 160 kHz",                /* 8: raw I/Q */
+    "Cooee SDR screen",                     /* 9: screen mirror */
 };
 
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid)

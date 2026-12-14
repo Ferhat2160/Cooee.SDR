@@ -715,6 +715,7 @@ void ui_draw(void)
 void ui_full_redraw(void)
 {
     s_full = true; s_content_dirty = true;
+    if (s_view == V_SSTV) s_img_full_dirty = true;   /* the full-size picture too */
     if (s_splash) return;                 /* ui_splash_end() redraws */
     gfx_fill(0, 0, 480, 320, BG);
     ui_draw();

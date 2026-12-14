@@ -70,6 +70,13 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ USB: console + TS-480 CAT (replies as stock) + UAC1 audio (16 kHz audio, 160 kHz I/Q;
   HARD menu or one-shot `usbaudio`), bench: both streams record cleanly. Stock's audio-OUT
   stream and RNDIS/ECM are not offered
+- 🔶 Screen mirror: third CDC port + `web/index.html` (Web Serial) shows the screen on a PC
+  and sends touch, knob turns and knob presses back. RLE RGB565 of every strip drawn, the
+  waterfall scrolled on the PC (one new row per update, ~5 kB per spectrum update), whole
+  screen resent for the PC only on connect or after a loss. `host/test_mirror` +
+  `web/test_proto.js` check the decoded copy equals the panel. Bench 2026-12-14: port
+  enumerates as if04, a 6 s capture decodes to the full screen (1119 frames, 0 errors);
+  touch/knob input from the browser not yet tried
 - ✅ FRAM settings + 50 BAND memories (bench: save/load across reboot)
 - ✅ RTC on LSE (bench: keeps time across reboots); battery % (divider 1:2, confirmed by the schematic)
 - ✅ Crash/hang recovery: fault capture to backup registers, IWDG ~8 s, reset cause in the log

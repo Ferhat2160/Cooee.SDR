@@ -10,12 +10,16 @@
  * so the port stays responsive while the main loop is busy decoding FT8.
  *
  * Log: everything rtt_write() logs is also queued here (ui/console.c ring) and
- * sent once a terminal opens the port (DTR set). Console commands: help, ver, dfu. */
+ * sent once a terminal opens the port (DTR set). Console commands: help, ver, dfu.
+ * Third port: the screen mirror (ui/mirror.c) for web/index.html. The OTG interrupt
+ * also pends the pump, so a finished USB transfer is followed at once by the next
+ * one rather than at the next 1 ms tick (the mirror needs the bandwidth). */
 #include "hal.h"
 #include "rtt.h"
 #include "tusb.h"
 #include "console.h"
 #include "cat.h"
+#include "mirror.h"
 #include <string.h>
 
 #ifndef FW_GIT_REV
@@ -86,6 +90,31 @@ static void cat_pump(void)
     tud_cdc_n_write_flush(1);
 }
 
+/* screen mirror: CDC 2 <-> ui/mirror.c ring */
+static void mirror_pump(void)
+{
+    static bool was;
+    bool c = tud_cdc_n_connected(2);
+    if (c != was) {
+        if (c) { tud_cdc_n_write_clear(2); mirror_open(); }
+        else mirror_close();
+        was = c;
+    }
+    uint8_t t[64];
+    while (tud_cdc_n_available(2)) {
+        uint32_t n = tud_cdc_n_read(2, t, sizeof t);
+        if (c) mirror_in(t, n);
+    }
+    if (!c) return;
+    uint32_t room = tud_cdc_n_write_available(2);
+    while (room) {
+        uint32_t n = mirror_out(t, room < sizeof t ? room : sizeof t);
+        if (!n) break;
+        room -= tud_cdc_n_write(2, t, n);
+    }
+    tud_cdc_n_write_flush(2);
+}
+
 uint32_t tusb_time_millis_api(void) { return board_millis(); }
 
 void usb_log_write(const char *s, unsigned n)
@@ -128,7 +157,7 @@ void usb_init(void)
 
 void usb_tick_1khz(void) { if (s_ready) NVIC_SetPendingIRQ(PUMP_IRQn); }
 
-void OTG_FS_IRQHandler(void) { tusb_int_handler(0, true); }
+void OTG_FS_IRQHandler(void) { tusb_int_handler(0, true); NVIC_SetPendingIRQ(PUMP_IRQn); }
 
 static void do_command(cmd_t c)
 {
@@ -163,6 +192,7 @@ void PUMP_IRQHandler(void)
     if (s_dfu_at && (int32_t)(board_millis() - s_dfu_at) >= 0) dfu_reboot();
     if (s_usba_at && (int32_t)(board_millis() - s_usba_at) >= 0) usb_audio_test_reboot();
     cat_pump();
+    mirror_pump();
     /* A terminal has just opened the port: wait before sending. Until the host
      * program has set raw mode it may flush its input (pyserial does) or the
      * tty may echo our text back, and stty opens/closes the port in between. */

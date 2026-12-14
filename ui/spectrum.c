@@ -1,5 +1,6 @@
 /* spectrum.c — see spectrum.h */
 #include "spectrum.h"
+#include "mirror.h"
 #include <string.h>
 
 void spec_init(spec_t *s)
@@ -20,6 +21,7 @@ static uint8_t level(const spec_t *s, float db)
 void spec_push(spec_t *s, const float *col_db)
 {
     s->wf_head = (s->wf_head + WF_ROWS - 1) % WF_ROWS;    /* newest row on top */
+    s->wf_seq++;
     for (int i = 0; i < SPEC_W; ++i) {
         s->avg_db[i] += s->avg_k * (col_db[i] - s->avg_db[i]);
         s->wf[s->wf_head][i] = level(s, col_db[i] + s->wf_gain_db);
@@ -87,5 +89,18 @@ void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
         for (int i = 0; i < 256; ++i) gfx_put(w.pal[i], spec_palette((uint8_t)i));
         pal_ready = 1;
     }
-    gfx_rows(x, y_wf, SPEC_W, h_wf < WF_ROWS ? h_wf : WF_ROWS, row_wf, &w);
+    const int hw = h_wf < WF_ROWS ? h_wf : WF_ROWS;
+    if (!mirror_active()) { gfx_rows(x, y_wf, SPEC_W, hw, row_wf, &w); return; }
+    /* Screen mirror: the PC scrolls its copy and gets only the new rows, not the
+     * whole waterfall (USB full speed cannot carry 10 of those a second). */
+    static uint32_t m_seq; static int m_pal;
+    const uint32_t k = s->wf_seq - m_seq;
+    const bool keep = mirror_region_valid(x, y_wf, SPEC_W, hw) && m_pal == s->pal_id;
+    mirror_pause(true);
+    gfx_rows(x, y_wf, SPEC_W, hw, row_wf, &w);
+    mirror_pause(false);
+    if (!keep || k >= (uint32_t)hw) mirror_rows(x, y_wf, SPEC_W, hw, row_wf, &w);
+    else if (k) { mirror_scroll(x, y_wf, SPEC_W, hw, (int)k); mirror_rows(x, y_wf, SPEC_W, (int)k, row_wf, &w); }
+    m_seq = s->wf_seq; m_pal = s->pal_id;
+    mirror_region_set(x, y_wf, SPEC_W, hw);
 }

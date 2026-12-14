@@ -12,6 +12,7 @@ typedef struct {
     float   avg_db[SPEC_W];
     uint8_t wf[WF_ROWS][SPEC_W];      /* palette indices, ring */
     int     wf_head;
+    uint32_t wf_seq;                  /* rows pushed so far (the screen mirror scrolls by the difference) */
     float   ref_db, range_db;         /* top of scale and span (stock "FFT scale") */
     int     marker_x;                 /* tuned-frequency marker column, -1 none */
     float   avg_k;                    /* averaging factor (stock "FFT ave") */

@@ -6,6 +6,7 @@
 #define GFX_H
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 typedef uint32_t gfx_color_t;                 /* 0xRRGGBB */
 #define RGB(r,g,b) ((gfx_color_t)(((r) << 16) | ((g) << 8) | (b)))
@@ -24,6 +25,12 @@ extern const gfx_font_t font_title, font_sub;  /* splash glyphs only */
 typedef void (*gfx_row_fn)(int row, uint8_t *rgb, int w, void *ctx);
 
 void gfx_init(void);
+/* Screen mirror (ui/mirror.c): called with each strip after it is rendered. */
+typedef void (*gfx_tap_fn)(int x, int y, int w, int h, const uint8_t *rgb);
+extern gfx_tap_fn gfx_tap;
+/* true: render and hand strips to the tap only, leave the panel as it is
+ * (used to resend the whole screen to the PC without the panel flashing) */
+void gfx_mirror_only(bool on);
 void gfx_rows(int x, int y, int w, int h, gfx_row_fn fn, void *ctx);
 void gfx_fill(int x, int y, int w, int h, gfx_color_t c);
 int  gfx_text(int x, int y, const gfx_font_t *f, const char *s, gfx_color_t fg, gfx_color_t bg);

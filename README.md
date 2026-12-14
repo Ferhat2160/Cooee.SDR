@@ -86,6 +86,12 @@ Bureau of Meteorology's current schedule.
 - **USB audio (UAC1):** two streams, 16 kHz receiver audio and 160 kHz stereo I/Q, for
   SDR programs on the PC. Turn it on in the HARD menu, or for one boot with the
   `usbaudio` command.
+- **Screen on a PC:** a third serial port ("Cooee SDR screen") sends a copy of the
+  screen to `web/index.html`, a page for Chrome or Edge (Web Serial). Click on the copy to
+  touch the screen; use the mouse wheel, the arrow keys or the on-page buttons for the
+  knobs. Open the page from the file, from `localhost` or over HTTPS, then press
+  Connect and choose the screen port. The radio's own screen keeps working as usual.
+  On the bench, the screen copy arrives complete; browser input is host-tested only.
 - **Firmware update:** `make dfu` puts the running radio into the ROM DFU bootloader,
   and `make flash-dfu` writes the new firmware. No buttons needed.
 
@@ -151,6 +157,7 @@ ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, 
 decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, Horus, APRS, AIS, POCSAG, SSTV,
             LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
+web/        screen-mirror page for the browser (index.html) and its decoder test
 tools/      filter design, font generation, Unicorn boot test
 third_party/  pinned copies: ft8_lib, TinyUSB, CMSIS (see third_party/VERSIONS.txt)
 docs/       verified stock findings, roadmap, bench bring-up guide

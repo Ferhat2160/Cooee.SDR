@@ -61,6 +61,7 @@ SECTIONS
   ASSERT(ADDR(.d2_dma) + SIZEOF(.d2_dma) <= ORIGIN(D2SRAM) + 256K, "DMA buffers past the non-cacheable MPU region")
   /* bulk working buffers (FFT etc.): CPU only; past 256K they are cached */
   .d2_ram (NOLOAD) : { . = ALIGN(8); *(.d2_ram) *(.d2_ram*) . = ALIGN(8); } >D2SRAM
+  .d3_ram (NOLOAD) : { . = ALIGN(8); *(.d3_ram) *(.d3_ram*) . = ALIGN(8); } >D3SRAM   /* screen mirror (CPU only) */
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }
