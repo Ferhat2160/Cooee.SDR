@@ -1153,6 +1153,7 @@ int main(void)
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
     rtt_printf("%s\n", clock_report());
     rtt_printf("%s\n", fault_report());
+    if (board_off_report()) rtt_printf("%s\n", board_off_report());
     rtt_printf("boot: DFU check read PA1 %s (0 = knob held)\n", dfu_boot_pa1_reads());
 
     /* clock from the RTC (stock keeps it on LSE + backup battery) */

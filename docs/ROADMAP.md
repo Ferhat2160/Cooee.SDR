@@ -31,7 +31,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   jitter filter as stock; bench: coordinates correct
 - ✅ Backlight TIM4 CH3 62.5 kHz as stock; VISUAL brightness min/max, reduce/sleep timers
 - ✅ Encoders + knob buttons (ADC ladder on PA1, bench-verified), encoder reverse from settings
-- ✅ Power button: short = display off/on, hold = save settings + power off via PC6; with USB power the next press restarts (bench 2026-12-12)
+- ✅ Power button: short = display off/on, hold = save settings + power off as stock: MCU Standby,
+  woken by the button (bench 2026-12-14; releasing PC6 alone left the CPU running on the battery)
 - 🔶 S-meter in dBm: gain-compensated passband level with a bench offset; **not calibrated
   against a generator** (stock's band-dependent LNA GR correction −24/−7/−4.5 dB is applied)
 
