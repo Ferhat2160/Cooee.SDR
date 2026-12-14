@@ -158,6 +158,18 @@ int main(void)
         holdxy_ms(240, 150, 2100); CHECK(S.zoom == 4, "2 s hold again: 4x");
         holdxy_ms(240, 150, 2100); CHECK(S.zoom == 1, "2 s hold again: back to 1x");
     }
+    {   /* the frequency scale under the spectrum follows the tuning (it only moved on full redraws) */
+        static uint8_t before[LCD_H][LCD_W][3];
+        ui_draw(); memcpy(before, fb, sizeof fb);
+        ST.centre_hz += 7000; ui_draw();
+        int diff = 0;
+        for (int y = 0; y < LCD_H; ++y) for (int x = 0; x < LCD_W; ++x) diff += memcmp(before[y][x], fb[y][x], 3) != 0;
+        CHECK(diff > 50, "scale redrawn after a retune (%d pixels changed)", diff);
+        memcpy(before, fb, sizeof fb); ui_draw(); diff = 0;
+        for (int y = 0; y < LCD_H; ++y) for (int x = 0; x < LCD_W; ++x) diff += memcmp(before[y][x], fb[y][x], 3) != 0;
+        CHECK(diff == 0, "no redraw without a change (%d)", diff);
+        ST.centre_hz -= 7000; ui_draw();
+    }
     {   /* battery: tap shows the voltage for 2 s, FLT box narrows meanwhile */
         ST.batt_mv = 4123; ST.batt_pct = 90;
         settings_t before = S;

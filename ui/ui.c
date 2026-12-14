@@ -511,6 +511,10 @@ static void draw_main_content(bool all)
         s_dec_dirty = true;
         s_spec_dirty = true;
     }
+    /* the scale follows tuning and zoom (centre and Hz per column), not only full redraws */
+    static uint32_t sc_centre; static float sc_hpc;
+    if (!all && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc) && !sstv_layout()) draw_scale(ysc);
+    sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col;
     draw_info();
     if (sstv_layout()) {                              /* SSTV: picture + text instead of the panorama */
         if (all) gfx_fill(0, CONT_Y + INFO_H, 480, CONT_H - INFO_H, BG);
