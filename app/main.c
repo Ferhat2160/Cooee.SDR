@@ -102,6 +102,11 @@ static volatile int32_t s_out_peak;
 static volatile bool    s_tone;
 static int16_t  s_tone_tab[160];
 static uint32_t s_tone_ph;
+/* HARD > Haptic, audio: a "tap" added to the output, 2.5 kHz decaying in ~3 ms (160 kHz) */
+#define CLICK_N 1600
+static int16_t  s_click_tab[CLICK_N];
+static volatile uint32_t s_click_i = CLICK_N;    /* main sets 0 to start; the ISR counts up */
+static uint32_t s_flash_until;                   /* HARD > Haptic, flash: panel inverted until then */
 static volatile bool s_iq_log = true;
 
 /* settings: what the UI edits, what the hardware has, what FRAM has */
@@ -116,7 +121,7 @@ static volatile uint32_t s_clip_count;
 static volatile float s_pk250;
 static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g; }
 static char s_boot_fram[120], s_boot_clock[80];
-static bool s_clock_set;               /* UTC came from the RTC, the CLOCK menu or `make settime` */
+static bool s_clock_set;               /* UTC came from the RTC, HARD > Set Clock or `make settime` */
 static uint32_t s_rtc_synced_at;       /* board_millis() of the last FT8 write-back check, 0 = never */
 
 void app_tick_1khz(void) { utc_tick_1khz(); }
@@ -211,6 +216,13 @@ void app_sai_block(const int16_t *iq, int16_t *out, uint32_t frames)
             out[2 * i] = out[2 * i + 1] = s_tone_tab[s_tone_ph];
             if (++s_tone_ph == 160) s_tone_ph = 0;
         }
+    for (uint32_t i = 0, k = s_click_i; i < frames && k < CLICK_N; ++i, ++k) {
+        for (int c = 0; c < 2; ++c) {
+            int32_t v = out[2 * i + c] + s_click_tab[k];
+            out[2 * i + c] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        s_click_i = k + 1;
+    }
     int32_t op = s_out_peak;
     for (uint32_t i = 0; i < frames * 2; i += 4) { int32_t v = out[i] < 0 ? -out[i] : out[i]; if (v > op) op = v; }
     s_out_peak = op;
@@ -898,7 +910,7 @@ static void clock_warning(int dec)
 {
     if (s_clock_set || !(dec == DEC_FT8 || dec == DEC_FT4 || dec == DEC_WSPR)) return;
     ui_decode_line("Clock not set: no decodes until it is right");
-    ui_decode_line("Set it: make settime (USB) or the CLOCK menu");
+    ui_decode_line("Set it: make settime (USB) or HARD > Set Clock");
     rtt_printf("decoder: the clock is not set; FT8/FT4/WSPR need UTC to within ~1-2 s (make settime)\n");
 }
 
@@ -1106,7 +1118,7 @@ static void do_action(ui_action_t a)
         const int64_t DAY = 86400000;
         int64_t now = utc_now_ms(), t = now - now % DAY + (int64_t)a.arg * 1000;
         utc_set_ms(t); rtc_write_ms(t); s_clock_set = true;
-        rtt_printf("clock set from the CLOCK menu\n");
+        rtt_printf("clock set from HARD > Set Clock\n");
         break; }
     case UIA_CLEAR_DECODES: break;
     case UIA_SAVE_NOW: save_settings("volume knob held"); break;
@@ -1316,6 +1328,8 @@ int main(void)
     fe_init();
     msi001_init();
     for (int i = 0; i < 160; ++i) s_tone_tab[i] = (int16_t)(16384.0f * sinf(6.2831853f * (float)i / 160.0f));
+    for (int i = 0; i < CLICK_N; ++i)
+        s_click_tab[i] = (int16_t)(8000.0f * sinf(6.2831853f * 2500.0f * (float)i / 160000.0f) * expf(-(float)i / 480.0f));
     rx_init(&s_rx);
     aout_init(&s_aout);
     s_aout.agc_bypass = 1;
@@ -1569,6 +1583,13 @@ int main(void)
                 was_down = down;
             }
         }
+
+        /* HARD > Haptic: a tap on a button clicks and/or flashes (inverts) the screen */
+        if (ui_take_haptic() && !lcd_off) {
+            if (s_set.haptic & 1) s_click_i = 0;
+            if (s_set.haptic & 2) { if (!s_flash_until) ili9488_invert(true); s_flash_until = (now_ms + 60u) | 1u; }
+        }
+        if (s_flash_until && (int32_t)(now_ms - s_flash_until) >= 0) { ili9488_invert(false); s_flash_until = 0; }
 
         /* backlight: dim after REDUCE TIME, off after SLEEP TIME if LCD SLEEP (stock VISUAL) */
         if (!lcd_off) {

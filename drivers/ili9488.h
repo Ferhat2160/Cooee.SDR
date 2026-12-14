@@ -22,4 +22,5 @@ void lcd_bus_pixels_end(void);                            /* wait for completion
 void ili9488_init(void);
 void ili9488_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);  /* inclusive, then RAMWR */
 void ili9488_sleep(bool on);
+void ili9488_invert(bool on);          /* display inversion (INVON/INVOFF): the whole screen at once, no redraw */
 #endif

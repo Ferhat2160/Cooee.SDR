@@ -46,3 +46,5 @@ void ili9488_sleep(bool on)
     if (on) { lcd_bus_cmd(0x28, 0, 0); lcd_bus_cmd(0x10, 0, 0); }
     else    { lcd_bus_cmd(0x11, 0, 0); lcd_bus_delay_ms(120); lcd_bus_cmd(0x29, 0, 0); }
 }
+
+void ili9488_invert(bool on) { lcd_bus_cmd(on ? 0x21 : 0x20, 0, 0); }

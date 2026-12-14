@@ -136,10 +136,29 @@ int main(void)
     CHECK(a.kind == UIA_SAVE_MEM && a.arg == 2, "long press saves M3 (%d %ld)", a.kind, (long)a.arg);
     ui_encoders(1, 0); ui_draw(); ppm("band2");
     tapxy(440, 290);
-    a = holdxy(40, 290); CHECK(a.kind == UIA_NONE && ui_in_menu(), "long HARD -> CLOCK"); ppm("clock");
-    tapxy(8 + 40, 70 + 22 + 25); ui_encoders(0, 3);
-    a = tapxy(8 + 3 * 94 + 40, 70 + 22 + 25);
-    CHECK(a.kind == UIA_SET_CLOCK && a.arg == 7 * 3600 + 15 * 60 + 9, "clock set action (%ld)", (long)a.arg);
+    a = holdxy(40, 290); CHECK(a.kind == UIA_NONE && !ui_in_menu(), "long HARD does nothing now");
+    /* HARD > Set Clock: the CLOCK screen; arrows above / below each field */
+    tapxy(40, 290);
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25); CHECK(ui_in_menu(), "Set Clock opens the CLOCK screen"); ppm("clock");
+    for (int i = 0; i < 3; ++i) tapxy(16 + 45, 70 + 26 + 20);           /* hours up x3: 04 -> 07 */
+    tapxy(16 + 108 + 45, 70 + 26 + 104 + 20);                          /* minutes down: 15 -> 14 */
+    ui_encoders(0, 1);                                                  /* knob on minutes: back to 15 */
+    for (int i = 0; i < 10; ++i) tapxy(16 + 216 + 45, 70 + 26 + 104 + 20);   /* seconds down x10: 09 -> 59 (wraps) */
+    ui_take_haptic();
+    a = tapxy(352 + 58, 70 + 26 + 25);                                  /* Set */
+    CHECK(a.kind == UIA_SET_CLOCK && a.arg == 7 * 3600 + 15 * 60 + 59, "clock set action (%ld)", (long)a.arg);
+    CHECK(ui_in_menu() && ui_take_haptic(), "Set returns to HARD (a button: haptic)");
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25);                     /* CLOCK again, Back: no action */
+    a = tapxy(352 + 58, 70 + 26 + 104 - 6 + 25); CHECK(a.kind == UIA_NONE && ui_in_menu(), "Back");
+    /* HARD > Haptic: a tap steps Off -> Audio -> Flash -> Both -> Off */
+    CHECK(S.haptic == HAPTIC_OFF, "Haptic default off");
+    static const uint8_t HS[] = { HAPTIC_AUDIO, HAPTIC_FLASH, HAPTIC_BOTH, HAPTIC_OFF };
+    for (int i = 0; i < 4; ++i) { tapxy(8 + 94 + 40, 70 + 22 + 2 * 56 + 25); CHECK(S.haptic == HS[i], "Haptic step %d: %d", i, S.haptic); }
+    ui_take_haptic(); tapxy(8 + 4 * 94 + 40, 70 + 22 + 2 * 56 + 25);   /* no tile there */
+    CHECK(!ui_take_haptic(), "no haptic for a tap on nothing");
+    tapxy(8 + 40, 70 + 22 + 25); CHECK(ui_take_haptic(), "haptic for a tile");
+    tapxy(8 + 40, 70 + 22 + 25);                                        /* EN1 reverse back off */
+    ppm("hard_haptic");
     ui_knob_button(1, UIB_SHORT);
 
     /* frequency keypad: 14.074 MHz */

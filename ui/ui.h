@@ -84,4 +84,6 @@ extern const uint32_t ui_steps[7];
 const char *ui_mode_name(int dm);
 /* hit regions for tests */
 bool ui_in_menu(void);
+/* a tap hit a button since the last call (for the HARD > Haptic feedback) */
+bool ui_take_haptic(void);
 #endif

@@ -62,7 +62,9 @@ static char   s_dec[DEC_LINES][56];
 static int    s_ndec;
 static bool   s_dec_dirty = true, s_full = true, s_content_dirty = true, s_spec_dirty;
 static char   s_keys[16];                    /* keypad entry */
-static int    s_clock[3];                    /* CLOCK menu: h, m, s */
+static int    s_clock[3];                    /* CLOCK screen: h, m, s */
+static int    s_clock_f;                     /* CLOCK screen: the field the volume knob sets */
+static bool   s_haptic;                      /* a tap hit a button (ui_take_haptic) */
 
 /* touch / long press */
 static bool     s_down;
@@ -102,8 +104,8 @@ typedef enum { T_TOGGLE, T_INT, T_ENUM, T_ACTION, T_MODESEL, T_DECODER, T_MEM } 
 typedef struct {
     const char *label;
     tkind_t kind;
-    uint8_t  sz;                 /* 1 u8, 2 s8, 3 u16, 4 s32, 5 int (ext) */
-    size_t   off;                /* offset in settings_t (or index into ext) */
+    uint8_t  sz;                 /* 1 u8, 2 s8, 3 u16, 4 s32 */
+    size_t   off;                /* offset in settings_t */
     int32_t  mn, mx, step;
     const char *const *names;    /* T_ENUM / T_TOGGLE labels */
     const char *unit;
@@ -121,6 +123,8 @@ static const char *const NBC[]   = { "1", "2", "3", "4" };
 static const char *const BAUDN[] = { "45.45", "50", "75" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
 
+#define ACT_CLOCK 1000                   /* T_ACTION in the UI only: open the CLOCK screen */
+static const char *const HAPN[] = { "Off", "Audio", "Flash", "Both" };
 static const tile_t T_HARD[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
     { "EN2 reverse", T_TOGGLE, 1, F(enc2_rev), 0, 1, 1, ONOFF, NULL, 0 },
@@ -133,6 +137,8 @@ static const tile_t T_HARD[] = {
     { "MIX/MIX2 GR", T_TOGGLE, 1, F(mix_gr), 0, 1, 1, ONOFF, NULL, 0 },
     { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
     { "USB audio",   T_TOGGLE, 1, F(usb_audio), 0, 1, 1, ONOFF, NULL, 0 },
+    { "Haptic",      T_ENUM,   1, F(haptic), 0, HAPTIC_COUNT - 1, 1, HAPN, NULL, 0 },   /* a tap steps through */
+    { "Set Clock",   T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_CLOCK },
 };
 static const tile_t T_AUDIO[] = {
     { "NB",          T_TOGGLE, 1, F(nb_on), 0, 1, 1, ONOFF, NULL, 0 },
@@ -178,12 +184,6 @@ static const tile_t T_MODE[] = {
     { "RTTY shift", T_ENUM, 1, F(rtty_shift_i), 0, 4, 1, SHIFTN, NULL, 0 },
     { "RTTY reverse", T_TOGGLE, 1, F(rtty_rev), 0, 1, 1, ONOFF, NULL, 0 },
 };
-static const tile_t T_CLOCKM[] = {
-    { "Hour",   T_INT, 5, 0, 0, 23, 1, NULL, "", 0 },
-    { "Minute", T_INT, 5, 1, 0, 59, 1, NULL, "", 0 },
-    { "Second", T_INT, 5, 2, 0, 59, 1, NULL, "", 0 },
-    { "SET (UTC)", T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, UIA_SET_CLOCK },
-};
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
                                               "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "M17" };
 static const char *const SONDEN[SONDE_COUNT] = { "RS41", "iMet-4", "C50" };
@@ -200,14 +200,12 @@ static const tile_t *tiles(view_t v, int *n)
     case V_AUDIO:  *n = (int)(sizeof T_AUDIO / sizeof T_AUDIO[0]); return T_AUDIO;
     case V_VISUAL: *n = (int)(sizeof T_VISUAL / sizeof T_VISUAL[0]); return T_VISUAL;
     case V_MODE:   *n = (int)(sizeof T_MODE / sizeof T_MODE[0]); return T_MODE;
-    case V_CLOCK:  *n = (int)(sizeof T_CLOCKM / sizeof T_CLOCKM[0]); return T_CLOCKM;
     default: *n = 0; return NULL;
     }
 }
 
 static int32_t tget(const tile_t *t)
 {
-    if (t->sz == 5) return s_clock[t->off];
     const uint8_t *p = (const uint8_t *)S + t->off;
     switch (t->sz) {
     case 1: return *p;
@@ -221,7 +219,6 @@ static void tset(const tile_t *t, int32_t v)
 {
     if (v < t->mn) v = t->mn;
     if (v > t->mx) v = t->mx;
-    if (t->sz == 5) { s_clock[t->off] = v; return; }
     uint8_t *p = (uint8_t *)S + t->off;
     switch (t->sz) {
     case 1: *p = (uint8_t)v; break;
@@ -267,8 +264,9 @@ static void draw_tile(view_t v, int i)
     if (i == s_sel) gfx_rect(x + 1, y + 1, TILE_W - 2, TILE_H - 2, GREEN);
     if (ti->kind == T_MODESEL || ti->kind == T_ACTION) {
         const char *lb = (ti->kind == T_MODESEL && ti->act == DM_AM) ? ui_am_name() : ti->label;
-        int w = gfx_text_width(&font_med, lb);
-        gfx_text(x + (TILE_W - w) / 2, y + 8, &font_med, lb, FG, TILE_BG);
+        const gfx_font_t *fn = gfx_text_width(&font_med, lb) <= TILE_W - 6 ? &font_med : &font_small;   /* "Set Clock" */
+        int w = gfx_text_width(fn, lb);
+        gfx_text(x + (TILE_W - w) / 2, y + (fn == &font_med ? 8 : 14), fn, lb, FG, TILE_BG);
         if (ti->kind == T_MODESEL) gfx_fill(x + 25, y + TILE_H - 8, TILE_W - 50, 3, active ? GREEN : RGB(40, 80, 40));
         return;
     }
@@ -378,6 +376,92 @@ static void draw_sondes(void)
         gfx_text(14, CONT_Y + 24 + 42 + 10 + i * (font_small.h + 6), &font_small, D[i], FG, BG);
     gfx_text(14, CONT_Y + 24 + 42 + 10 + SONDE_COUNT * (font_small.h + 6) + 4, &font_small,
              "Listen in NFM. Fixes show here and in the log.", GRID, BG);
+}
+
+/* ---------------------------------------------------------------- CLOCK screen
+ * HARD > Set Clock: hours, minutes, seconds (UTC), each with an up arrow above and a
+ * down arrow below; tap a value (or an arrow) to give it to the volume knob. Set
+ * writes the time and returns to HARD; Back returns without a change. */
+#define CLK_X(f)  (16 + (f) * 108)
+#define CLK_W     90
+#define CLK_UP_Y  (CONT_Y + 26)
+#define CLK_AR_H  44
+#define CLK_V_Y   (CLK_UP_Y + CLK_AR_H + 4)
+#define CLK_V_H   56
+#define CLK_DN_Y  (CLK_V_Y + CLK_V_H + 4)
+#define CLK_BX    352
+#define CLK_BW    116
+#define CLK_SET_Y CLK_UP_Y
+#define CLK_BACK_Y (CLK_DN_Y - 6)
+#define CLK_BH    (CLK_AR_H + 6)
+static const int CLK_MAX[3] = { 24, 60, 60 };
+
+static void tri(int cx, int y, int h, bool up, gfx_color_t c)   /* filled triangle, apex up or down */
+{
+    for (int r = 0; r < h; ++r) {
+        int w = 1 + 2 * (up ? r : h - 1 - r);
+        gfx_fill(cx - w / 2, y + r, w, 1, c);
+    }
+}
+static void draw_clock_field(int f)
+{
+    int x = CLK_X(f);
+    gfx_fill(x, CLK_UP_Y, CLK_W, CLK_AR_H, TILE_BG); gfx_rect(x, CLK_UP_Y, CLK_W, CLK_AR_H, GRID);
+    tri(x + CLK_W / 2, CLK_UP_Y + 10, 24, true, FG);
+    gfx_fill(x, CLK_DN_Y, CLK_W, CLK_AR_H, TILE_BG); gfx_rect(x, CLK_DN_Y, CLK_W, CLK_AR_H, GRID);
+    tri(x + CLK_W / 2, CLK_DN_Y + 10, 24, false, FG);
+    bool sel = f == s_clock_f;
+    gfx_fill(x, CLK_V_Y, CLK_W, CLK_V_H, BG);
+    gfx_rect(x, CLK_V_Y, CLK_W, CLK_V_H, sel ? GREEN : GRID);
+    if (sel) gfx_rect(x + 1, CLK_V_Y + 1, CLK_W - 2, CLK_V_H - 2, GREEN);
+    char t[4]; snprintf(t, sizeof t, "%02d", s_clock[f]);
+    gfx_text(x + (CLK_W - gfx_text_width(&font_big, t)) / 2, CLK_V_Y + (CLK_V_H - font_big.h) / 2, &font_big, t, FREQ_C, BG);
+}
+static void clock_button(int y, const char *lb)
+{
+    gfx_fill(CLK_BX, y, CLK_BW, CLK_BH, TILE_BG); gfx_rect(CLK_BX, y, CLK_BW, CLK_BH, GRID);
+    gfx_text(CLK_BX + (CLK_BW - gfx_text_width(&font_med, lb)) / 2, y + (CLK_BH - font_med.h) / 2, &font_med, lb, FG, TILE_BG);
+}
+static void draw_clock(void)
+{
+    title("SET CLOCK (UTC)");
+    for (int f = 0; f < 3; ++f) draw_clock_field(f);
+    for (int f = 0; f < 2; ++f) {                        /* the colons */
+        int cx = CLK_X(f) + CLK_W + 9;
+        gfx_fill(cx - 2, CLK_V_Y + 18, 5, 5, FG); gfx_fill(cx - 2, CLK_V_Y + 34, 5, 5, FG);
+    }
+    clock_button(CLK_SET_Y, "Set");
+    clock_button(CLK_BACK_Y, "Back");
+    gfx_text(CLK_BX, CLK_SET_Y + CLK_BH + 8, &font_small, "Knob: the", GRID, BG);
+    gfx_text(CLK_BX, CLK_SET_Y + CLK_BH + 8 + font_small.h, &font_small, "green field", GRID, BG);
+}
+static void clock_step(int f, int d)
+{
+    s_clock[f] = ((s_clock[f] + d) % CLK_MAX[f] + CLK_MAX[f]) % CLK_MAX[f];
+}
+static ui_action_t tap_clock(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (x >= CLK_BX && x < CLK_BX + CLK_BW) {
+        if (y >= CLK_SET_Y && y < CLK_SET_Y + CLK_BH) {
+            a.kind = UIA_SET_CLOCK; a.arg = s_clock[0] * 3600 + s_clock[1] * 60 + s_clock[2];
+        } else if (!(y >= CLK_BACK_Y && y < CLK_BACK_Y + CLK_BH)) return a;
+        s_haptic = true;
+        s_view = V_HARD; s_sel = -1; s_content_dirty = true;
+        return a;
+    }
+    for (int f = 0; f < 3; ++f) {
+        if (x < CLK_X(f) || x >= CLK_X(f) + CLK_W) continue;
+        int d = (y >= CLK_UP_Y && y < CLK_UP_Y + CLK_AR_H) ? 1 : (y >= CLK_DN_Y && y < CLK_DN_Y + CLK_AR_H) ? -1 : 0;
+        if (!d && !(y >= CLK_V_Y && y < CLK_V_Y + CLK_V_H)) return a;
+        s_haptic = true;
+        int old = s_clock_f; s_clock_f = f;
+        if (d) clock_step(f, d);
+        if (old != f) draw_clock_field(old);
+        draw_clock_field(f);
+        return a;
+    }
+    return a;
 }
 
 /* ---------------------------------------------------------------- SSTV picture
@@ -725,7 +809,7 @@ static void draw_content(void)
     case V_AUDIO:  title("AUDIO SETTING"); break;
     case V_VISUAL: title("VISUAL SETTING"); break;
     case V_MODE:   title("SELECT MODE"); break;
-    case V_CLOCK:  title("CLOCK SETTING (UTC)"); break;
+    case V_CLOCK:  draw_clock(); return;
     case V_BAND: {
         char t[32]; snprintf(t, sizeof t, "BAND PAGE %d OF %d", s_band_page + 1, (int)(SET_NMEM / 10));
         title(t);
@@ -829,6 +913,7 @@ static void go(view_t v)
     if (s_view == V_CLOCK) {
         int64_t t = ST->utc_ms / 1000;
         s_clock[0] = (int)((t / 3600) % 24); s_clock[1] = (int)((t / 60) % 60); s_clock[2] = (int)(t % 60);
+        s_clock_f = 0;
     }
     if (s_view == V_BAND) s_band_page = 0;
     if (s_view == V_KEYPAD) s_keys[0] = 0;
@@ -855,10 +940,14 @@ static ui_action_t tap_menu(int x, int y)
     int n; const tile_t *t = tiles(s_view, &n);
     int i = hit_tile(x, y, n);
     if (i < 0) return a;
+    s_haptic = true;
     const tile_t *ti = &t[i];
     int old = s_sel; s_sel = i;
     switch (ti->kind) {
     case T_TOGGLE: tset(ti, !tget(ti)); break;
+    case T_ENUM:
+        if (ti->off == F(haptic)) tset(ti, (tget(ti) + 1) % HAPTIC_COUNT);   /* Off -> Audio -> Flash -> Both */
+        break;
     case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */
     case T_MODESEL: {
         if (ti->act == DM_AM && S->mode == DM_AM) settings_am_toggle(S);   /* AM <-> AM BC */
@@ -866,7 +955,7 @@ static ui_action_t tap_menu(int x, int y)
         s_content_dirty = true;                  /* active bars on several tiles */
         break; }
     case T_ACTION:
-        if (ti->act == UIA_SET_CLOCK) { a.kind = UIA_SET_CLOCK; a.arg = s_clock[0] * 3600 + s_clock[1] * 60 + s_clock[2]; }
+        if (ti->act == ACT_CLOCK) { go(V_CLOCK); return a; }
         break;
     default: break;
     }
@@ -887,6 +976,7 @@ static ui_action_t tap_keypad(int x, int y)
     for (int i = 0; i < 16; ++i) {
         int kx, ky, w, h; key_rect(i, &kx, &ky, &w, &h);
         if (x < kx || x >= kx + w || y < ky || y >= ky + h) continue;
+        s_haptic = true;
         size_t n = strlen(s_keys);
         const char *k = KEYS[i];
         if (!strcmp(k, "X")) { go(V_KEYPAD); return a; }
@@ -912,6 +1002,7 @@ static ui_action_t tap(int x, int y)
     ui_action_t a = { UIA_NONE, 0 };
     if (s_view == V_SSTV) { s_view = V_MAIN; ui_full_redraw(); return a; }
     if (y >= BTN_Y) {                                    /* bottom buttons */
+        s_haptic = true;
         int b = x / BTN_W;
         if (b == 0) go(V_HARD); else if (b == 1) go(V_AUDIO); else if (b == 2) go(V_VISUAL);
         else if (b == 3) S->nr_on ^= 1; else if (b == 4) go(V_MODE); else if (b == 5) go(V_BAND);
@@ -920,6 +1011,7 @@ static ui_action_t tap(int x, int y)
     if (y < TOP_H) {                                     /* indicator boxes */
         for (int e = E_SQL; e <= E_FLT; ++e) {
             if (x < s_ind_x[e] || x >= s_ind_x[e] + s_ind_w[e]) continue;
+            s_haptic = true;
             switch (e) {
             case E_SQL: S->sql_on ^= 1; break;
             case E_NB:  S->nb_on ^= 1; break;
@@ -936,6 +1028,7 @@ static ui_action_t tap(int x, int y)
         return a;
     }
     if (y < CONT_Y) {
+        s_haptic = true;
         if (x < SM_X + SM_W) go(V_HARD);                 /* stock: signal level -> HARD */
         else if (x < ICON_X) go(V_KEYPAD);              /* stock: frequency -> direct entry */
         else S->out = (uint8_t)((S->out + 2) % 3);       /* output icon cycles */
@@ -957,13 +1050,16 @@ static ui_action_t tap(int x, int y)
         return a; }
     case V_BAND: {
         int i = hit_tile(x, y, 10);
+        if (i >= 0) s_haptic = true;
         if (i >= 0 && S->mem[s_band_page * 10 + i].used) { a.kind = UIA_RECALL_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
         return a; }
     case V_KEYPAD: return tap_keypad(x, y);
+    case V_CLOCK: return tap_clock(x, y);
     case V_DECODER:
         for (int i = 0; i < DEC_COUNT; ++i) {
             int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
             if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
+            s_haptic = true;
             if (i == DEC_SONDE) { s_view = V_SONDE; s_content_dirty = true; break; }   /* choose the type first */
             S->decoder = (uint8_t)i;
             back_to_mode();
@@ -974,6 +1070,7 @@ static ui_action_t tap(int x, int y)
         for (int i = 0; i <= SONDE_BACK; ++i) {
             int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
             if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
+            s_haptic = true;
             if (i == SONDE_BACK) { s_view = V_DECODER; s_content_dirty = true; break; }
             S->decoder = DEC_SONDE; S->sonde_type = (uint8_t)i;
             back_to_mode();
@@ -996,10 +1093,9 @@ static bool in_spectrum(int x, int y)            /* main view, spectrum + scale 
 static ui_action_t long_press(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
-    if (y >= BTN_Y && x < BTN_W) { s_view = V_MAIN; go(V_CLOCK); return a; }       /* stock: long HARD -> CLOCK */
     if (s_view == V_BAND && y >= CONT_Y && y < BTN_Y) {
         int i = hit_tile(x, y, 10);
-        if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
+        if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; s_haptic = true; }
         return a;
     }
     if (in_spectrum(x, y)) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }  /* 1x 2x 4x */
@@ -1025,6 +1121,8 @@ ui_action_t ui_touch(int x, int y, bool down)
 
 void ui_tick(void) {}
 
+bool ui_take_haptic(void) { bool h = s_haptic; s_haptic = false; return h; }
+
 ui_action_t ui_encoders(int dt, int dv)
 {
     ui_action_t a = { UIA_NONE, 0 };
@@ -1038,7 +1136,10 @@ ui_action_t ui_encoders(int dt, int dv)
         return a;
     }
     if (dv) {
-        if (s_view == V_DECODER) {                     /* step through the decoders */
+        if (s_view == V_CLOCK) {                       /* the green field */
+            clock_step(s_clock_f, dv > 0 ? 1 : -1);
+            draw_clock_field(s_clock_f);
+        } else if (s_view == V_DECODER) {              /* step through the decoders */
             int old = S->decoder;
             S->decoder = (uint8_t)((S->decoder + DEC_COUNT + (dv > 0 ? 1 : -1)) % DEC_COUNT);
             draw_decbtn(old); draw_decbtn(S->decoder);

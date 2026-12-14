@@ -25,6 +25,8 @@ enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC
        DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17, DEC_COUNT };
 /* radiosonde type for DEC_SONDE (SONDE screen) */
 enum { SONDE_RS41 = 0, SONDE_IMET4, SONDE_C50, SONDE_COUNT };
+/* touch feedback (HARD > Haptic): bit 0 a click in the audio, bit 1 a screen flash */
+enum { HAPTIC_OFF = 0, HAPTIC_AUDIO, HAPTIC_FLASH, HAPTIC_BOTH, HAPTIC_COUNT };
 enum { AGC_OFF = 0, AGC_FAST, AGC_MEDIUM, AGC_SLOW, AGC_LONG, AGC_COUNT };
 enum { OUT_HP = 0, OUT_SPK, OUT_BOTH };
 
@@ -85,6 +87,7 @@ typedef struct {
     int16_t  am_alt_lo, am_alt_hi; /* edges of the preset not in use */
     uint8_t  am_fixed;             /* 1: the old 0..4500 AM edges have been repaired (load) */
     uint8_t  sonde_type;           /* SONDE_*: the radiosonde the SONDE decoder listens for */
+    uint8_t  haptic;               /* HAPTIC_*: feedback for a tap on a button (default off) */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
