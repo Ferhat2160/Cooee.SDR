@@ -48,7 +48,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV } view_t;
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER } view_t;
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
@@ -321,6 +321,27 @@ static void draw_keypad(void)
         int tw = gfx_text_width(&font_med, KEYS[i]);
         gfx_text(x + (w - tw) / 2, y + 8, &font_med, KEYS[i], (i % 4 == 3) ? TILE_LBL : FG, TILE_BG);
     }
+}
+
+/* ---------------------------------------------------------------- decoder choice
+ * The Decoder tile (MODE) opens this: one button per decoder, 4 x 4 like the
+ * keypad. A tap selects and goes back to MODE; the volume knob steps through. */
+static void dec_rect(int i, int *x, int *y, int *w, int *h) { key_rect(i, x, y, w, h); }
+static void draw_decbtn(int i)
+{
+    int x, y, w, h; dec_rect(i, &x, &y, &w, &h);
+    const char *lb = i == DEC_OFF ? "None" : DECN[i];
+    bool on = S->decoder == i;
+    gfx_fill(x, y, w, h, TILE_BG);
+    gfx_rect(x, y, w, h, on ? GREEN : GRID);
+    int tw = gfx_text_width(&font_med, lb);
+    gfx_text(x + (w - tw) / 2, y + 6, &font_med, lb, FG, TILE_BG);
+    gfx_fill(x + 30, y + h - 6, w - 60, 3, on ? GREEN : RGB(40, 80, 40));
+}
+static void draw_decoders(void)
+{
+    title("SELECT DECODER");
+    for (int i = 0; i < DEC_COUNT; ++i) draw_decbtn(i);
 }
 
 /* ---------------------------------------------------------------- SSTV picture
@@ -648,7 +669,7 @@ static void draw_buttons(void)
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
         bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
-                  (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && s_view == V_MODE) || (i == 5 && s_view == V_BAND);
+                  (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && (s_view == V_MODE || s_view == V_DECODER)) || (i == 5 && s_view == V_BAND);
         int x = i * BTN_W;
         gfx_fill(x + 1, BTN_Y, BTN_W - 2, BTN_H, on ? BTN_ON : BTN_BG);
         gfx_rect(x + 1, BTN_Y, BTN_W - 2, BTN_H, RGB(170, 175, 190));
@@ -675,6 +696,7 @@ static void draw_content(void)
         for (int i = 0; i < 10; ++i) draw_mem(s_band_page * 10 + i);
         return; }
     case V_KEYPAD: draw_keypad(); return;
+    case V_DECODER: draw_decoders(); return;
     default: return;
     }
     int n; tiles(s_view, &n);
@@ -800,7 +822,7 @@ static ui_action_t tap_menu(int x, int y)
     int old = s_sel; s_sel = i;
     switch (ti->kind) {
     case T_TOGGLE: tset(ti, !tget(ti)); break;
-    case T_DECODER: S->decoder = (uint8_t)((S->decoder + 1) % DEC_COUNT); break;
+    case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */
     case T_MODESEL: {
         if (ti->act == DM_AM && S->mode == DM_AM) settings_am_toggle(S);   /* AM <-> AM BC */
         S->mode = (uint8_t)ti->act;
@@ -894,6 +916,17 @@ static ui_action_t tap(int x, int y)
         if (i >= 0 && S->mem[s_band_page * 10 + i].used) { a.kind = UIA_RECALL_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
         return a; }
     case V_KEYPAD: return tap_keypad(x, y);
+    case V_DECODER:
+        for (int i = 0; i < DEC_COUNT; ++i) {
+            int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
+            if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
+            S->decoder = (uint8_t)i;
+            s_view = V_MODE; s_content_dirty = true;     /* back to MODE: its Decoder tile shows the choice */
+            int n; const tile_t *t = tiles(V_MODE, &n);
+            for (int k = 0; k < n; ++k) if (t[k].kind == T_DECODER) s_sel = k;
+            break;
+        }
+        return a;
     default: return tap_menu(x, y);
     }
 }
@@ -952,7 +985,11 @@ ui_action_t ui_encoders(int dt, int dv)
         return a;
     }
     if (dv) {
-        if (s_view == V_MAIN || s_view == V_BAND || s_sel < 0) {
+        if (s_view == V_DECODER) {                     /* step through the decoders */
+            int old = S->decoder;
+            S->decoder = (uint8_t)((S->decoder + DEC_COUNT + (dv > 0 ? 1 : -1)) % DEC_COUNT);
+            draw_decbtn(old); draw_decbtn(S->decoder);
+        } else if (s_view == V_MAIN || s_view == V_BAND || s_sel < 0) {
             int v = S->volume + dv; S->volume = (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
         } else {
             int n; const tile_t *t = tiles(s_view, &n);

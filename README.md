@@ -42,7 +42,8 @@ on air. `docs/ROADMAP.md` has the full status.
   settings and power off.
 
 ### Decoders
-Select a decoder with the **Decoder** tile in the MODE menu. Decoded text and
+Select a decoder with the **Decoder** tile in the MODE menu: it opens a screen with
+one button per decoder (and **None**); tap one to choose it. Decoded text and
 positions appear on the screen and in the USB log.
 
 | Decoder | What it receives | Status |

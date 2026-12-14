@@ -100,7 +100,14 @@ int main(void)
     tapxy(200, 290); ppm("visual"); tapxy(200, 290);
     tapxy(360, 290); ppm("mode");
     tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); CHECK(S.decoder == DEC_FT4, "Decoder cycles FT8 -> FT4");
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+    CHECK(S.decoder == DEC_FT8 && ui_in_menu(), "Decoder tile opens the decoder choice, no change"); ppm("decoders");
+    tapxy(10 + 2 * 116 + 55, 70 + 24 + 3 * 42 + 20);         /* row 4, column 3: index 14 = WEFAX */
+    CHECK(S.decoder == DEC_WEFAX, "decoder button selects directly (%d)", S.decoder);
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);               /* back on MODE: open it again */
+    ui_encoders(0, 1); CHECK(S.decoder == DEC_M17, "volume knob steps to the next decoder");
+    tapxy(10 + 55, 70 + 24 + 20); CHECK(S.decoder == DEC_OFF, "None");
+    S.decoder = DEC_FT4;
     {   /* AM tile: first tap selects AM (broadcast preset), taps in AM swap the presets */
         const int ax = 8 + 2 * 94 + 40, ay = 70 + 22 + 25;
         tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile: AM BC (0..6000)");

@@ -224,8 +224,9 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
 - `qth LOCATOR` (console, saved) sets home for range/bearing/elevation.
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
-- MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR → SONDE → HORUS →
-  APRS → AIS → POCSAG → SSTV → MESH → NAVTEX → WEFAX → M17;
+- MODE menu "Decoder" tile opens SELECT DECODER: one button each for None, CW, RTTY,
+  FT8, FT4, WSPR, SONDE, HORUS, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
+  chooses and returns to MODE (the volume knob steps through them there);
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)
