@@ -48,7 +48,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER } view_t;
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE } view_t;
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
@@ -186,6 +186,12 @@ static const tile_t T_CLOCKM[] = {
 };
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
                                               "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "M17" };
+static const char *const SONDEN[SONDE_COUNT] = { "RS41", "iMet-4", "C50" };
+static const char *dec_name(void)                /* the decoder as shown: SONDE shows its type */
+{
+    if (S->decoder == DEC_SONDE && S->sonde_type < SONDE_COUNT) return SONDEN[S->sonde_type];
+    return DECN[S->decoder];
+}
 
 static const tile_t *tiles(view_t v, int *n)
 {
@@ -244,7 +250,7 @@ static void tile_value(const tile_t *t, char *b, size_t n)
         if (t->unit && t->unit[0]) snprintf(b, n, "%ld %s", (long)v, t->unit); else snprintf(b, n, "%ld", (long)v);
         if (t->off == F(reduce_time) || t->off == F(sleep_time)) { if (v == 0) snprintf(b, n, "OFF"); }
         break;
-    case T_DECODER: snprintf(b, n, "%s", DECN[S->decoder]); break;
+    case T_DECODER: snprintf(b, n, "%s", dec_name()); break;
     default: b[0] = 0; break;
     }
 }
@@ -325,7 +331,8 @@ static void draw_keypad(void)
 
 /* ---------------------------------------------------------------- decoder choice
  * The Decoder tile (MODE) opens this: one button per decoder, 4 x 4 like the
- * keypad. A tap selects and goes back to MODE; the volume knob steps through. */
+ * keypad. A tap selects and goes back to MODE; the volume knob steps through.
+ * SONDE opens a second screen (V_SONDE) to choose the radiosonde type. */
 static void dec_rect(int i, int *x, int *y, int *w, int *h) { key_rect(i, x, y, w, h); }
 static void draw_decbtn(int i)
 {
@@ -342,6 +349,35 @@ static void draw_decoders(void)
 {
     title("SELECT DECODER");
     for (int i = 0; i < DEC_COUNT; ++i) draw_decbtn(i);
+}
+
+/* SONDE types: one button each, a line about each below; Back returns to the
+ * decoder screen. A tap selects SONDE with that type and goes back to MODE. */
+#define SONDE_BACK SONDE_COUNT
+static void draw_sondebtn(int i)
+{
+    int x, y, w, h; dec_rect(i, &x, &y, &w, &h);
+    const char *lb = i == SONDE_BACK ? "Back" : SONDEN[i];
+    bool on = i < SONDE_COUNT && S->decoder == DEC_SONDE && S->sonde_type == i;
+    gfx_fill(x, y, w, h, TILE_BG);
+    gfx_rect(x, y, w, h, on ? GREEN : GRID);
+    int tw = gfx_text_width(&font_med, lb);
+    gfx_text(x + (w - tw) / 2, y + 6, &font_med, lb, FG, TILE_BG);
+    if (i < SONDE_COUNT) gfx_fill(x + 30, y + h - 6, w - 60, 3, on ? GREEN : RGB(40, 80, 40));
+}
+static void draw_sondes(void)
+{
+    static const char *const D[SONDE_COUNT] = {
+        "RS41    Vaisala, GFSK 4800 Bd, 400-406 MHz",
+        "iMet-4  InterMet, AFSK 1200 Bd, 400-406 MHz",
+        "C50     Meteolabor SRS-C50, AFSK 2400 Bd",
+    };
+    title("SELECT RADIOSONDE");
+    for (int i = 0; i <= SONDE_BACK; ++i) draw_sondebtn(i);
+    for (int i = 0; i < SONDE_COUNT; ++i)
+        gfx_text(14, CONT_Y + 24 + 42 + 10 + i * (font_small.h + 6), &font_small, D[i], FG, BG);
+    gfx_text(14, CONT_Y + 24 + 42 + 10 + SONDE_COUNT * (font_small.h + 6) + 4, &font_small,
+             "Listen in NFM. Fixes show here and in the log.", GRID, BG);
 }
 
 /* ---------------------------------------------------------------- SSTV picture
@@ -499,7 +535,7 @@ static void draw_info(void)
 {
     char b[48];
     char dec[16] = "";
-    if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", DECN[S->decoder], ST->decoder_busy ? " *" : "");
+    if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", dec_name(), ST->decoder_busy ? " *" : "");
     char step[12]; uint32_t st = ui_steps[S->step_i];
     if (st >= 1000) snprintf(step, sizeof step, "%lukHz", (unsigned long)(st / 1000)); else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
     snprintf(b, sizeof b, "x%d|%s|%s|%d|%.8s", S->zoom, step, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "");
@@ -669,7 +705,7 @@ static void draw_buttons(void)
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
         bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
-                  (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && (s_view == V_MODE || s_view == V_DECODER)) || (i == 5 && s_view == V_BAND);
+                  (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && (s_view == V_MODE || s_view == V_DECODER || s_view == V_SONDE)) || (i == 5 && s_view == V_BAND);
         int x = i * BTN_W;
         gfx_fill(x + 1, BTN_Y, BTN_W - 2, BTN_H, on ? BTN_ON : BTN_BG);
         gfx_rect(x + 1, BTN_Y, BTN_W - 2, BTN_H, RGB(170, 175, 190));
@@ -697,6 +733,7 @@ static void draw_content(void)
         return; }
     case V_KEYPAD: draw_keypad(); return;
     case V_DECODER: draw_decoders(); return;
+    case V_SONDE: draw_sondes(); return;
     default: return;
     }
     int n; tiles(s_view, &n);
@@ -837,6 +874,13 @@ static ui_action_t tap_menu(int x, int y)
     return a;
 }
 
+static void back_to_mode(void)                   /* from the decoder screens: MODE, its Decoder tile selected */
+{
+    s_view = V_MODE; s_content_dirty = true;
+    int n; const tile_t *t = tiles(V_MODE, &n);
+    for (int k = 0; k < n; ++k) if (t[k].kind == T_DECODER) s_sel = k;
+}
+
 static ui_action_t tap_keypad(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
@@ -920,10 +964,19 @@ static ui_action_t tap(int x, int y)
         for (int i = 0; i < DEC_COUNT; ++i) {
             int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
             if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
+            if (i == DEC_SONDE) { s_view = V_SONDE; s_content_dirty = true; break; }   /* choose the type first */
             S->decoder = (uint8_t)i;
-            s_view = V_MODE; s_content_dirty = true;     /* back to MODE: its Decoder tile shows the choice */
-            int n; const tile_t *t = tiles(V_MODE, &n);
-            for (int k = 0; k < n; ++k) if (t[k].kind == T_DECODER) s_sel = k;
+            back_to_mode();
+            break;
+        }
+        return a;
+    case V_SONDE:
+        for (int i = 0; i <= SONDE_BACK; ++i) {
+            int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
+            if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
+            if (i == SONDE_BACK) { s_view = V_DECODER; s_content_dirty = true; break; }
+            S->decoder = DEC_SONDE; S->sonde_type = (uint8_t)i;
+            back_to_mode();
             break;
         }
         return a;
@@ -989,6 +1042,12 @@ ui_action_t ui_encoders(int dt, int dv)
             int old = S->decoder;
             S->decoder = (uint8_t)((S->decoder + DEC_COUNT + (dv > 0 ? 1 : -1)) % DEC_COUNT);
             draw_decbtn(old); draw_decbtn(S->decoder);
+        } else if (s_view == V_SONDE) {                /* step through the types (selects SONDE) */
+            int old = S->decoder == DEC_SONDE ? S->sonde_type : -1;
+            S->sonde_type = (uint8_t)(old < 0 ? S->sonde_type : (S->sonde_type + SONDE_COUNT + (dv > 0 ? 1 : -1)) % SONDE_COUNT);
+            S->decoder = DEC_SONDE;
+            if (old >= 0) draw_sondebtn(old);
+            draw_sondebtn(S->sonde_type);
         } else if (s_view == V_MAIN || s_view == V_BAND || s_sel < 0) {
             int v = S->volume + dv; S->volume = (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
         } else {

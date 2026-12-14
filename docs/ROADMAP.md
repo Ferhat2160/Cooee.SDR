@@ -54,7 +54,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ CW (auto speed, optional auto pitch), RTTY (45.45/50/75 Bd, all shifts, reverse):
   host-tested; 🔶 on air
 - ✅ WSPR-2 (wsprd port, 100 % to −29 dB on the host, 143 KB static RAM); decodes on air
-- ✅ Balloon tracking: SONDE (Vaisala RS41 weather balloons, own 32 kHz I/Q tap) and HORUS (Horus Binary v1/v2 + UKHAS RTTY, horusdemodlib port), range/bearing/elevation from `qth`; 🔶 on air
+- ✅ Balloon tracking: SONDE (Vaisala RS41, InterMet iMet-4 and Meteolabor SRS-C50 weather balloons, own 32 kHz I/Q tap) and HORUS (Horus Binary v1/v2 + UKHAS RTTY, horusdemodlib port), range/bearing/elevation from `qth`; 🔶 on air
 - ✅ APRS (AFSK 1200, Mic-E/compressed/objects/messages), AIS (both channels, NMEA out) and
   SSTV (Robot/Martin/Scottie/PD, picture view): decode on air
 - ✅ M17 phase 1 (receive): LSF callsigns/type/CAN, late join from the LICH, META text,

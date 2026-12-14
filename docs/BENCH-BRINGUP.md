@@ -178,6 +178,15 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   serial/frame (BK = burst-kill set), lat/lon/alt/climb, range/bearing/elevation and the
   frequency offset. Log: one `RS41 ...` line per frame, `sonde: LOCKED|searching ...`
   every 5 s. Host-tested only (synthetic frames, threshold Eb/N0 10 dB).
+- **SONDE, iMet-4 and SRS-C50:** the SONDE button on the decoder screen opens SELECT
+  RADIOSONDE (RS41, iMet-4, C50; console `dec rs41|imet|c50`). Both are AFSK on FM,
+  8N1 bytes (decoders/afsk_uart.c on the same 32 kHz tap): iMet-4 Bell 202 1200 Bd,
+  C50 2400 Bd (3000/4800 Hz). Screen: frame/PTU (iMet) or serial/T/RH (C50),
+  lat/lon/alt/climb, range/bearing. Log: one `IMET ...` or `C50 ...` line per fix and
+  `sonde iMet|C50: bytes ...` every 5 s. Host-tested only (synthetic frames through the
+  radio's front end: all frames to 14 dB CNR in 12.5 kHz, ~95 % at 12 dB, ~45 % at
+  10 dB; +-4 kHz mistuning). On the bench (2026-12-14, no sonde): both start, no ring
+  overruns, no false frames.
 - **HORUS (Project Horus / amateur balloons):** Horus Binary v1/v2 (4FSK 100 Bd) and
   UKHAS RTTY (`$$CALL,...*CRC`), auto-detected. USB, dial ~1.5 kHz below the payload
   frequency (e.g. 434.1985 for 434.200 MHz). Log: `HORUS ...` per packet and the tones
@@ -226,7 +235,8 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
 - MODE menu "Decoder" tile opens SELECT DECODER: one button each for None, CW, RTTY,
   FT8, FT4, WSPR, SONDE, HORUS, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
-  chooses and returns to MODE (the volume knob steps through them there);
+  chooses and returns to MODE (the volume knob steps through them there); SONDE opens a
+  second screen for the radiosonde type (RS41, iMet-4, C50);
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)

@@ -18,7 +18,8 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
-    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|m17\r\n"
+    "      (sonde types: dec rs41|imet|c50)\r\n"
     "                decoder\r\n"
     "  mem N HZ MODE BAND memory N (1..50) = HZ in MODE (am|usb|lsb|nfm|wfm|cw|sam);\r\n"
     "  mem N off     clear memory N\r\n"
@@ -141,7 +142,9 @@ static cmd_t parse(cline_t *c)
     if (argp && eq(w, "dec")) {
         static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
                                          "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "m17" };
+        static const char *const SN[] = { "rs41", "imet", "c50" };      /* SONDE with its type: arg = DEC_SONDE | (type + 1) << 8 */
         for (int i = 0; i < (int)(sizeof D / sizeof D[0]); ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
+        for (int i = 0; i < 3; ++i) if (eq(argp, SN[i])) { c->arg = 6 | (i + 1) << 8; return CMD_DEC; }
         return CMD_BADARG;
     }
     if (argp && eq(w, "mem")) {                     /* mem N HZ MODE | mem N off */

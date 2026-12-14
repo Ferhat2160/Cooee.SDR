@@ -29,6 +29,8 @@
 #include "battery.h"
 #include "sonde_iq.h"
 #include "rs41_rx.h"
+#include "imet_rx.h"
+#include "c50_rx.h"
 #include "pocsag_rx.h"
 #include "m17_rx.h"
 #include "sstv_rx.h"
@@ -144,6 +146,8 @@ static ais_name_t *s_ais_names;               /* heap, with the decoder */
 static unsigned s_ais_next;
 
 static rs41_rx_t *s_rs41;
+static imet_rx_t *s_imet;                    /* SONDE, type iMet-4 */
+static c50_rx_t *s_c50;                      /* SONDE, type SRS-C50 */
 #define SIQ_RING 8192u
 static horus_rx_t *s_horus;          /* HORUS decoder (USB audio, heap while selected) */
 
@@ -311,6 +315,8 @@ static void retune(void)
     s_real_lo = real;
     siq_set_shifts();
     if (s_rs41) rs41_rx_reset(s_rs41);
+    if (s_imet) imet_rx_reset(s_imet);
+    if (s_c50) c50_rx_reset(s_c50);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
     if (s_m17) m17_rx_reset(s_m17);
     for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
@@ -379,6 +385,51 @@ static void on_rs41(const rs41_frame_t *f, void *u)
                f->serial, (unsigned long)f->frame, f->have_pos ? f->lat : 0.0, f->have_pos ? f->lon : 0.0,
                f->have_pos ? f->alt_m : 0.0, f->vel_h, f->heading, f->climb, f->sats, f->rs_errors[0], f->rs_errors[1],
                f->snr_db, f->freq_offset_hz, (unsigned long)f->tx_freq_khz, f->batt_v, f->burstkill == 1 ? " burstkill" : "");
+}
+
+static void on_imet(const imet_frame_t *f, void *u)
+{
+    (void)u;
+    char l1[64], l2[64], l3[64], lk[40];
+    if (f->have_ptu) snprintf(l1, sizeof l1, "iMet #%u %.1fC %.0f%% %.0fhPa", f->frame, (double)f->temp_c, (double)f->rh, (double)f->press_hpa);
+    else snprintf(l1, sizeof l1, "iMet %02d:%02d:%02d", f->hour, f->min, f->sec);
+    snprintf(l2, sizeof l2, "%.5f %.5f %.0fm %+.1fm/s", f->lat, f->lon, (double)f->alt_m, (double)f->climb);
+    look_text(lk, sizeof lk, f->lat, f->lon, f->alt_m);
+    snprintf(l3, sizeof l3, "%s  sv%d", lk, f->sats);
+    ui_clear_decodes();
+    ui_decode_line(l1); ui_decode_line(l2); ui_decode_line(l3);
+    rtt_printf("IMET #%u %02d:%02d:%02d %.5f %.5f %.0fm %+.1fm/s sv%d", f->have_ptu ? f->frame : 0u, f->hour, f->min, f->sec,
+               f->lat, f->lon, (double)f->alt_m, (double)f->climb, f->sats);
+    if (f->have_ptu) rtt_printf(" T%.2fC U%.1f%% P%.2fhPa batt%.1fV", (double)f->temp_c, (double)f->rh, (double)f->press_hpa, (double)f->batt_v);
+    rtt_printf(" dc%+.0fHz\n", (double)f->freq_offset_hz);
+}
+
+static void on_c50(const c50_frame_t *f, void *u)
+{
+    (void)u;
+    char l1[64], l2[64], l3[64], lk[40], sn[16] = "?", tp[32] = "";
+    if (f->have_serial) snprintf(sn, sizeof sn, "%lu", (unsigned long)f->serial);
+    if (f->have_temp) snprintf(tp, sizeof tp, " %.1fC", (double)f->temp_c);
+    if (f->have_rh) snprintf(tp + strlen(tp), sizeof tp - strlen(tp), " %.0f%%", (double)f->rh);
+    snprintf(l1, sizeof l1, "C50 %s%s", sn, tp);
+    if (f->have_pos) {
+        snprintf(l2, sizeof l2, "%.5f %.5f %.0fm %+.1fm/s", f->lat, f->lon, (double)f->alt_m, (double)f->climb);
+        look_text(lk, sizeof lk, f->lat, f->lon, f->alt_m);
+        snprintf(l3, sizeof l3, "%s", lk);
+    } else {
+        snprintf(l2, sizeof l2, "%.0fm %+.1fm/s, no position yet", (double)f->alt_m, (double)f->climb);
+        l3[0] = 0;
+    }
+    ui_clear_decodes();
+    ui_decode_line(l1); ui_decode_line(l2); if (l3[0]) ui_decode_line(l3);
+    rtt_printf("C50 %s", sn);
+    if (f->have_date) rtt_printf(" %04d-%02d-%02d", f->year, f->month, f->day);
+    if (f->have_time) rtt_printf(" %02d:%02d:%02d", f->hour, f->min, f->sec);
+    if (f->have_pos) rtt_printf(" %.5f %.5f", f->lat, f->lon);
+    rtt_printf(" %.1fm %+.1fm/s", (double)f->alt_m, (double)f->climb);
+    if (f->have_temp) rtt_printf(" T%.2fC", (double)f->temp_c);
+    if (f->have_rh) rtt_printf(" U%.1f%%", (double)f->rh);
+    rtt_printf(" dc%+.0fHz\n", (double)f->freq_offset_hz);
 }
 
 static void on_horus(const horus_rx_packet_t *p, void *u)
@@ -458,6 +509,8 @@ static bool siq_start(bool two)
 static void sonde_stop(void)
 {
     rs41_rx_destroy(s_rs41); s_rs41 = NULL;
+    imet_rx_destroy(s_imet); s_imet = NULL;
+    c50_rx_destroy(s_c50); s_c50 = NULL;
     pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
     m17_rx_destroy(s_m17); s_m17 = NULL; s_st.decoder_busy = false;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
@@ -468,8 +521,11 @@ static void sonde_stop(void)
 static bool sonde_start(void)
 {
     sonde_stop();
-    s_rs41 = rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL);
-    if (!s_rs41 || !siq_start(false)) { sonde_stop(); return false; }
+    bool ok;
+    if (s_set.sonde_type == SONDE_IMET4) ok = (s_imet = imet_rx_create((float)SONDE_IQ_FS_OUT, on_imet, NULL)) != NULL;
+    else if (s_set.sonde_type == SONDE_C50) ok = (s_c50 = c50_rx_create((float)SONDE_IQ_FS_OUT, on_c50, NULL)) != NULL;
+    else ok = (s_rs41 = rs41_rx_create((float)SONDE_IQ_FS_OUT, on_rs41, NULL)) != NULL;
+    if (!ok || !siq_start(false)) { sonde_stop(); return false; }
     return true;
 }
 
@@ -903,7 +959,9 @@ static void start_decoder(int dec)
     if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
     if (dec == DEC_M17 && !m17_start()) rtt_printf("decoder: M17 start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
-               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
+               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? (s_set.sonde_type == SONDE_IMET4 ? "SONDE iMet-4 (AFSK 1200, 400-406 MHz, NFM to listen)" :
+                                                    s_set.sonde_type == SONDE_C50 ? "SONDE SRS-C50 (AFSK 2400, NFM to listen)" :
+                                                    "SONDE RS41 (400-406 MHz, NFM to listen)") :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
                dec == DEC_APRS ? "APRS (AFSK 1200, NFM)" : dec == DEC_AIS ? "AIS (both channels)" :
                dec == DEC_MESH ? "MESH (Meshtastic LongFast, receive only)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
@@ -945,7 +1003,7 @@ static void apply_settings(void)
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
     if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
-    if (CH(decoder) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
+    if (CH(decoder) || (s_set.decoder == DEC_SONDE && CH(sonde_type)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
                         (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))
         start_decoder(s_set.decoder);
     if (CH(wfm_stereo)) rx_locked(rx_set_stereo, s_set.wfm_stereo);
@@ -1142,7 +1200,11 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         rtt_printf("%s\n> ", ok ? "" : " (bus error)");
         return; }
     case CMD_MODE: { static const uint8_t M[7] = { DM_AM, DM_USB, DM_LSB, DM_NFM, DM_WFM, DM_CW, DM_SAM }; s_set.mode = M[ra]; break; }
-    case CMD_DEC:  s_set.decoder = (uint8_t)ra; break;
+    case CMD_DEC:                                    /* "dec rs41|imet|c50": SONDE with its type (console.c) */
+        _Static_assert(DEC_SONDE == 6, "console.c names SONDE by number");
+        s_set.decoder = (uint8_t)(ra & 0xFF);
+        if (ra >> 8) s_set.sonde_type = (uint8_t)((ra >> 8) - 1);
+        break;
     case CMD_MYCALL: {
         uint32_t a[2] = { (uint32_t)ra, (uint32_t)ra2 };
         memset(s_set.mycall, 0, sizeof s_set.mycall);
@@ -1318,6 +1380,8 @@ int main(void)
             size_t k;
             for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim) {
                 if (s_rs41) rs41_rx_process(s_rs41, (const int16_t *)sb, k);
+                if (s_imet) imet_rx_process(s_imet, (const int16_t *)sb, k);
+                if (s_c50) c50_rx_process(s_c50, (const int16_t *)sb, k);
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
                 if (s_m17) m17_rx_process(s_m17, (const int16_t *)sb, k);
                 if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
@@ -1573,6 +1637,18 @@ int main(void)
                            rs41_rx_locked(s_rs41) ? "LOCKED" : "searching", (double)rs41_rx_freq_offset_hz(s_rs41),
                            (unsigned long)st.syncs, (unsigned long)st.frames_ok, (unsigned long)st.frames_bad,
                            (unsigned long)sonde_iq_take_overruns(&s_siq), (unsigned long)sonde_iq_take_clipped(&s_siq));
+            }
+            if (s_imet) {
+                imet_stats_t st; imet_rx_get_stats(s_imet, &st);
+                rtt_printf("sonde iMet: bytes %lu, framing errors %lu, PTU %lu, GPS %lu, CRC fail %lu, ring overruns %lu\n",
+                           (unsigned long)st.bytes, (unsigned long)st.framing_errors, (unsigned long)st.ptu, (unsigned long)st.gps,
+                           (unsigned long)st.crc_fail, (unsigned long)sonde_iq_take_overruns(&s_siq));
+            }
+            if (s_c50) {
+                c50_stats_t st; c50_rx_get_stats(s_c50, &st);
+                rtt_printf("sonde C50: bytes %lu, framing errors %lu, packets %lu, check fail %lu, ring overruns %lu\n",
+                           (unsigned long)st.bytes, (unsigned long)st.framing_errors, (unsigned long)st.packets,
+                           (unsigned long)st.check_fail, (unsigned long)sonde_iq_take_overruns(&s_siq));
             }
             if (s_mesh) {
                 lora_rx_stats_t q; lora_rx_get_stats(mesh_rx_phy(s_mesh), &q);

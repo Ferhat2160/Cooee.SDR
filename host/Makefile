@@ -78,6 +78,9 @@ rs41_san: test_rs41.c $(RS41_SRC)
 	  -I../dsp -I../decoders test_rs41.c $(RS41_SRC) -lm -o test_rs41_san
 	./test_rs41_san quick
 POCSAG_SRC = ../dsp/sonde_iq.c ../decoders/pocsag_rx.c
+test_sonde_afsk: test_sonde_afsk.c ../dsp/sonde_iq.c ../decoders/afsk_uart.c ../decoders/imet_rx.c ../decoders/c50_rx.c ../decoders/afsk_uart.h ../decoders/imet_rx.h ../decoders/c50_rx.h
+	$(CC) $(CFLAGS) test_sonde_afsk.c ../dsp/sonde_iq.c ../decoders/afsk_uart.c ../decoders/imet_rx.c ../decoders/c50_rx.c -lm -o $@
+
 test_m17: test_m17.c ../dsp/sonde_iq.c ../decoders/m17_rx.c ../dsp/sonde_iq.h ../decoders/m17_rx.h
 	$(CC) $(CFLAGS) test_m17.c ../dsp/sonde_iq.c ../decoders/m17_rx.c -lm -o $@
 test_pocsag: test_pocsag.c $(POCSAG_SRC) ../dsp/sonde_iq.h ../decoders/pocsag_rx.h
@@ -157,7 +160,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -185,6 +188,7 @@ test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_set
 	./test_rs41
 	./test_pocsag
 	./test_m17 quick
+	./test_sonde_afsk quick
 	./test_sstv
 	./test_sstv_asan quick
 	./test_aprs quick
@@ -254,6 +258,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
+	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
 	rm -rf wspr_m7/out horus_m7/out sstv_m7/out pocsag_m7/out ais_m7/out mesh_m7/out
 .PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7

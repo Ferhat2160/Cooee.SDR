@@ -23,6 +23,8 @@ enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
 /* decoders, cycled by the MODE-menu Decoder button */
 enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_HORUS,
        DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17, DEC_COUNT };
+/* radiosonde type for DEC_SONDE (SONDE screen) */
+enum { SONDE_RS41 = 0, SONDE_IMET4, SONDE_C50, SONDE_COUNT };
 enum { AGC_OFF = 0, AGC_FAST, AGC_MEDIUM, AGC_SLOW, AGC_LONG, AGC_COUNT };
 enum { OUT_HP = 0, OUT_SPK, OUT_BOTH };
 
@@ -82,6 +84,7 @@ typedef struct {
     uint8_t  am_bc;                /* 1: broadcast (wide) preset active, 0: amateur */
     int16_t  am_alt_lo, am_alt_hi; /* edges of the preset not in use */
     uint8_t  am_fixed;             /* 1: the old 0..4500 AM edges have been repaired (load) */
+    uint8_t  sonde_type;           /* SONDE_*: the radiosonde the SONDE decoder listens for */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

@@ -107,6 +107,17 @@ int main(void)
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);               /* back on MODE: open it again */
     ui_encoders(0, 1); CHECK(S.decoder == DEC_M17, "volume knob steps to the next decoder");
     tapxy(10 + 55, 70 + 24 + 20); CHECK(S.decoder == DEC_OFF, "None");
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);               /* Decoder: the choice screen */
+    tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* row 2, column 3: SONDE -> the type screen */
+    CHECK(S.decoder == DEC_OFF && ui_in_menu(), "SONDE opens the radiosonde screen, no change yet"); ppm("sondes");
+    tapxy(10 + 3 * 116 + 55, 70 + 24 + 20);                  /* Back */
+    tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* SONDE again */
+    tapxy(10 + 116 + 55, 70 + 24 + 20);                      /* iMet-4 */
+    CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_IMET4, "iMet-4 chosen (%d %d)", S.decoder, S.sonde_type);
+    ui_draw(); ppm("mode_imet");
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
+    ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_C50, "knob steps to C50");
+    tapxy(10 + 55, 70 + 24 + 20); CHECK(S.sonde_type == SONDE_RS41, "RS41");
     S.decoder = DEC_FT4;
     {   /* AM tile: first tap selects AM (broadcast preset), taps in AM swap the presets */
         const int ax = 8 + 2 * 94 + 40, ay = 70 + 22 + 25;
