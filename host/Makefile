@@ -78,6 +78,8 @@ rs41_san: test_rs41.c $(RS41_SRC)
 	  -I../dsp -I../decoders test_rs41.c $(RS41_SRC) -lm -o test_rs41_san
 	./test_rs41_san quick
 POCSAG_SRC = ../dsp/sonde_iq.c ../decoders/pocsag_rx.c
+test_m17: test_m17.c ../dsp/sonde_iq.c ../decoders/m17_rx.c ../dsp/sonde_iq.h ../decoders/m17_rx.h
+	$(CC) $(CFLAGS) test_m17.c ../dsp/sonde_iq.c ../decoders/m17_rx.c -lm -o $@
 test_pocsag: test_pocsag.c $(POCSAG_SRC) ../dsp/sonde_iq.h ../decoders/pocsag_rx.h
 	$(CC) $(CFLAGS) test_pocsag.c $(POCSAG_SRC) -lm -o $@
 # the POCSAG chain under ASan/UBSan (quick set)
@@ -92,6 +94,13 @@ pocsag_m7: test_pocsag
 	$(M7CC) -I../decoders -T m7bench/bench.ld pocsag_m7/bench.c ../decoders/pocsag_rx.c --specs=nosys.specs -lm -o pocsag_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary -R .bss pocsag_m7/out/bench.elf pocsag_m7/out/bench.bin
 	$(PYTHON) pocsag_m7/count.py pocsag_m7/out/bench.elf pocsag_m7/out/bench.bin pocsag_m7/out/iq.s16
+# Cortex-M7 instruction count of m17_rx_process() (as pocsag_m7)
+m17_m7: test_m17
+	mkdir -p m17_m7/out
+	./test_m17 dumpiq m17_m7/out/iq.s16
+	$(M7CC) -I../decoders -T m7bench/bench.ld m17_m7/bench.c ../decoders/m17_rx.c --specs=nosys.specs -lm -o m17_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss m17_m7/out/bench.elf m17_m7/out/bench.bin
+	$(PYTHON) m17_m7/count.py m17_m7/out/bench.elf m17_m7/out/bench.bin m17_m7/out/iq.s16
 AIS_SRC = ../dsp/sonde_iq.c ../decoders/ais_rx.c
 test_ais: test_ais.c $(AIS_SRC) ../dsp/sonde_iq.h ../decoders/ais_rx.h
 	$(CC) $(CFLAGS) test_ais.c $(AIS_SRC) -lm -o $@
@@ -148,7 +157,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -175,6 +184,7 @@ test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_set
 	./test_geo
 	./test_rs41
 	./test_pocsag
+	./test_m17 quick
 	./test_sstv
 	./test_sstv_asan quick
 	./test_aprs quick

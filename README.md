@@ -60,6 +60,7 @@ positions appear on the screen and in the USB log.
 | MESH | Meshtastic LoRa, receive only: LongFast (919.875 MHz AU), default channel key; text, positions, node names, telemetry | Host-tested |
 | NAVTEX | Marine safety messages (SITOR-B, 100 Bd FSK): NAVTEX on 490/518/4209.5 kHz and the HF MSI broadcasts. USB with the dial 1 kHz below the published frequency; finds the tone polarity and bit order itself, AFC ±150 Hz | Host-tested to 2 dB SNR (500 Hz); not yet heard on air (Australia has no NAVTEX station) |
 | WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Host-tested; first on-air try (2026-12-13) heard no signal |
+| M17 | M17 digital voice/data (4FSK 4800 Bd), receive only, no voice yet: callsigns, type and CAN of each stream (also when joined mid-stream), its META text, length; SMS packets. Tune the channel in NFM | Host-tested to 6 dB CNR; not yet heard on air |
 
 For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with the
 `qth` console command. The screen then shows the distance and bearing from you.
@@ -196,7 +197,7 @@ dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise bl
             spectrum FFT, 32 kHz and 160 kHz I/Q taps for the decoders
 ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console,
             screen mirror for the PC
-decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, Horus, APRS, AIS, POCSAG, SSTV,
+decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, Horus, APRS, AIS, POCSAG, SSTV, M17,
             LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
 web/        screen-mirror page for the browser (index.html) and its decoder test

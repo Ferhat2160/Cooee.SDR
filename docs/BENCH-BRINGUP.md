@@ -191,6 +191,12 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
 - **POCSAG:** tune the pager frequency (NFM to listen); 512/1200/2400 Bd found
   automatically. Text wraps over the decoder lines; log: `POCSAG1200 capcode/function ...`
   and `pocsag: SYNC|searching ...` every 5 s.
+- **M17:** tune the channel (NFM to listen; no voice decoding yet). Lines:
+  `M17 SRC > DST voice [CAN n]` at the start (`(joined)` if the LSF was missed and
+  rebuilt from the LICH), `M17 SRC: text` for META text, `M17 SRC end, 3.2 s`, and
+  `M17 SRC > DST: text` for SMS packets. Log: the same lines with the offset and the
+  share of bits the FEC corrected, and `m17: searching|RECEIVING ...` every 5 s. The
+  decoder tile reads `M17 *` while a transmission is in. Not yet heard on air.
 - **SSTV:** USB on HF (14.230), NFM for the ISS (145.800). The picture replaces the
   panorama; tap it for full size, tap again to return. Log: `SSTV start: <mode> ...`.
   Unverified on air: PD colour levels, Robot 36 red/blue order.
@@ -219,7 +225,7 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
 - MODE menu "Decoder" tile cycles OFF → CW → RTTY → FT8 → FT4 → WSPR → SONDE → HORUS →
-  APRS → AIS → POCSAG → SSTV → MESH → NAVTEX → WEFAX;
+  APRS → AIS → POCSAG → SSTV → MESH → NAVTEX → WEFAX → M17;
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)

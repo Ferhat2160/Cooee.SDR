@@ -30,6 +30,7 @@
 #include "sonde_iq.h"
 #include "rs41_rx.h"
 #include "pocsag_rx.h"
+#include "m17_rx.h"
 #include "sstv_rx.h"
 #include "aprs_rx.h"
 #include "ais_rx.h"
@@ -122,6 +123,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
  * too wide for the 16 kHz audio the other decoders use) */
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
+static m17_rx_t *s_m17;
 static sstv_rx_t *s_sstv;
 static wefax_rx_t *s_wefax;                  /* WEFAX (heap while selected; draws into s_sstv_img) */
 static aprs_rx_t *s_aprs;
@@ -310,6 +312,7 @@ static void retune(void)
     siq_set_shifts();
     if (s_rs41) rs41_rx_reset(s_rs41);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
+    if (s_m17) m17_rx_reset(s_m17);
     for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
     if (s_mesh) lora_rx_reset(mesh_rx_phy(s_mesh));
     if (s_sstv) sstv_rx_reset(s_sstv);
@@ -418,7 +421,7 @@ static bool horus_start(void)
 }
 
 /* 32 kHz I/Q taps (dsp/sonde_iq.c) for the decoders that demodulate themselves:
- * SONDE (RS41), POCSAG, AIS (two channels). */
+ * SONDE (RS41), POCSAG, AIS (two channels), M17. */
 static void siq_stop(void)
 {
     if (!s_siq_ring && !s_siq2_ring) return;
@@ -456,6 +459,7 @@ static void sonde_stop(void)
 {
     rs41_rx_destroy(s_rs41); s_rs41 = NULL;
     pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
+    m17_rx_destroy(s_m17); s_m17 = NULL; s_st.decoder_busy = false;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
     free(s_ais_names); s_ais_names = NULL;
     siq_stop();
@@ -787,6 +791,44 @@ static bool mesh_start(void)
     return true;
 }
 
+/* M17 (phase 1): callsigns, META text and packets on the decode lines */
+static void on_m17(const m17_event_t *e, void *u)
+{
+    (void)u;
+    static const char *const DT[4] = { "", "data", "voice", "voice+data" };
+    char b[M17_PACKET_MAX + 80], via[40] = "";
+    if (e->ext1[0]) snprintf(via, sizeof via, " (%s%s%s)", e->ext1, e->ext2[0] ? " via " : "", e->ext2);
+    switch (e->kind) {
+    case M17_EV_STREAM:
+        snprintf(b, sizeof b, "\nM17 %s > %s %s%s%s%s", e->src, e->dst, DT[e->data_type & 3],
+                 e->encryption ? " encrypted" : "", e->late ? " (joined)" : "", via);
+        if (e->can) snprintf(b + strlen(b), sizeof b - strlen(b), " CAN %u", (unsigned)e->can);
+        break;
+    case M17_EV_TEXT:
+        snprintf(b, sizeof b, "\nM17 %s: %s", e->src, e->text);
+        break;
+    case M17_EV_STREAM_END:
+        snprintf(b, sizeof b, "\nM17 %s end, %.1f s", e->src, e->frames * 0.04);
+        break;
+    default:
+        if (e->proto == 5) snprintf(b, sizeof b, "\nM17 %s > %s%s: %s", e->src, e->dst, via, e->text);
+        else snprintf(b, sizeof b, "\nM17 %s > %s%s: packet type %lu, %u bytes", e->src, e->dst, via,
+                      (unsigned long)e->proto, (unsigned)e->len);
+        break;
+    }
+    ui_decode_text(b);
+    rtt_printf("M17%s, offset %+.0f Hz, FEC-corrected bits %.1f %%\n", b, (double)e->freq_offset_hz, (double)(e->ber * 100));
+}
+
+static bool m17_start(void)
+{
+    sonde_stop();
+    s_m17 = m17_rx_create((float)SONDE_IQ_FS_OUT, on_m17, NULL);
+    if (!s_m17 || !siq_start(false)) { sonde_stop(); return false; }
+    rtt_printf("m17: %lu bytes of heap; NFM channel, link setup + packets (no voice yet)\n", (unsigned long)m17_rx_state_size());
+    return true;
+}
+
 static bool pocsag_start(void)
 {
     sonde_stop();
@@ -859,6 +901,7 @@ static void start_decoder(int dec)
     if (dec == DEC_SSTV && !sstv_start()) rtt_printf("decoder: SSTV start failed (heap)\n");
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
     if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
+    if (dec == DEC_M17 && !m17_start()) rtt_printf("decoder: M17 start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? "SONDE (RS41, 400-406 MHz, NFM to listen)" :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
@@ -866,7 +909,8 @@ static void start_decoder(int dec)
                dec == DEC_MESH ? "MESH (Meshtastic LongFast, receive only)" : dec == DEC_SSTV ? "SSTV (USB on HF, NFM for the ISS; tap the picture for full size)" :
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" :
                dec == DEC_NAVTEX ? "NAVTEX (SITOR-B, USB with the dial 1 kHz below; BAND page 4)" :
-               dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" : "(not available yet)");
+               dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" :
+               dec == DEC_M17 ? "M17 (4FSK 4800 Bd on the dial; callsigns, text, packets; no voice yet)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -1275,8 +1319,11 @@ int main(void)
             for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq, sb, 512)) > 0; ++lim) {
                 if (s_rs41) rs41_rx_process(s_rs41, (const int16_t *)sb, k);
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
+                if (s_m17) m17_rx_process(s_m17, (const int16_t *)sb, k);
                 if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
             }
+            if (s_m17 && s_st.decoder_busy != (m17_rx_busy(s_m17) != 0))
+                s_st.decoder_busy = m17_rx_busy(s_m17) != 0;   /* "M17 *" while a transmission is in */
             if (s_siq2_ring && s_ais[1])                 /* AIS channel B */
                 for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq2, sb, 512)) > 0; ++lim)
                     ais_rx_process(s_ais[1], (const int16_t *)sb, k);
@@ -1548,6 +1595,16 @@ int main(void)
                            (double)pocsag_rx_freq_offset_hz(s_pocsag), (unsigned long)st.syncs, (unsigned long)st.batches,
                            (unsigned long)st.cw_ok, (unsigned long)st.cw_corrected, (unsigned long)st.cw_bad,
                            (unsigned long)st.messages, (unsigned long)sonde_iq_take_overruns(&s_siq));
+            }
+            if (s_m17) {
+                m17_stats_t st; m17_rx_get_stats(s_m17, &st);
+                rtt_printf("m17: %s, offset %+.0f Hz, syncs %lu, LSF ok %lu bad %lu, stream frames %lu (LICH ok %lu bad %lu), "
+                           "packet frames %lu, packets ok %lu bad %lu, ring overruns %lu\n",
+                           m17_rx_busy(s_m17) ? "RECEIVING" : "searching", (double)m17_rx_freq_offset_hz(s_m17),
+                           (unsigned long)st.syncs, (unsigned long)st.lsf_ok, (unsigned long)st.lsf_bad,
+                           (unsigned long)st.stream_frames, (unsigned long)st.lich_ok, (unsigned long)st.lich_bad,
+                           (unsigned long)st.packet_frames, (unsigned long)st.packets_ok, (unsigned long)st.packets_bad,
+                           (unsigned long)sonde_iq_take_overruns(&s_siq));
             }
             if (g_usb_audio) {
                 uint32_t iu, io, au, ao; bool ion, aon;

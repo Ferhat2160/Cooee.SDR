@@ -140,7 +140,7 @@ static cmd_t parse(cline_t *c)
     }
     if (argp && eq(w, "dec")) {
         static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
-                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax" };
+                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "m17" };
         for (int i = 0; i < (int)(sizeof D / sizeof D[0]); ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
         return CMD_BADARG;
     }

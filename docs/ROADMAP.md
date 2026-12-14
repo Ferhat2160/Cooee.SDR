@@ -57,6 +57,9 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ Balloon tracking: SONDE (Vaisala RS41 weather balloons, own 32 kHz I/Q tap) and HORUS (Horus Binary v1/v2 + UKHAS RTTY, horusdemodlib port), range/bearing/elevation from `qth`; 🔶 on air
 - ✅ APRS (AFSK 1200, Mic-E/compressed/objects/messages), AIS (both channels, NMEA out) and
   SSTV (Robot/Martin/Scottie/PD, picture view): decode on air
+- ✅ M17 phase 1 (receive): LSF callsigns/type/CAN, late join from the LICH, META text,
+  SMS packets; host-tested (spec transmitter, AWGN, +-1 kHz, +-100 ppm). Phase 2:
+  Codec 2 voice. Not yet heard on air
 - ✅ POCSAG (512/1200/2400), NAVTEX (SITOR-B),
   WEFAX (120/576, picture view, BoM VMC/VMW in BAND page 5), Meshtastic LongFast
   receive (LoRa through the ~145 kHz I/Q band, ~2.5 dB penalty in simulation): host-tested,
