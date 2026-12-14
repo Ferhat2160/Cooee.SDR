@@ -1,11 +1,20 @@
-/* test_proto.js — the browser decoder (web/proto.js) on the stream the firmware's
+/* test_proto.js — the browser decoder (the <script id="proto"> block of
+ * web/index.html) on the stream the firmware's
  * mirror produced in host/test_mirror: fed in awkward chunk sizes, plus a copy
  * joined mid-stream, the decoded screen must equal the C decoder's.
  *   node web/test_proto.js host/mirror_stream.bin host/mirror_expect.rgb565 */
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const P = require(path.join(__dirname, 'proto.js'));
+const vm = require('vm');
+
+/* the decoder lives inside the page: run that script block on its own */
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const m = html.match(/<script id="proto">([\s\S]*?)<\/script>/);
+if (!m) { console.log('FAIL: no <script id="proto"> in index.html'); process.exit(1); }
+const sandbox = { module: { exports: {} } };
+vm.runInNewContext(m[1], sandbox, { filename: 'index.html#proto' });
+const P = sandbox.module.exports;
 
 const [stream, expect] = process.argv.slice(2).map((f) => new Uint8Array(fs.readFileSync(f)));
 const want = new Uint16Array(expect.buffer, expect.byteOffset, expect.byteLength / 2);
@@ -55,5 +64,5 @@ for (const chunks of [[64], [1], [7, 512, 3, 4096], [1 << 20]]) {
   const out = new Uint32Array(d.fb.length); d.paint(out);
   check(out[0] === 0xffffffff && out[1] === 0xff0000ff, 'RGB565 -> RGBA');
 }
-console.log(fails ? 'proto.js: FAILED' : 'proto.js: OK');
+console.log(fails ? 'page decoder: FAILED' : 'page decoder: OK');
 process.exit(fails ? 1 : 0);

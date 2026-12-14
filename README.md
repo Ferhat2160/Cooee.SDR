@@ -92,20 +92,20 @@ Bureau of Meteorology's current schedule.
   and `make flash-dfu` writes the new firmware. No buttons needed.
 
 ### Screen on a PC
-The radio sends a live copy of its screen over USB to `web/index.html`, a page that runs
+The radio sends a live copy of its screen over USB to `web/index.html`, a single-file page that runs
 in **Chrome or Edge** on a desktop computer (it uses Web Serial; Firefox and Safari do not
 have it). Nothing needs to be installed. The radio's own screen keeps working as usual,
 and the mirror costs nothing while no page is connected.
 
 1. Connect the radio with USB.
-2. Serve the page locally and open it:
-   `python3 -m http.server -d web 8000`, then go to `http://localhost:8000`.
-   (Web Serial needs `localhost` or HTTPS. Opening the file directly may also work.)
+2. Open `web/index.html` in Chrome or Edge: double-click it, drag it onto the browser, or
+   use Ctrl+O. It is one self-contained file, so you can copy it anywhere; no server is
+   needed. (Serving it from `localhost` or over HTTPS also works.)
 3. Press **Connect** and choose the radio's **screen** port. The radio has three ports
    with the same name: on Linux the screen port is the one ending in `-if04`
    (`/dev/serial/by-id/usb-Cooee_SDR_<serial>-if04`, usually `ttyACM2`). On Windows it is
    usually the highest of the three COM numbers. If you choose the wrong port, the page
-   says so. Next time, the page reconnects to the same port without asking.
+   says so. If the browser remembers the port, the page reconnects to it by itself next time.
 
 Controls:
 - Click or drag on the screen copy to touch the screen.
