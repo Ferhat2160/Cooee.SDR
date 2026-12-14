@@ -37,6 +37,7 @@ static touch_ev_t s_last_q;             /* last touch event queued (pump side) *
 static uint8_t s_bq[BQ][2];
 static volatile uint32_t s_bq_w, s_bq_r;
 static volatile int32_t s_tune_in, s_vol_in;   /* running sums, pump side */
+static volatile bool    s_spk_mute;            /* page: radio speaker off */
 static int32_t s_tune_seen, s_vol_seen;
 /* frame parser (pump side) */
 static uint8_t  s_pin[16];
@@ -50,6 +51,7 @@ void mirror_init(uint8_t *ring, uint32_t size_pow2, const mirror_port_t *port)
     s_wr = s_rd = 0; s_active = false; s_open_seq = s_open_seen = 0;
     s_lost = false; s_paused = false; s_reg.valid = false;
     s_tq_w = s_tq_r = 0; s_bq_w = s_bq_r = 0; s_tune_in = s_vol_in = 0; s_tune_seen = s_vol_seen = 0;
+    s_spk_mute = false;
     memset(&s_touch, 0, sizeof s_touch); memset(&s_last_q, 0, sizeof s_last_q);
     s_pn = 0; s_bytes = s_resyncs = s_wait_ms = 0;
     gfx_tap = tap;
@@ -60,6 +62,7 @@ void mirror_init(uint8_t *ring, uint32_t size_pow2, const mirror_port_t *port)
 void mirror_open(void)
 {
     s_rd = s_wr;                        /* drop whole frames still queued (consumer side may) */
+    s_spk_mute = false;                 /* a new page session starts with the speaker on */
     barrier();
     s_active = true;
     s_open_seq++;
@@ -75,7 +78,7 @@ static void queue_touch(touch_ev_t e)
 
 void mirror_close(void)
 {
-    s_active = false; s_pn = 0;
+    s_active = false; s_pn = 0; s_spk_mute = false;
     if (s_last_q.down) { touch_ev_t up = s_last_q; up.down = 0; queue_touch(up); }   /* never leave a press held */
 }
 
@@ -99,6 +102,9 @@ static void handle(uint8_t type, const uint8_t *p, uint32_t n)
             s_bq[s_bq_w % BQ][0] = p[0]; s_bq[s_bq_w % BQ][1] = p[1] ? 1 : 0;
             barrier(); s_bq_w++;
         }
+        break;
+    case 'M':
+        if (n >= 1) s_spk_mute = p[0] != 0;
         break;
     default: break;
     }
@@ -317,6 +323,8 @@ bool mirror_button(int *knob, bool *long_press)
     barrier(); s_bq_r++;
     return true;
 }
+
+bool mirror_speaker_muted(void) { return s_active && s_spk_mute; }
 
 void mirror_stats(uint32_t *bytes, uint32_t *resyncs, uint32_t *wait_ms)
 {

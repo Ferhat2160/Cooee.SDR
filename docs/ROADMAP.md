@@ -78,6 +78,9 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   `web/test_proto.js` check the decoded copy equals the panel. Bench 2026-12-14: port
   enumerates as if04, a 6 s capture decodes to the full screen (1119 frames, 0 errors);
   touch/knob input from the browser not yet tried
+- ✅ Screen page audio: Listen plays the UAC1 audio input (voice processing off; from a file
+  page, the default input), Mute radio speaker ('M' frame, PE1 off while the page is
+  connected). Bench 2026-12-14: audio heard, mute on/off/close-unmutes in the log
 - ✅ FRAM settings + 50 BAND memories (bench: save/load across reboot)
 - ✅ RTC on LSE (bench: keeps time across reboots); battery % (divider 1:2, confirmed by the schematic)
 - ✅ Crash/hang recovery: fault capture to backup registers, IWDG ~8 s, reset cause in the log

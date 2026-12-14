@@ -26,6 +26,14 @@
   .knob span { color: var(--dim); margin-right: 4px; min-width: 64px; }
   .help { color: var(--dim); font-size: 12.5px; max-width: 720px; text-align: center; }
   kbd { background: #222a38; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  .audio { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .audio > span.lbl { color: var(--dim); }
+  button[aria-pressed="true"] { background: var(--acc); color: #04101f; border-color: var(--acc); font-weight: 600; }
+  #meter { width: 90px; height: 8px; background: #222a38; border-radius: 4px; overflow: hidden; }
+  #meter > div { height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+  #audiomsg { color: var(--dim); font-size: 12.5px; max-width: 720px; text-align: center; }
+  #audiomsg.bad { color: var(--bad); }
+  #indev { max-width: 260px; }
   #stats { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12.5px; }
 </style>
 </head>
@@ -54,10 +62,20 @@
     <div class="knob"><span>Both</span>
       <button id="reset" title="Both knobs held: reset all settings">Reset settings…</button></div>
   </div>
+  <div class="audio">
+    <span class="lbl">Audio</span>
+    <button id="listen" aria-pressed="false" title="Play the radio's USB audio on this computer">Listen</button>
+    <label title="Volume on this computer (the radio's volume knob does not change it)">Volume <input id="vol" type="range" min="0" max="200" value="100"></label>
+    <div id="meter" title="Audio level"><div></div></div>
+    <select id="indev" hidden title="The radio's audio input on this computer"></select>
+    <button id="mute" aria-pressed="false" disabled title="Switch the radio's own speaker off while this page is connected">Mute radio speaker</button>
+  </div>
+  <div id="audiomsg"></div>
   <div id="stats"></div>
   <p class="help">Click or drag on the screen to touch it. Mouse wheel turns the tuning knob, <kbd>Shift</kbd>+wheel the volume knob.
     Keys: <kbd>←</kbd> <kbd>→</kbd> tuning, <kbd>↓</kbd> <kbd>↑</kbd> volume, <kbd>Enter</kbd> tuning press, <kbd>Space</kbd> volume press
-    (hold either for a long press). Needs Chrome or Edge on a desktop (Web Serial).</p>
+    (hold either for a long press). <b>Listen</b> plays the radio’s USB audio here (turn on USB audio in the radio’s HARD menu first);
+    <b>Mute radio speaker</b> silences the radio until you press it again or close the page. Needs Chrome or Edge on a desktop (Web Serial).</p>
 </main>
 <script id="proto">
 /* The screen-mirror wire format (ui/mirror.h). web/test_proto.js runs this block
@@ -173,6 +191,7 @@
     touch: (x, y, down) => frame('T', [x & 255, x >> 8, y & 255, y >> 8, down ? 1 : 0]),
     knobs: (tune, vol) => frame('E', [clamp8(tune), clamp8(vol)]),
     button: (knob, long) => frame('B', [knob, long ? 1 : 0]),
+    mute: (on) => frame('M', [on ? 1 : 0]),
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Proto;
   else root.CooeeProto = Proto;
@@ -227,6 +246,8 @@ dec.onhello = (h) => {
   clearTimeout(helloTimer);
   status(`Connected · firmware ${h.rev || '?'}`, 'ok');
   overlay(null); $('shot').disabled = false;
+  $('mute').disabled = false;
+  if (spkMuted) send(P.mute(true));                /* the radio unmutes on every new session */
 };
 
 async function connect(p) {
@@ -282,7 +303,7 @@ async function disconnect(msg) {
     try { await p.close(); } catch (e) {}
   }
   writer = null;
-  $('connect').textContent = 'Connect'; $('shot').disabled = true;
+  $('connect').textContent = 'Connect'; $('shot').disabled = true; $('mute').disabled = true;
   status(msg || 'Not connected');
   if (msg !== 'Not connected') overlay('Disconnected. Press <b>&nbsp;Connect&nbsp;</b> to start again.');
 }
@@ -380,12 +401,145 @@ $('reset').onclick = () => {
 
 const keyPress = { Enter: pressHandler(1), ' ': pressHandler(2) };
 addEventListener('keydown', (e) => {
-  if (!port || e.target.tagName === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!port || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.altKey || e.ctrlKey || e.metaKey) return;
   const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key];
   if (k) { send(P.knobs(k[0], k[1])); e.preventDefault(); return; }
   if (keyPress[e.key] && !e.repeat) { keyPress[e.key].down(); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => { if (keyPress[e.key]) { keyPress[e.key].up(); e.preventDefault(); } });
+
+/* ---------------------------------------------------------------- audio
+ * The radio's USB audio (16 kHz mono, demodulated, before the volume control) is a
+ * sound input on this computer, "Cooee SDR audio 16 kHz". It is there when USB audio
+ * is on in the radio's HARD menu (from the next power-on). Chrome's voice
+ * processing is switched off: it would damage CW and digital-mode audio. */
+let spkMuted = false;
+$('mute').onclick = () => {
+  spkMuted = !spkMuted;
+  $('mute').setAttribute('aria-pressed', spkMuted);
+  send(P.mute(spkMuted));
+};
+
+const audio = { ctx: null, stream: null, gain: null, an: null, buf: null };
+function audioMsg(html, bad) { const m = $('audiomsg'); m.innerHTML = html || ''; m.className = bad ? 'bad' : ''; }
+function volume() { return +$('vol').value / 100; }
+$('vol').oninput = () => { if (audio.gain) audio.gain.gain.value = volume(); localStorage.setItem('cooee.vol', $('vol').value); };
+if (localStorage.getItem('cooee.vol')) $('vol').value = localStorage.getItem('cooee.vol');
+
+async function audioInputs() {
+  let list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  if (!list.length || list.every((d) => !d.label)) {
+    /* Without a stored permission (a page opened from a file only gets "allow this
+     * time") Chrome hides the names and lists one anonymous input. Names show only
+     * while a stream is open, so list again before closing it. */
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    try { list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); }
+    finally { s.getTracks().forEach((t) => t.stop()); }
+  }
+  return list;
+}
+function pickRadio(list) {
+  const saved = localStorage.getItem('cooee.audioLabel');     /* set only when chosen in the list */
+  const byLabel = saved && list.find((d) => d.label === saved);
+  if (byLabel) return byLabel;
+  /* Linux (PipeWire) names it from the USB ID database: our test ID 1209:0001 is
+   * "pid.codes Test PID", so the input shows as "pid.codes Test PID Mono" */
+  const c = list.filter((d) => isRadio(d.label));          /* not the I/Q stream */
+  return c.find((d) => /mono|audio|\b16\b/i.test(d.label) && !/stereo/i.test(d.label)) || c.find((d) => !/stereo/i.test(d.label)) || c[0] || null;
+}
+function fillSelect(list, chosen) {
+  const sel = $('indev'); sel.innerHTML = '';
+  for (const d of list) {
+    const o = document.createElement('option');
+    o.value = d.deviceId; o.textContent = d.label || 'input ' + (sel.length + 1);
+    if (chosen && d.deviceId === chosen.deviceId) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.hidden = list.length === 0;
+}
+
+const RAW = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+const isRadio = (label) => /cooee|\bsdr\b|pid\.codes|test pid/i.test(label || '') && !/i\/?q|160/i.test(label || '');
+
+async function startListen(device) {
+  stopListen();
+  try {
+    const list = await audioInputs();
+    const hidden = list.every((x) => !x.label);         /* Chrome hides the names (page opened from a file) */
+    const d = device || pickRadio(list);
+    fillSelect(hidden ? [] : list, d);
+    let stream, defaultOnly = false;
+    if (d) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, ...RAW } });
+    } else if (hidden) {
+      /* The list has no names, but an open input always has one: try the system's
+       * default input, which is the radio when it is the PC's chosen input. */
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { ...RAW } });
+      const label = stream.getAudioTracks()[0].label;
+      if (!isRadio(label) && label && !/^default$/i.test(label)) {      /* a named input that is not the radio */
+        stream.getTracks().forEach((t) => t.stop());
+        audioMsg(`The browser only offers this computer’s default input (“${label}”), which is not the radio. ` +
+                 'Make the radio the default input in the system sound settings (on Linux it is “pid.codes Test PID”), then press Listen again.', true);
+        return;
+      }
+      if (!isRadio(label)) defaultOnly = true;        /* Linux names it just "Default": cannot tell */
+    } else {
+      audioMsg('No radio audio input recognised. If the radio’s input has another name here, choose it in the list next to Listen. ' +
+               'Otherwise turn on <b>USB audio</b> in the radio’s HARD menu, then switch the radio off and on.', true);
+      return;
+    }
+    const label = stream.getAudioTracks()[0].label || (d && d.label) || 'the radio';
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }     /* autoplay policy */
+    const src = ctx.createMediaStreamSource(stream);
+    const gain = ctx.createGain(); gain.gain.value = volume();
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    src.connect(gain).connect(ctx.destination);
+    src.connect(an);
+    Object.assign(audio, { ctx, stream, gain, an, buf: new Float32Array(an.fftSize) });
+    stream.getAudioTracks()[0].addEventListener('ended', () => { stopListen(); audioMsg('The radio’s audio input went away (radio off or unplugged).', true); });
+    $('listen').setAttribute('aria-pressed', 'true');
+    if (ctx.state !== 'running')
+      audioMsg(`Opened “${label}”, but the browser has paused playback: click Listen again.`, true);
+    else if (defaultOnly)
+      audioMsg('Playing this computer’s <b>default</b> input (a page opened from a file is not told the input names). ' +
+               'If it is not the radio, make the radio the default input in the system sound settings (on Linux “pid.codes Test PID”, ' +
+               'in GNOME “Analog Input - pid.codes Test PID”), or open the page from <code>localhost</code> to choose it here.');
+    else
+      audioMsg(`Listening to “${label}”. The meter shows the level arriving from the radio; expect a short delay behind the screen.`);
+  } catch (e) {
+    stopListen();
+    audioMsg(e.name === 'NotAllowedError' ? 'The browser was not allowed to use the audio input. Allow it in the address bar and press Listen again.'
+                                         : 'Could not open the audio input: ' + e.message, true);
+  }
+}
+function stopListen() {
+  if (audio.stream) audio.stream.getTracks().forEach((t) => t.stop());
+  if (audio.ctx) audio.ctx.close();
+  Object.assign(audio, { ctx: null, stream: null, gain: null, an: null, buf: null });
+  $('listen').setAttribute('aria-pressed', 'false');
+  $('meter').firstElementChild.style.width = '0';
+}
+$('listen').onclick = () => {
+  if (audio.ctx) { stopListen(); audioMsg(''); return; }
+  startListen(null);
+};
+$('indev').onchange = async () => {
+  const d = (await navigator.mediaDevices.enumerateDevices()).find((x) => x.deviceId === $('indev').value);
+  if (d) { localStorage.setItem('cooee.audioLabel', d.label); startListen(d); }   /* choosing an input starts it */
+};
+(function meter() {
+  if (audio.an) {
+    audio.an.getFloatTimeDomainData(audio.buf);
+    let e = 0; for (const v of audio.buf) e += v * v;
+    const db = 10 * Math.log10(e / audio.buf.length + 1e-12);       /* dBFS */
+    $('meter').firstElementChild.style.width = Math.max(0, Math.min(100, (db + 60) * 100 / 60)) + '%';
+  }
+  requestAnimationFrame(meter);
+})();
+if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+  $('listen').disabled = true; audioMsg('This browser cannot open audio inputs here.', true);
+}
 
 /* ---------------------------------------------------------------- screenshot */
 $('shot').onclick = () => {

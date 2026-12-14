@@ -115,10 +115,24 @@ Controls:
 - The buttons under the screen do the same, and **Reset settings** is the same as holding
   both knobs (it asks first). **Screenshot** saves the screen as a PNG.
 
+Audio:
+- **Listen** plays the radio's audio on the computer. Turn on **USB audio** in the radio's
+  HARD menu first (it takes effect at the next power-on), and allow the microphone when
+  Chrome asks: that is how a page gets any audio input. The audio is taken before the
+  radio's volume control, so use the page's volume slider. Expect a short delay behind
+  the screen.
+- On Linux the radio's input is named after its USB ID: "pid.codes Test PID" (GNOME:
+  "Analog Input - pid.codes Test PID"). A page opened from a file is not told the input
+  names, so it plays the computer's **default** input: make the radio the default input
+  in the sound settings. Opened from `localhost`, the page finds the radio by name and
+  lists the inputs to choose from.
+- **Mute radio speaker** switches the radio's own speaker off while the page is
+  connected. It comes back on when the page disconnects or closes.
+
 On Linux, Chrome needs permission to open the port: if it cannot, add yourself to the
 `dialout` group and log in again. With USB audio on, the screen port moves to `-if07`.
-On the bench, the screen copy arrives complete and without errors; touch and knob input
-from the browser is host-tested only.
+On the bench: the screen copy arrives complete and without errors, Listen plays the radio's
+audio, and the speaker mute works. Touch and knob input from the browser is host-tested only.
 
 ### Storage and reliability
 - Settings and 50 memory channels are kept in the FRAM. They save 4 s after a change

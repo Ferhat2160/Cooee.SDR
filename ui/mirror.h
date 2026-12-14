@@ -19,7 +19,9 @@
  *   'H' hello   (no payload) restart the stream: hello, then the whole screen
  *   'T' touch   u16 x, y, u8 down (1 pressed / 0 released)
  *   'E' knobs   i8 tuning detents, i8 volume detents
- *   'B' button  u8 knob (1 tuning, 2 volume, 3 both), u8 long (0 short, 1 long) */
+ *   'B' button  u8 knob (1 tuning, 2 volume, 3 both), u8 long (0 short, 1 long)
+ *   'M' mute    u8 1: radio speaker off while the page is open (the PC listens to
+ *               the USB audio stream), 0: on. Ends when the port closes or reopens. */
 #ifndef MIRROR_H
 #define MIRROR_H
 #include <stdint.h>
@@ -55,6 +57,7 @@ bool mirror_poll(void);
 bool mirror_touch(int *x, int *y, bool *down);
 void mirror_knobs(int *tune, int *vol);              /* detents since the last call */
 bool mirror_button(int *knob, bool *long_press);     /* one queued knob-button event */
+bool mirror_speaker_muted(void);                     /* the page asked for the radio's speaker off */
 
 /* drawing (gfx.c and the waterfall) */
 void mirror_strip(int x, int y, int w, int h, const uint8_t *rgb);  /* RGB888 as drawn */

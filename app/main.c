@@ -1387,6 +1387,14 @@ int main(void)
             if (d || v) { do_action(ui_encoders((int)d, (int)v)); last_activity = now_ms; }
             int mk; bool ml;
             while (mirror_button(&mk, &ml)) { do_action(ui_knob_button(mk, ml ? UIB_LONG : UIB_SHORT)); last_activity = now_ms; }
+            {   /* screen page: radio speaker off while the PC listens (ends when the page closes) */
+                static bool spk_muted;
+                bool m = mirror_speaker_muted();
+                if (m != spk_muted) {
+                    spk_muted = m; board_speaker(!m);
+                    rtt_printf("speaker %s by the screen page\n", m ? "muted" : "on again");
+                }
+            }
             /* knob buttons: ADC ladder on PA1, 1 = tuning, 2 = volume, 3 = both (bench) */
             uint16_t kadc = knob_adc_read();
             int kc = knob_code(kadc);

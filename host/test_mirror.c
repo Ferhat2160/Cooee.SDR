@@ -257,6 +257,12 @@ int main(void)
         CHECK(mirror_button(&k, &lp) && k == 2 && !lp, "button volume short");
         CHECK(mirror_button(&k, &lp) && k == 3 && lp, "button both long");
         CHECK(!mirror_button(&k, &lp), "bad knob number ignored");
+        uint8_t m1[] = { 1 }, m0[] = { 0 };
+        CHECK(!mirror_speaker_muted(), "speaker on by default");
+        send('M', m1, 1); CHECK(mirror_speaker_muted(), "page mutes the speaker");
+        send('M', m0, 1); CHECK(!mirror_speaker_muted(), "page unmutes the speaker");
+        send('M', m1, 1); mirror_close(); CHECK(!mirror_speaker_muted(), "closing the port ends the mute");
+        mirror_open(); loop_draw(); CHECK(!mirror_speaker_muted(), "reopening starts unmuted");
         s_hello = false; send('H', NULL, 0); loop_draw();
         CHECK(s_hello, "hello from the PC restarts the stream");
         compare("after PC hello");
