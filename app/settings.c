@@ -47,6 +47,7 @@ void settings_defaults(settings_t *s)
     s->decoder = DEC_OFF; s->min_snr = -20;
     s->rtty_baud_i = 0; s->rtty_shift_i = 1;
     s->am_bc = 1; s->am_alt_lo = AM_HAM_LO; s->am_alt_hi = AM_HAM_HI;   /* broadcast active */
+    s->am_fixed = 1;
     settings_mem_page(s, SET_MEM_NAVTEX, DEC_NAVTEX);
     settings_mem_page(s, SET_MEM_WEFAX, DEC_WEFAX);
 }
@@ -72,6 +73,12 @@ void settings_am_toggle(settings_t *s)
     s->bw_lo[DM_AM] = s->am_alt_lo; s->bw_hi[DM_AM] = s->am_alt_hi;
     s->am_alt_lo = lo; s->am_alt_hi = hi;
     s->am_bc ^= 1;
+}
+
+void settings_am_recall(settings_t *s, int lo, int hi)
+{
+    if ((hi > AM_HAM_HI) != (s->am_bc != 0)) settings_am_toggle(s);
+    s->bw_lo[DM_AM] = (int16_t)lo; s->bw_hi[DM_AM] = (int16_t)hi;
 }
 
 #define CLAMP(f, lo, hi) do { if ((f) < (lo)) (f) = (lo); if ((f) > (hi)) (f) = (hi); } while (0)
@@ -158,6 +165,22 @@ set_load_t settings_load(settings_t *s, set_read_fn rd)
     if (h.len < offsetof(settings_t, am_alt_hi) + sizeof tmp.am_alt_hi) {
         tmp.am_bc = 1; tmp.am_alt_lo = AM_HAM_LO; tmp.am_alt_hi = AM_HAM_HI;
         if (tmp.bw_lo[DM_AM] == 0 && tmp.bw_hi[DM_AM] == 4500) tmp.bw_hi[DM_AM] = AM_BC_HI;
+    }
+    /* Repair, once, AM edges still at the old default 0..4500: memories saved before
+     * the presets kept it, and recalling one wrote it into a preset (bench 2026-12-14:
+     * both presets 0..4500, so the AM tile changed nothing). Each goes back to its
+     * preset's default; an AM memory to the broadcast preset. */
+    if (h.len < offsetof(settings_t, am_fixed) + sizeof tmp.am_fixed || !tmp.am_fixed) {
+        int16_t *act_lo = &tmp.bw_lo[DM_AM], *act_hi = &tmp.bw_hi[DM_AM];
+        int16_t *bc_lo = tmp.am_bc ? act_lo : &tmp.am_alt_lo, *bc_hi = tmp.am_bc ? act_hi : &tmp.am_alt_hi;
+        int16_t *ham_lo = tmp.am_bc ? &tmp.am_alt_lo : act_lo, *ham_hi = tmp.am_bc ? &tmp.am_alt_hi : act_hi;
+        if (*bc_lo == 0 && *bc_hi == 4500) { *bc_lo = AM_BC_LO; *bc_hi = AM_BC_HI; }
+        if (*ham_lo == 0 && *ham_hi == 4500) { *ham_lo = AM_HAM_LO; *ham_hi = AM_HAM_HI; }
+        for (unsigned i = 0; i < SET_NMEM; ++i) {
+            mem_cell_t *c = &tmp.mem[i];
+            if (c->used && c->mode == DM_AM && c->bw_lo == 0 && c->bw_hi == 4500) { c->bw_lo = AM_BC_LO; c->bw_hi = AM_BC_HI; }
+        }
+        tmp.am_fixed = 1;
     }
     *s = tmp;
     settings_sanitize(s);

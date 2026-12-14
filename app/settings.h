@@ -81,6 +81,7 @@ typedef struct {
      * hold the active one, am_alt_lo/hi the other. */
     uint8_t  am_bc;                /* 1: broadcast (wide) preset active, 0: amateur */
     int16_t  am_alt_lo, am_alt_hi; /* edges of the preset not in use */
+    uint8_t  am_fixed;             /* 1: the old 0..4500 AM edges have been repaired (load) */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
@@ -89,6 +90,9 @@ typedef struct {
 #define AM_HAM_HI  3000
 /* swap the AM presets (in AM mode, from the AM tile) */
 void     settings_am_toggle(settings_t *s);
+/* AM memory recall: the preset its width belongs to (wider than the amateur preset:
+ * broadcast) becomes active, then takes the memory's edges; the other keeps its own */
+void     settings_am_recall(settings_t *s, int lo, int hi);
 
 void     settings_defaults(settings_t *s);
 /* Fill memory cells first.. with decoder dec's frequency list (app/band_plan.c), USB,

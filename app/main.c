@@ -986,7 +986,8 @@ static void do_action(ui_action_t a)
     case UIA_RECALL_MEM: {
         const mem_cell_t *c = &s_set.mem[a.arg];
         s_set.freq_hz = c->freq_hz; s_set.mode = c->mode;
-        s_set.bw_lo[c->mode] = c->bw_lo; s_set.bw_hi[c->mode] = c->bw_hi;
+        if (c->mode == DM_AM) settings_am_recall(&s_set, c->bw_lo, c->bw_hi);   /* AM BC or AM by width */
+        else { s_set.bw_lo[c->mode] = c->bw_lo; s_set.bw_hi[c->mode] = c->bw_hi; }
         uint32_t hz; uint8_t mode = s_set.mode;
         if (s_set.decoder != DEC_OFF && band_plan_snap(s_set.decoder, c->freq_hz, &hz, &mode)) {
             s_set.freq_hz = hz; s_set.mode = mode;            /* the decoder's frequency in that band */

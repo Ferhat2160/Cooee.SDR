@@ -60,6 +60,41 @@ int main(void)
     settings_am_toggle(&a);
     CHECK(a.am_bc == 1 && a.bw_hi[DM_AM] == AM_BC_HI && a.am_alt_hi == 2500, "AM toggle back keeps both presets' edges");
 
+    /* AM memory recall picks the preset by width and leaves the other alone */
+    {
+        settings_t r; settings_defaults(&r);
+        settings_am_toggle(&r);                               /* amateur active */
+        settings_am_recall(&r, 0, 5000);
+        CHECK(r.am_bc == 1 && r.bw_hi[DM_AM] == 5000 && r.am_alt_lo == AM_HAM_LO && r.am_alt_hi == AM_HAM_HI,
+              "wide AM memory -> broadcast preset, amateur kept");
+        settings_am_recall(&r, 200, 2500);
+        CHECK(r.am_bc == 0 && r.bw_hi[DM_AM] == 2500 && r.am_alt_hi == 5000, "narrow AM memory -> amateur preset");
+    }
+
+    /* the bench record: presets present but both 0..4500 (a recalled old memory), M11 0..4500 */
+    {
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        settings_t o; settings_defaults(&o);
+        o.am_bc = 1; o.bw_lo[DM_AM] = 0; o.bw_hi[DM_AM] = 4500; o.am_alt_lo = 0; o.am_alt_hi = 4500;
+        o.mem[10] = (mem_cell_t){ .freq_hz = 774000u, .mode = DM_AM, .used = 1, .bw_lo = 0, .bw_hi = 4500 };
+        uint32_t old_len = (uint32_t)offsetof(settings_t, am_fixed);
+        memset(fram, 0xA5, sizeof fram);
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
+        hdr_t h = { SET_MAGIC, SET_VERSION, old_len, settings_crc32(&o, old_len) };
+        memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
+        settings_t l;
+        CHECK(settings_load(&l, rd) == SET_LOADED, "bench record loads");
+        CHECK(l.am_bc == 1 && l.bw_lo[DM_AM] == AM_BC_LO && l.bw_hi[DM_AM] == AM_BC_HI &&
+              l.am_alt_lo == AM_HAM_LO && l.am_alt_hi == AM_HAM_HI && l.am_fixed == 1, "both AM presets repaired");
+        CHECK(l.mem[10].bw_lo == 0 && l.mem[10].bw_hi == AM_BC_HI && l.mem[31].bw_hi == 2800, "AM memory 0..4500 -> 0..6000, others kept");
+        /* once repaired and saved, a deliberate 0..4500 stays */
+        l.bw_hi[DM_AM] = 4500; l.mem[10].bw_hi = 4500;
+        hdr_t h2 = { SET_MAGIC, SET_VERSION, sizeof l, settings_crc32(&l, sizeof l) };
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &l, sizeof l); memcpy(fram + SET_FRAM_ADDR, &h2, sizeof h2);
+        settings_t l2;
+        CHECK(settings_load(&l2, rd) == SET_LOADED && l2.bw_hi[DM_AM] == 4500 && l2.mem[10].bw_hi == 4500, "repair runs once");
+    }
+
     /* a record saved before the AM presets: shorter, AM at the old default 0..4500 */
     {
         typedef struct { uint32_t magic, version, len, crc; } hdr_t;
