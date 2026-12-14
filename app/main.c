@@ -262,7 +262,9 @@ static void rx_locked(void (*f)(rx_t *, int), int v) { NVIC_DisableIRQ(DMA2_Stre
  * every frequency (0x080086f4). The preamp +15 dB is ours (unverified). */
 static float lna_gr_db(uint32_t hz) { return hz < 250000000u ? 24.0f : hz < 1000000000u ? 7.0f : 4.5f; }
 
-/* front-end gain in use, dB, for the S-meter and the squelch threshold */
+#define SPEC_BOTTOM_DBM (-130.0f)          /* panorama scale bottom (spec_to_dbm()) */
+
+/* front-end gain in use, dB, for the S-meter, the squelch threshold and the panorama */
 static float front_gain_db(void)
 {
     return (float)eff_gain() - (s_set.lna_gr ? lna_gr_db(s_set.freq_hz) : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f)
@@ -1011,7 +1013,7 @@ static void apply_settings(void)
     if (CH(volume)) codec_set_volume(s_set.volume);
     if (CH(out)) codec_set_output((codec_out_t)s_set.out);
     if (CH(fft_ave)) s_spec.avg_k = 1.0f / (1.0f + s_set.fft_ave);
-    if (CH(fft_scale)) s_spec.range_db = s_set.fft_scale;
+    if (CH(fft_scale)) { s_spec.range_db = s_set.fft_scale; s_spec.ref_db = SPEC_BOTTOM_DBM + s_set.fft_scale; }
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
     if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
@@ -1151,6 +1153,19 @@ static float snr_from_columns(const float *cols)
 static float smeter_dbm(float dbfs)
 {
     return dbfs - front_gain_db() - 45.0f;
+}
+
+/* Panorama: the FFT columns use the same 0 dBFS (a full-scale complex tone) as the
+ * passband level, so they go to dBm the same way as the S-meter; a carrier then reads
+ * the same on both, and the picture no longer moves with RF gain, LNA/MIX GR, preamp or
+ * the overload back-off. The scale's bottom is fixed in dBm and "FFT scale" is the span
+ * above it (60 dB: -130 .. -70 dBm, S9+3 at the top). Bench 2026-12-15, 20 m, IF gain 30:
+ * the noise was -45 dBFS per column (mid-scale, yellow in the waterfall) while the S-meter
+ * read S3; it is now about -120 dBm, dark blue. */
+static void spec_to_dbm(float *cols)
+{
+    const float g = front_gain_db() + 45.0f;
+    for (int i = 0; i < SPEC_COLS; ++i) if (cols[i] > SPEC_NO_DATA_DB) cols[i] -= g;
 }
 
 static void console_request(int rc, int32_t ra, int32_t ra2)
@@ -1438,6 +1453,7 @@ int main(void)
         if (s_snap_ready) {
             static float cols[SPEC_COLS];
             spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, s_spec_off_hz, cols);
+            spec_to_dbm(cols);
             s_snap_ready = false;
             if (wf_skip++ >= s_set.wtf_delay) { spec_push(&s_spec, cols); wf_skip = 0; ui_spectrum_updated(); }
             s_st.snr_db = snr_from_columns(cols);
