@@ -104,6 +104,26 @@ m17_m7: test_m17
 	$(M7CC) -I../decoders -T m7bench/bench.ld m17_m7/bench.c ../decoders/m17_rx.c --specs=nosys.specs -lm -o m17_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary -R .bss m17_m7/out/bench.elf m17_m7/out/bench.bin
 	$(PYTHON) m17_m7/count.py m17_m7/out/bench.elf m17_m7/out/bench.bin m17_m7/out/iq.s16
+DEEPCW_SRC = ../decoders/deepcw_rx.c ../decoders/deepcw_net.c ../decoders/deepcw_model.c
+DEEPCW_DEF = '-DDEEPCW_MODEL_FILE="../third_party/deepcw/model_en_narrow.bin"'
+test_deepcw: test_deepcw.c $(DEEPCW_SRC) ../decoders/deepcw_rx.h ../decoders/deepcw_net.h ../third_party/deepcw/model_en_narrow.bin
+	$(CC) $(CFLAGS) $(DEEPCW_DEF) test_deepcw.c $(DEEPCW_SRC) -lm -o $@
+RTTYNN_SRC = ../decoders/rttynn_rx.c ../decoders/rttynn_net.c ../decoders/rttynn_model.c
+RTTYNN_DEF = '-DRTTYNN_MODEL_FILE="../models/rttynn.bin"'
+test_rttynn: test_rttynn.c $(RTTYNN_SRC) ../decoders/rttynn_net.h ../decoders/rttynn_rx.h ../models/rttynn.bin
+	$(CC) $(CFLAGS) $(RTTYNN_DEF) test_rttynn.c $(RTTYNN_SRC) -lm -o $@
+# Cortex-M7 instruction count of rttynn_net runs (4..8 s windows) and its front end, in Unicorn
+rttynn_m7: rttynn_golden.bin
+	mkdir -p rttynn_m7/out
+	$(M7CC) -mfp16-format=ieee -I../decoders $(RTTYNN_DEF) -T m7bench/bench.ld rttynn_m7/bench.c ../decoders/rttynn_net.c ../decoders/rttynn_model.c --specs=nosys.specs -lm -o rttynn_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss rttynn_m7/out/bench.elf rttynn_m7/out/bench.bin
+	$(PYTHON) rttynn_m7/count.py rttynn_m7/out/bench.elf rttynn_m7/out/bench.bin rttynn_golden.bin
+# Cortex-M7 instruction count of deepcw_net runs (2..10 s windows) in Unicorn (optional, like m17_m7)
+deepcw_m7: deepcw_golden.bin
+	mkdir -p deepcw_m7/out
+	$(M7CC) -I../decoders $(DEEPCW_DEF) -T m7bench/bench.ld deepcw_m7/bench.c ../decoders/deepcw_net.c ../decoders/deepcw_model.c --specs=nosys.specs -lm -o deepcw_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss deepcw_m7/out/bench.elf deepcw_m7/out/bench.bin
+	$(PYTHON) deepcw_m7/count.py deepcw_m7/out/bench.elf deepcw_m7/out/bench.bin deepcw_golden.bin
 AIS_SRC = ../dsp/sonde_iq.c ../decoders/ais_rx.c
 test_ais: test_ais.c $(AIS_SRC) ../dsp/sonde_iq.h ../decoders/ais_rx.h
 	$(CC) $(CFLAGS) test_ais.c $(AIS_SRC) -lm -o $@
@@ -160,7 +180,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -189,6 +209,8 @@ test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_set
 	./test_pocsag
 	./test_m17 quick
 	./test_sonde_afsk quick
+	./test_deepcw quick
+	./test_rttynn
 	./test_sstv
 	./test_sstv_asan quick
 	./test_aprs quick
@@ -258,6 +280,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
+	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
 	rm -rf wspr_m7/out horus_m7/out sstv_m7/out pocsag_m7/out ais_m7/out mesh_m7/out
-.PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7
+.PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7 deepcw_m7 rttynn_m7

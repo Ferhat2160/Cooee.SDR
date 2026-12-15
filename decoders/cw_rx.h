@@ -30,7 +30,8 @@
 
 #define CW_RX_RING   64      /* matched-filter history (ticks of 1 ms) */
 #define CW_RX_HIST   8       /* mark durations kept for speed estimation */
-#define CW_RX_MAXEL  8       /* elements per character before it is junk */
+#define CW_RX_MAXEL  16      /* elements kept per character: up to two letters
+                                whose gap was too short to see (split again) */
 #define CW_RX_NBINS  64      /* auto-pitch Goertzel bins (20 Hz apart) */
 
 typedef struct {
@@ -57,7 +58,9 @@ typedef struct {
 
 /* Called once per decoded symbol: one character ("E"), a prosign ("<AR>",
  * "<SK>", "<BT>", "<KN>", "<HH>" error), " " for a word gap, or "*" for an
- * element pattern not in the table. */
+ * element pattern not in the table. A pattern not in the table is first tried
+ * as two letters split at its longest space (a letter gap sent or received
+ * too short: "--.--.." -> "Q", "D"); it is "*" when no split gives two. */
 typedef void (*cw_rx_cb)(const char *text, void *user);
 
 typedef struct {
@@ -90,6 +93,7 @@ typedef struct {
     int   nhist, hpos;
     /* current character */
     uint16_t el_dur[CW_RX_MAXEL];
+    uint16_t sp_dur[CW_RX_MAXEL];   /* space after element i (ms) */
     int   nel;
     bool  overflow;
     bool  word_pending;      /* a char was emitted since the last word space */

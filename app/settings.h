@@ -88,6 +88,8 @@ typedef struct {
     uint8_t  am_fixed;             /* 1: the old 0..4500 AM edges have been repaired (load) */
     uint8_t  sonde_type;           /* SONDE_*: the radiosonde the SONDE decoder listens for */
     uint8_t  haptic;               /* HAPTIC_*: feedback for a tap on a button (default off) */
+    uint8_t  cw_deep;              /* 1: the CW decoder is CW-DEEP (DeepCW neural model), 0: classic */
+    uint8_t  rtty_deep;            /* 1: the RTTY decoder is RTTY-DEEP (tools/rtty_nn neural model), 0: classic */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

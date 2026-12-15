@@ -79,17 +79,18 @@ static void put_tone(gen_t *g, double ms, int on)
 }
 
 /* Key text at wpm. Word space = 7 dots, char space = 3, element space = 1. */
+static double g_cgap = 3.0;     /* letter gap, dots (word gap stays 7) */
 static void key_text(gen_t *g, const char *s, double wpm)
 {
     double dot = 1200.0 / wpm;
     while (*s) {
-        if (*s == ' ') { put_tone(g, 4 * dot * jit(g), 0); ++s; continue; }  /* +3 from char gap = 7 */
+        if (*s == ' ') { put_tone(g, (7 - g_cgap) * dot * jit(g), 0); ++s; continue; }  /* + the letter gap = 7 */
         int l; const char *p = pattern_of(s, &l);
         s += l;
         if (!p) continue;
         for (; *p; ++p) {
             put_tone(g, (*p == '.' ? 1 : 3) * dot * jit(g), 1);
-            put_tone(g, (p[1] ? 1 : 3) * dot * jit(g), 0);
+            put_tone(g, (p[1] ? 1 : g_cgap) * dot * jit(g), 0);
         }
     }
 }
@@ -267,7 +268,36 @@ int main(void)
         check(g_on > 20, msg);
     }
 
+    /* letter gaps sent 1.6 dots long (cw_rx's letter gap threshold is 2):
+     * each two-letter word arrives as one pattern and is split again at its
+     * longest space; before that split these read "*". Pairs that merge into
+     * another letter (DE -> B, ES -> H, TU -> X) cannot be told apart and are
+     * not in the list. */
+    {
+        static const char *PAIRS = "CQ GM UR FB HW WX 73";
+        g_rng = 77; g_n = 0;
+        gen_t g = { 700, 0.3f, 0.0f, 0 };
+        put_tone(&g, 500, 0);
+        key_text(&g, WARM, 20);
+        g_cgap = 1.6;
+        key_text(&g, PAIRS, 20);
+        g_cgap = 3.0;
+        put_tone(&g, 3000, 0);
+        add_noise(20, g.amp);
+        cw_rx_cfg_t cfg; cw_rx_default_cfg(&cfg);
+        cw_rx_status_t st;
+        run(&cfg, &st);
+        char got[8192], want[256];
+        const char *q = strstr(g_out, "CQ");
+        trim(got, q ? q : g_out);
+        trim(want, PAIRS);
+        char msg[300];
+        snprintf(msg, sizeof msg, "letter gaps 1.6 dots, split: \"%.200s\"", got);
+        check(strcmp(got, want) == 0, msg);
+    }
+
     free(g_buf);
     printf(g_fail ? "test_cw_rx: %d FAILED\n" : "test_cw_rx: all passed\n", g_fail);
+
     return g_fail ? 1 : 0;
 }

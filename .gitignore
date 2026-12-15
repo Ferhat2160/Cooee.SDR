@@ -9,6 +9,7 @@ host/*.ppm
 host/horus_m7/out/
 host/pocsag_m7/out/
 host/m17_m7/out/
+host/deepcw_m7/out/
 host/sstv_m7/out/
 host/ais_m7/out/
 host/mesh_m7/out/
@@ -16,3 +17,5 @@ host/mesh_m7/out/
 CLAUDE.md
 host/mirror_stream.bin
 host/mirror_expect.rgb565
+tools/rtty_nn/runs/
+host/rttynn_m7/out/

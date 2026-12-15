@@ -187,10 +187,16 @@ static const tile_t T_MODE[] = {
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
                                               "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "M17" };
 static const char *const SONDEN[SONDE_COUNT] = { "RS41", "iMet-4", "C50" };
+static const char *dec_label(int i)              /* a decoder button: CW shows its variant */
+{
+    if (i == DEC_CW && S->cw_deep) return "CW-DEEP";
+    if (i == DEC_RTTY && S->rtty_deep) return "RTTY-DEEP";
+    return DECN[i];
+}
 static const char *dec_name(void)                /* the decoder as shown: SONDE shows its type */
 {
     if (S->decoder == DEC_SONDE && S->sonde_type < SONDE_COUNT) return SONDEN[S->sonde_type];
-    return DECN[S->decoder];
+    return dec_label(S->decoder);
 }
 
 static const tile_t *tiles(view_t v, int *n)
@@ -330,12 +336,15 @@ static void draw_keypad(void)
 /* ---------------------------------------------------------------- decoder choice
  * The Decoder tile (MODE) opens this: one button per decoder, 4 x 4 like the
  * keypad. A tap selects and goes back to MODE; the volume knob steps through.
- * SONDE opens a second screen (V_SONDE) to choose the radiosonde type. */
+ * SONDE opens a second screen (V_SONDE) to choose the radiosonde type. The CW
+ * and RTTY buttons toggle: a tap on CW while CW is the decoder swaps CW and
+ * CW-DEEP (the DeepCW neural decoder), on RTTY while RTTY is the decoder RTTY
+ * and RTTY-DEEP (our neural RTTY model); otherwise they select it as it was last. */
 static void dec_rect(int i, int *x, int *y, int *w, int *h) { key_rect(i, x, y, w, h); }
 static void draw_decbtn(int i)
 {
     int x, y, w, h; dec_rect(i, &x, &y, &w, &h);
-    const char *lb = i == DEC_OFF ? "None" : DECN[i];
+    const char *lb = i == DEC_OFF ? "None" : dec_label(i);
     bool on = S->decoder == i;
     gfx_fill(x, y, w, h, TILE_BG);
     gfx_rect(x, y, w, h, on ? GREEN : GRID);
@@ -1061,6 +1070,8 @@ static ui_action_t tap(int x, int y)
             if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
             s_haptic = true;
             if (i == DEC_SONDE) { s_view = V_SONDE; s_content_dirty = true; break; }   /* choose the type first */
+            if (i == DEC_CW && S->decoder == DEC_CW) S->cw_deep ^= 1;                    /* CW <-> CW-DEEP */
+            if (i == DEC_RTTY && S->decoder == DEC_RTTY) S->rtty_deep ^= 1;              /* RTTY <-> RTTY-DEEP */
             S->decoder = (uint8_t)i;
             back_to_mode();
             break;

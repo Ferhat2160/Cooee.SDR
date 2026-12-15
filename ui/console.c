@@ -19,7 +19,7 @@ const char CONSOLE_HELP[] =
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
     "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|m17\r\n"
-    "      (sonde types: dec rs41|imet|c50)\r\n"
+    "      (sonde types: dec rs41|imet|c50; neural CW / RTTY: dec cwdeep|rttydeep)\r\n"
     "                decoder\r\n"
     "  mem N HZ MODE BAND memory N (1..50) = HZ in MODE (am|usb|lsb|nfm|wfm|cw|sam);\r\n"
     "  mem N off     clear memory N\r\n"
@@ -29,6 +29,8 @@ const char CONSOLE_HELP[] =
     "                0x02 1.5-4.5M, 0x08 HPF 4.5M, 0 none) until the next tune\r\n"
     "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n"
     "  status        boot report again: FRAM, settings, RTC, battery, receiver\r\n"
+    "  flashinfo     flash size, option bytes, bank protection (read only)\r\n"
+    "  nnbench       time one 8 s run of the CW-DEEP and RTTY-DEEP networks (stalls ~3 s)\r\n"
     "  save          save the settings to FRAM now\r\n"
     "  fram ADDR     hex dump of 32 FRAM bytes (read only)\r\n"
     "  framscan      per 1 KB FRAM block: blank (00/ff) or used, highest used byte\r\n"
@@ -143,6 +145,11 @@ static cmd_t parse(cline_t *c)
         static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
                                          "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "m17" };
         static const char *const SN[] = { "rs41", "imet", "c50" };      /* SONDE with its type: arg = DEC_SONDE | (type + 1) << 8 */
+        /* CW and RTTY with their variant: arg = DEC_CW or DEC_RTTY | (1 + deep) << 16 */
+        if (eq(argp, "cw")) { c->arg = 1 | 1 << 16; return CMD_DEC; }
+        if (eq(argp, "cwdeep")) { c->arg = 1 | 2 << 16; return CMD_DEC; }
+        if (eq(argp, "rtty")) { c->arg = 2 | 1 << 16; return CMD_DEC; }
+        if (eq(argp, "rttydeep")) { c->arg = 2 | 2 << 16; return CMD_DEC; }
         for (int i = 0; i < (int)(sizeof D / sizeof D[0]); ++i) if (eq(argp, D[i])) { c->arg = i; return CMD_DEC; }
         for (int i = 0; i < 3; ++i) if (eq(argp, SN[i])) { c->arg = 6 | (i + 1) << 8; return CMD_DEC; }
         return CMD_BADARG;
@@ -184,6 +191,8 @@ static cmd_t parse(cline_t *c)
         if (eq(w, "ver") || eq(w, "version")) return CMD_VERSION;
         if (eq(w, "dfu")) return CMD_DFU;
         if (eq(w, "status")) return CMD_STATUS;
+        if (eq(w, "flashinfo")) return CMD_FLASHINFO;
+        if (eq(w, "nnbench")) return CMD_NNBENCH;
         if (eq(w, "save")) return CMD_SAVE;
         if (eq(w, "framscan")) return CMD_FRAMSCAN;
         if (eq(w, "usbaudio")) return CMD_USBAUDIO;

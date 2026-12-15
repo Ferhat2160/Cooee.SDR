@@ -20,6 +20,10 @@
 #include "audio_out.h"
 #include "ftx_rx.h"
 #include "cw_rx.h"
+#include "deepcw_rx.h"
+#include "rttynn_rx.h"
+#include "deepcw_net.h"
+#include "rttynn_net.h"
 #include "rtty_rx.h"
 #include "navtex_rx.h"
 #include "wefax_rx.h"
@@ -520,6 +524,158 @@ static bool siq_start(bool two)
     return true;
 }
 
+/* ---- CW-DEEP: the DeepCW neural CW decoder (decoders/deepcw_rx.c), ~250 KB of heap */
+static deepcw_rx_t *s_deepcw;
+static void *s_deepcw_mem;
+static uint32_t s_deepcw_cyc;                    /* CPU cycles in deepcw_rx_poll since the last report */
+
+static void deepcw_stop(void)
+{
+    free(s_deepcw_mem); s_deepcw_mem = NULL; s_deepcw = NULL;
+}
+
+static bool deepcw_start(void)
+{
+    deepcw_stop();
+    deepcw_rx_cfg_t c; deepcw_rx_default_cfg(&c);
+    c.sample_rate = RX_FS_OUT;
+    c.max_seconds = 8.0f;
+    int m = s_set.mode;
+    if (m == DM_CW || m == DM_USB || m == DM_LSB) {     /* search the passband, within 200..1500 Hz */
+        float lo = s_set.bw_lo[m], hi = s_set.bw_hi[m];
+        c.search_lo_hz = lo < 200 ? 200 : lo > 1400 ? 1400 : lo;
+        c.search_hi_hz = hi > 1500 ? 1500 : hi < c.search_lo_hz + 50 ? c.search_lo_hz + 50 : hi;
+    }
+    size_t sz = deepcw_rx_size(&c);
+    s_deepcw_mem = malloc(sz);
+    if (!s_deepcw_mem) { rtt_printf("CW-DEEP: no heap for %lu bytes\n", (unsigned long)sz); return false; }
+    s_deepcw = deepcw_rx_init(s_deepcw_mem, &c, on_text, NULL);
+    if (!s_deepcw) { rtt_printf("CW-DEEP: model blob bad\n"); deepcw_stop(); return false; }
+    s_deepcw_cyc = 0;
+    rtt_printf("CW-DEEP: %lu bytes of heap, %.0f s window, pitch search %.0f-%.0f Hz\n", (unsigned long)sz,
+               (double)c.max_seconds, (double)c.search_lo_hz, (double)c.search_hi_hz);
+    return true;
+}
+
+/* model work: steps until ~8 ms are used (one step is at most ~15 ms) */
+static void deepcw_work(void)
+{
+    if (!s_deepcw) return;
+    uint32_t c0 = DWT->CYCCNT, lim = clock_cpu_hz() / 125u;
+    do deepcw_rx_poll(s_deepcw, 1);
+    while (deepcw_rx_busy(s_deepcw) && DWT->CYCCNT - c0 < lim);
+    s_deepcw_cyc += DWT->CYCCNT - c0;
+    deepcw_rx_status_t st; deepcw_rx_get_status(s_deepcw, &st);
+    if (s_st.decoder_busy != st.locked) s_st.decoder_busy = st.locked;   /* "CW-DEEP *" while a signal is tracked */
+}
+
+/* ---- RTTY-DEEP: our neural RTTY model (decoders/rttynn_rx.c), ~270 KB of heap */
+static rttynn_rx_t *s_rttynn;
+static void *s_rttynn_mem;
+static uint32_t s_rttynn_cyc;                    /* CPU cycles in rttynn_rx_poll since the last report */
+
+static void rttynn_stop(void)
+{
+    free(s_rttynn_mem); s_rttynn_mem = NULL; s_rttynn = NULL;
+}
+
+static bool rttynn_start(bool reverse)
+{
+    rttynn_stop();
+    rttynn_rx_cfg_t c; rttynn_rx_default_cfg(&c);
+    c.sample_rate = RX_FS_OUT;
+    c.reverse = reverse;
+    size_t sz = rttynn_rx_size(&c);
+    s_rttynn_mem = malloc(sz);
+    if (!s_rttynn_mem) { rtt_printf("RTTY-DEEP: no heap for %lu bytes\n", (unsigned long)sz); return false; }
+    s_rttynn = rttynn_rx_init(s_rttynn_mem, &c, on_text, NULL);
+    if (!s_rttynn) { rtt_printf("RTTY-DEEP: model blob bad\n"); rttynn_stop(); return false; }
+    s_rttynn_cyc = 0;
+    rtt_printf("RTTY-DEEP: %lu bytes of heap, %.0f s window every %.0f s, mark %s\n", (unsigned long)sz,
+               (double)c.window_s, (double)c.hop_s, reverse ? "upper" : "lower");
+    return true;
+}
+
+/* model work: steps until ~8 ms are used (one step is at most ~3M instructions) */
+static void rttynn_work(void)
+{
+    if (!s_rttynn) return;
+    uint32_t c0 = DWT->CYCCNT, lim = clock_cpu_hz() / 125u;
+    do rttynn_rx_poll(s_rttynn, 1);
+    while (rttynn_rx_busy(s_rttynn) && DWT->CYCCNT - c0 < lim);
+    s_rttynn_cyc += DWT->CYCCNT - c0;
+    rttynn_rx_status_t st; rttynn_rx_get_status(s_rttynn, &st);
+    if (s_st.decoder_busy != st.active) s_st.decoder_busy = st.active;   /* "RTTY-DEEP *" while text comes */
+}
+
+/* console "nnbench": one run of each neural network on a fixed 8 s input, timed with the
+ * cycle counter (a repeatable measure of the M7 code, whatever is on the air). The
+ * decoders are stopped for it (it needs their heap) and started again after. */
+static void nn_bench_one(const char *name, void *net, bool cw, int T)
+{
+    uint64_t tot = 0; uint32_t mx = 0; int steps = 0;
+    const char *mxs = "";
+    struct { const char *n; uint32_t c; } sg[16]; int ns = 0;          /* cycles per stage */
+    for (bool done = false; !done; ++steps) {
+        const char *stn = cw ? deepcw_net_stage(net) : rttynn_net_stage(net);
+        uint32_t c0 = DWT->CYCCNT;
+        done = cw ? deepcw_net_step(net, 1) : rttynn_net_step(net, 1);
+        uint32_t dc = DWT->CYCCNT - c0;
+        tot += dc; if (dc > mx) { mx = dc; mxs = stn; }
+        int k = 0;
+        while (k < ns && sg[k].n != stn) ++k;
+        if (k == ns && ns < 16) { sg[ns].n = stn; sg[ns].c = 0; ns++; }
+        if (k < ns) sg[k].c += dc;
+        wdg_kick();
+    }
+    float mhz = (float)clock_cpu_hz() / 1e6f;
+    rtt_printf("nnbench: %s, %d frames (8 s): %.1f M cycles = %.0f ms in %d steps, largest step %.2f ms (%s)\n  ", name, T,
+               (double)((float)tot / 1e6f), (double)((float)tot / mhz / 1000.0f), steps, (double)((float)mx / mhz / 1000.0f), mxs);
+    for (int i = 0; i < ns; ++i) rtt_printf("%s %.0f ms%s", sg[i].n, (double)((float)sg[i].c / mhz / 1000.0f), i + 1 < ns ? ", " : "\n");
+}
+
+static void nn_bench(void)
+{
+    deepcw_stop(); rttynn_stop();
+    uint32_t st = 12345;
+    {   /* CW-DEEP: 3 bins, a keyed tone in the middle one */
+        const int T = 8 * 3200 / 48 + 1;
+        size_t sz = deepcw_net_size(T);
+        void *mem = malloc(sz + (size_t)T * 3 * 4);
+        if (!mem) rtt_printf("nnbench: no heap for CW-DEEP (%lu bytes)\n", (unsigned long)sz);
+        else {
+            float *spec = (float *)(void *)((uint8_t *)mem + sz);
+            for (int t = 0; t < T; ++t)
+                for (int b = 0; b < 3; ++b) {
+                    st = st * 1664525u + 1013904223u;
+                    spec[t * 3 + b] = (b == 1 && (t / 9) % 3 != 2 ? 3.0f : 0.0f) + (float)(st >> 8) * (1.0f / 16777216.0f);
+                }
+            deepcw_net_t *net = deepcw_net_init(mem, T);
+            if (net) { deepcw_net_begin(net, spec, T, NULL); nn_bench_one("CW-DEEP", net, true, T); }
+            free(mem);
+        }
+    }
+    {   /* RTTY-DEEP: 25 bins, noise with two tones */
+        const int T = 1061;
+        size_t sz = rttynn_net_size(T);
+        void *mem = malloc(sz + (size_t)T * RTTYNN_NBINS * sizeof(rttynn_half_t));
+        if (!mem) rtt_printf("nnbench: no heap for RTTY-DEEP (%lu bytes)\n", (unsigned long)sz);
+        else {
+            rttynn_half_t *ring = (rttynn_half_t *)(void *)((uint8_t *)mem + sz);
+            for (int t = 0; t < T; ++t)
+                for (int b = 0; b < RTTYNN_NBINS; ++b) {
+                    st = st * 1664525u + 1013904223u;
+                    float v = (float)(st >> 8) * (1.0f / 16777216.0f);
+                    if (b == ((t / 3) % 2 ? 5 : 19)) v += 4.0f;
+                    ring[t * RTTYNN_NBINS + b] = (rttynn_half_t)v;
+                }
+            rttynn_net_t *net = rttynn_net_init(mem, T);
+            if (net) { rttynn_net_begin(net, ring, T, 0, T, NULL); nn_bench_one("RTTY-DEEP", net, false, T); }
+            free(mem);
+        }
+    }
+}
+
 static void sonde_stop(void)
 {
     rs41_rx_destroy(s_rs41); s_rs41 = NULL;
@@ -926,6 +1082,9 @@ static void start_decoder(int dec)
     wefax_stop();
     aprs_stop();
     mesh_stop();
+    deepcw_stop();
+    rttynn_stop();
+    s_st.decoder_busy = false;
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -936,7 +1095,9 @@ static void start_decoder(int dec)
     }
     ui_clear_decodes();
     clock_warning(dec);
-    if (dec == DEC_CW) {
+    if (dec == DEC_CW && s_set.cw_deep) {
+        if (!deepcw_start()) rtt_printf("decoder: CW-DEEP start failed\n");
+    } else if (dec == DEC_CW) {
         cw_rx_cfg_t c; cw_rx_default_cfg(&c);
         c.sample_rate = RX_FS_OUT;
         int m = s_set.mode;
@@ -954,6 +1115,12 @@ static void start_decoder(int dec)
         /* defaults are for LSB reception; USB inverts mark/space */
         c.reverse = (s_set.mode == DM_USB) ^ (s_set.rtty_rev != 0);
         rtty_rx_init(&s_rtty, &c, on_text, NULL);
+        if (s_set.rtty_deep) {                      /* the model knows 45.45 Bd / 170 Hz only */
+            if (s_set.rtty_baud_i != 0 || s_set.rtty_shift_i != 1)
+                rtt_printf("RTTY-DEEP: 45.45 Bd / 170 Hz only: classic RTTY instead\n");
+            else if (!rttynn_start(c.reverse))
+                rtt_printf("decoder: RTTY-DEEP start failed: classic RTTY instead\n");
+        }
     } else if (dec == DEC_NAVTEX) {
         navtex_rx_cfg_t c; navtex_rx_default_cfg(&c);       /* USB, dial 1 kHz below: tones 915 / 1085 Hz */
         c.sample_rate = RX_FS_OUT;
@@ -973,7 +1140,7 @@ static void start_decoder(int dec)
     if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
     if (dec == DEC_M17 && !m17_start()) rtt_printf("decoder: M17 start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
-               dec == DEC_CW ? "CW" : dec == DEC_RTTY ? "RTTY" : dec == DEC_SONDE ? (s_set.sonde_type == SONDE_IMET4 ? "SONDE iMet-4 (AFSK 1200, 400-406 MHz, NFM to listen)" :
+               dec == DEC_CW ? (s_set.cw_deep ? "CW-DEEP (DeepCW neural model; text a word at a time, ~2 s behind)" : "CW") : dec == DEC_RTTY ? (s_rttynn ? "RTTY-DEEP (neural model; text a few characters at a time, 2-6 s behind)" : "RTTY") : dec == DEC_SONDE ? (s_set.sonde_type == SONDE_IMET4 ? "SONDE iMet-4 (AFSK 1200, 400-406 MHz, NFM to listen)" :
                                                     s_set.sonde_type == SONDE_C50 ? "SONDE SRS-C50 (AFSK 2400, NFM to listen)" :
                                                     "SONDE RS41 (400-406 MHz, NFM to listen)") :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
@@ -1017,7 +1184,7 @@ static void apply_settings(void)
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
     if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
-    if (CH(decoder) || (s_set.decoder == DEC_SONDE && CH(sonde_type)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
+    if (CH(decoder) || (s_set.decoder == DEC_SONDE && CH(sonde_type)) || (s_set.decoder == DEC_CW && CH(cw_deep)) || (s_set.decoder == DEC_RTTY && CH(rtty_deep)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
                         (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))
         start_decoder(s_set.decoder);
     if (CH(wfm_stereo)) rx_locked(rx_set_stereo, s_set.wfm_stereo);
@@ -1208,6 +1375,22 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
         return;
     case CMD_SAVE: save_settings("console"); rtt_printf("> "); return;
+    case CMD_NNBENCH: nn_bench(); start_decoder(s_set.decoder); rtt_printf("> "); return;
+    case CMD_FLASHINFO: {                            /* registers only: nothing is erased or written */
+        uint32_t id = DBGMCU->IDCODE, os = FLASH->OPTSR_CUR;
+        rtt_printf("chip: DEV_ID 0x%03lx REV_ID 0x%04lx, flash size register %u KB\n", (unsigned long)(id & 0xFFF),
+                   (unsigned long)(id >> 16), (unsigned)*(const volatile uint16_t *)FLASHSIZE_BASE);
+        rtt_printf("OPTSR_CUR 0x%08lx: RDP 0x%02lx, SWAP_BANK %lu, SECURITY %lu, BOR %lu; OPTCR 0x%08lx; BOOT_CUR 0x%08lx\n",
+                   (unsigned long)os, (unsigned long)((os >> 8) & 0xFF), (unsigned long)(os >> 31), (unsigned long)((os >> 21) & 1),
+                   (unsigned long)((os >> 2) & 3), (unsigned long)FLASH->OPTCR, (unsigned long)FLASH->BOOT_CUR);
+        rtt_printf("bank 1: WPSN 0x%08lx (nWRP bits 0x%02lx: 0 = sector protected), PRAR 0x%08lx, SCAR 0x%08lx, SR 0x%08lx, CR 0x%08lx\n",
+                   (unsigned long)FLASH->WPSN_CUR1, (unsigned long)(FLASH->WPSN_CUR1 & 0xFF), (unsigned long)FLASH->PRAR_CUR1,
+                   (unsigned long)FLASH->SCAR_CUR1, (unsigned long)FLASH->SR1, (unsigned long)FLASH->CR1);
+        rtt_printf("bank 2: WPSN 0x%08lx (nWRP bits 0x%02lx: 0 = sector protected), PRAR 0x%08lx, SCAR 0x%08lx, SR 0x%08lx, CR 0x%08lx\n",
+                   (unsigned long)FLASH->WPSN_CUR2, (unsigned long)(FLASH->WPSN_CUR2 & 0xFF), (unsigned long)FLASH->PRAR_CUR2,
+                   (unsigned long)FLASH->SCAR_CUR2, (unsigned long)FLASH->SR2, (unsigned long)FLASH->CR2);
+        rtt_printf("> ");
+        return; }
     case CMD_FRAMSCAN:
         for (uint32_t blk = 0; blk < 32; ++blk) {
             uint8_t b[64]; int last = -1, nz = 0, nf = 0;
@@ -1229,8 +1412,12 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     case CMD_MODE: { static const uint8_t M[7] = { DM_AM, DM_USB, DM_LSB, DM_NFM, DM_WFM, DM_CW, DM_SAM }; s_set.mode = M[ra]; break; }
     case CMD_DEC:                                    /* "dec rs41|imet|c50": SONDE with its type (console.c) */
         _Static_assert(DEC_SONDE == 6, "console.c names SONDE by number");
+        _Static_assert(DEC_CW == 1, "console.c names CW by number");
         s_set.decoder = (uint8_t)(ra & 0xFF);
-        if (ra >> 8) s_set.sonde_type = (uint8_t)((ra >> 8) - 1);
+        if ((ra >> 8) & 0xFF) s_set.sonde_type = (uint8_t)(((ra >> 8) & 0xFF) - 1);
+        _Static_assert(DEC_RTTY == 2, "console.c names RTTY by number");
+        if ((ra >> 16) && s_set.decoder == DEC_CW) s_set.cw_deep = (uint8_t)((ra >> 16) - 1);
+        if ((ra >> 16) && s_set.decoder == DEC_RTTY) s_set.rtty_deep = (uint8_t)((ra >> 16) - 1);
         break;
     case CMD_MYCALL: {
         uint32_t a[2] = { (uint32_t)ra, (uint32_t)ra2 };
@@ -1283,6 +1470,13 @@ int main(void)
     mpu_cache_init();
     board_init();
     utc_init(0);
+    {   /* newlib's float formatting (dtoa) mallocs small buffers on first use and keeps them.
+         * Make them now, at the bottom of the heap: made later, one lands after a big decoder
+         * block (RTTY-DEEP's "%.0f s window"), and when that block is freed the heap is split
+         * (bench 2026-12-15: CW-DEEP could not get 278 KB of 351 KB free). */
+        char b[64];
+        snprintf(b, sizeof b, "%.3f %.1f %g %g", 123456789.123, 1e-7, 1e30, -2.5e-30);
+    }
     rtt_printf("\nCooee SDR %s - CPU %lu MHz, SAI Fs %lu Hz\n", FW_GIT_REV,
                (unsigned long)(clock_cpu_hz() / 1000000u), (unsigned long)HAL_SAI_FS_HZ);
     rtt_printf("%s\n", clock_report());
@@ -1394,7 +1588,9 @@ int main(void)
             for (uint32_t i = 0; i < n; ++i) buf[i] = s_dring[(rd + i) % DRING];
             int64_t t0 = w_utc - (int64_t)(w - rd) * 1000 / RX_FS_OUT;
             if (s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) ftx_rx_push(buf, n, t0);
+            else if (s_set.decoder == DEC_CW && s_deepcw) deepcw_rx_push(s_deepcw, buf, n);
             else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
+            else if (s_set.decoder == DEC_RTTY && s_rttynn) rttynn_rx_push(s_rttynn, buf, n);
             else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
             else if (s_set.decoder == DEC_NAVTEX) navtex_rx_push(&s_navtex, buf, n);
             else if (s_set.decoder == DEC_WEFAX && s_wefax) wefax_rx_push(s_wefax, buf, n);
@@ -1404,6 +1600,8 @@ int main(void)
             else if (s_set.decoder == DEC_APRS && s_aprs) aprs_rx_push(s_aprs, buf, n);
             rd += n;
         }
+        deepcw_work();
+        rttynn_work();
         if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
             static sonde_iq_sample_t sb[512];
             size_t k;
@@ -1667,6 +1865,22 @@ int main(void)
                            (double)hs.bin_tone_hz[0], (double)hs.bin_tone_hz[1], (double)hs.bin_tone_hz[2], (double)hs.bin_tone_hz[3],
                            (double)hs.bin_snr_db, (double)hs.rtty_tone_hz[0], (double)hs.rtty_tone_hz[1], (double)hs.rtty_snr_db,
                            (unsigned long)hs.packets, (unsigned long)hs.crc_fail, (unsigned long)hs.uw_hits);
+            }
+            if (s_deepcw) {
+                deepcw_rx_status_t st; deepcw_rx_get_status(s_deepcw, &st);
+                rtt_printf("CW-DEEP: %s %.1f Hz, SNR %.1f dB, pending %.1f s, runs %lu, commits %lu, CPU %.1f%%\n",
+                           st.locked ? "locked" : "searching", (double)st.pitch_hz, (double)st.snr_db, (double)st.pending_s,
+                           (unsigned long)st.runs, (unsigned long)st.commits,
+                           (double)((float)s_deepcw_cyc / ((float)clock_cpu_hz() * 5.0f) * 100.0f));
+                s_deepcw_cyc = 0;
+            }
+            if (s_rttynn) {
+                rttynn_rx_status_t st; rttynn_rx_get_status(s_rttynn, &st);
+                rtt_printf("RTTY-DEEP: %s, runs %lu, codes %lu, unsure %lu, overruns %lu, noise %.3g, CPU %.1f%%\n",
+                           st.active ? "text" : "quiet", (unsigned long)st.runs, (unsigned long)st.chars, (unsigned long)st.dropped,
+                           (unsigned long)st.overruns, (double)st.noise,
+                           (double)((float)s_rttynn_cyc / ((float)clock_cpu_hz() * 5.0f) * 100.0f));
+                s_rttynn_cyc = 0;
             }
             if (s_rs41) {
                 rs41_stats_t st; rs41_rx_get_stats(s_rs41, &st);

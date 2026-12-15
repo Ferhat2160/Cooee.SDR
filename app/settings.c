@@ -120,6 +120,8 @@ void settings_sanitize(settings_t *s)
     if (s->decoder >= DEC_COUNT) s->decoder = DEC_OFF;
     if (s->sonde_type >= SONDE_COUNT) s->sonde_type = SONDE_RS41;
     if (s->haptic >= HAPTIC_COUNT) s->haptic = HAPTIC_OFF;
+    if (s->cw_deep > 1) s->cw_deep = 0;
+    if (s->rtty_deep > 1) s->rtty_deep = 0;
     CLAMP(s->min_snr, -30, 30);
     CLAMP(s->rtty_baud_i, 0, 2); CLAMP(s->rtty_shift_i, 0, 4); s->rtty_rev &= 1;
     s->mycall[sizeof s->mycall - 1] = 0;

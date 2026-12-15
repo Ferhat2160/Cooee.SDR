@@ -126,6 +126,35 @@ int main(void)
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
     ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_C50, "knob steps to C50");
     tapxy(10 + 55, 70 + 24 + 20); CHECK(S.sonde_type == SONDE_RS41, "RS41");
+    {   /* CW button: selects CW as it was; a tap while CW is the decoder swaps CW / CW-DEEP */
+        const int dx = 8 + 2 * 94 + 40, dy = 70 + 22 + 56 + 25, cx = 10 + 116 + 55, cy = 70 + 24 + 20;
+        S.cw_deep = 0;
+        tapxy(dx, dy); tapxy(cx, cy);
+        CHECK(S.decoder == DEC_CW && !S.cw_deep, "CW selects classic CW (%d %d)", S.decoder, S.cw_deep);
+        tapxy(dx, dy); tapxy(cx, cy);
+        CHECK(S.decoder == DEC_CW && S.cw_deep, "CW again: CW-DEEP");
+        ui_draw(); ppm("mode_cwdeep");
+        tapxy(dx, dy); ppm("decoders_cwdeep"); tapxy(10 + 2 * 116 + 55, 70 + 24 + 20);   /* RTTY */
+        CHECK(S.decoder == DEC_RTTY && S.cw_deep, "RTTY keeps the CW variant");
+        tapxy(dx, dy); tapxy(cx, cy);
+        CHECK(S.decoder == DEC_CW && S.cw_deep, "CW from another decoder: CW-DEEP as last");
+        tapxy(dx, dy); tapxy(cx, cy);
+        CHECK(S.decoder == DEC_CW && !S.cw_deep, "and back to CW");
+        /* RTTY the same way: RTTY, RTTY-DEEP, back */
+        const int rx_ = 10 + 2 * 116 + 55;
+        S.rtty_deep = 0;
+        tapxy(dx, dy); tapxy(rx_, cy);
+        CHECK(S.decoder == DEC_RTTY && !S.rtty_deep, "RTTY selects classic RTTY");
+        tapxy(dx, dy); tapxy(rx_, cy);
+        CHECK(S.decoder == DEC_RTTY && S.rtty_deep, "RTTY again: RTTY-DEEP");
+        ui_draw(); ppm("mode_rttydeep");
+        tapxy(dx, dy); ppm("decoders_rttydeep"); tapxy(cx, cy);
+        CHECK(S.decoder == DEC_CW && S.rtty_deep && !S.cw_deep, "CW keeps the RTTY variant");
+        tapxy(dx, dy); tapxy(rx_, cy);
+        CHECK(S.decoder == DEC_RTTY && S.rtty_deep, "RTTY from another decoder: RTTY-DEEP as last");
+        tapxy(dx, dy); tapxy(rx_, cy);
+        CHECK(S.decoder == DEC_RTTY && !S.rtty_deep, "and back to RTTY");
+    }
     S.decoder = DEC_FT4;
     {   /* AM tile: first tap selects AM (broadcast preset), taps in AM swap the presets */
         const int ax = 8 + 2 * 94 + 40, ay = 70 + 22 + 25;

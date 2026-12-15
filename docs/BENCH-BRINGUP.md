@@ -180,6 +180,37 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   serial/frame (BK = burst-kill set), lat/lon/alt/climb, range/bearing/elevation and the
   frequency offset. Log: one `RS41 ...` line per frame, `sonde: LOCKED|searching ...`
   every 5 s. Host-tested only (synthetic frames, threshold Eb/N0 10 dB).
+- **CW-DEEP** (decoders/deepcw_*.c, DeepCW's narrow neural model with int8 weights, 242 KB
+  of flash, 286 KB of heap while on; console `dec cwdeep` / `dec cw`): searches the passband (CW/USB/LSB,
+  within 200-1500 Hz) for the tone, runs the model on up to 8 s of audio about once a
+  second, and prints a word at a time 1.5-3 s behind (the last word of an over 2-4 s
+  after it ends). Decoder tile "CW-DEEP *" while a tone is tracked. Log every 5 s:
+  `CW-DEEP: locked|searching <pitch> Hz, SNR, pending, runs, commits, CPU %`. Bench
+  2026-12-16, locked on a broadcast carrier (8 s pending, the worst case): CPU 53-70 %.
+  Host test: matches the ONNX graph with the int8 matrices (log-prob 2e-5; int8 moves it
+  up to 0.38 from the original, no change of best class), 0 % CER 12-35 WPM to -8 dB SNR
+  in 2500 Hz, and the same CER as float32 weights from -6 to -16 dB (`test_deepcw sweep`).
+- **nnbench** (console): stops the decoder, times one 8 s run of each neural network on
+  a fixed input with the cycle counter, per stage, then starts the decoder again. Bench
+  2026-12-16: CW-DEEP 1089 ms (attention 601 ms), largest step 9.3 ms; RTTY-DEEP 980 ms
+  (attention 476 ms), largest step 7.3 ms.
+- **RTTY-DEEP** (decoders/rttynn_*.c, our model from tools/rtty_nn, 148 KB of flash,
+  277 KB of heap while on; console `dec rttydeep` / `dec rtty`): 45.45 Bd / 170 Hz only
+  (other RTTY settings: classic RTTY with a log line); mark lower in LSB, as RTTY's
+  reverse setting. Runs the model on the last 8 s every 4 s and prints the characters
+  2-6 s behind. Decoder tile "RTTY-DEEP *" while text comes. Log every 5 s:
+  `RTTY-DEEP: text|quiet, runs, codes, unsure, overruns, noise, CPU %`. Bench
+  2026-12-15 (80 m, no RTTY signal): CPU 22 % (one run in the 5 s) to 36 % (two), no
+  overruns; band noise gave ~1 character a minute after the 0.5 confidence cut ("unsure"
+  counts the dropped ones; 15-20 a minute without it). Host test: the C port matches
+  Python (same text on 2960 clips), and a minute of text streams exactly at +10 dB.
+- **Flash bank 2:** the ROM DFU bootloader hangs erasing 0x08100000 and up (2026-12-15,
+  a 1.19 MB image: 70 min at 1 USB transfer/s, then stuck; `usbreset 0483:df11` frees
+  the bootloader). Erasing only sector 8 hangs the same way. The bank itself is sound:
+  option bytes protect nothing (`flashinfo`: RDP 0xAA, all nWRP set, no PCROP or secure
+  area), the stock image left it blank, and a test command in the firmware (since
+  removed) erased sector 8 in ~0.9 s and wrote and verified 1 KB without errors. The fault is the ROM bootloader's
+  bank 2 erase. The linker script refuses an image over 1 MB until there is another loader.
 - **SONDE, iMet-4 and SRS-C50:** the SONDE button on the decoder screen opens SELECT
   RADIOSONDE (RS41, iMet-4, C50; console `dec rs41|imet|c50`). Both are AFSK on FM,
   8N1 bytes (decoders/afsk_uart.c on the same 32 kHz tap): iMet-4 Bell 202 1200 Bd,
@@ -238,7 +269,9 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
 - MODE menu "Decoder" tile opens SELECT DECODER: one button each for None, CW, RTTY,
   FT8, FT4, WSPR, SONDE, HORUS, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
   chooses and returns to MODE (the volume knob steps through them there); SONDE opens a
-  second screen for the radiosonde type (RS41, iMet-4, C50);
+  second screen for the radiosonde type (RS41, iMet-4, C50); a tap on CW while CW is
+  the decoder switches between CW and CW-DEEP (the button and the Decoder tile show which),
+  and RTTY the same way between RTTY and RTTY-DEEP;
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
 
 ## 6. Morning checklist (2026-12-12 overnight build)

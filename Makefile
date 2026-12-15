@@ -52,6 +52,11 @@ $(BUILD)/%.o: %.s
 	@mkdir -p $(dir $@)
 	$(CC) $(MCU) -c $< -o $@
 $(BUILD)/app/main.o $(BUILD)/hal/usb_cdc.o: $(REV_STAMP)
+# DeepCW: int8 weights (third_party/deepcw/model_en_narrow.bin, .incbin'd)
+# RTTY-DEEP: int8 weights (models/rttynn.bin, .incbin'd), half-float input frames
+$(BUILD)/decoders/rttynn_net.o $(BUILD)/decoders/rttynn_rx.o $(BUILD)/app/main.o: CFLAGS += -mfp16-format=ieee
+$(BUILD)/decoders/rttynn_model.o: models/rttynn.bin
+$(BUILD)/decoders/deepcw_model.o: third_party/deepcw/model_en_narrow.bin
 
 $(BUILD)/$(TARGET).elf: $(OBJ) linker/STM32H743VITx_FLASH.ld
 	$(CC) $(LDFLAGS) $(OBJ) -lm -o $@

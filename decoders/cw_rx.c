@@ -200,15 +200,29 @@ static void emit(cw_rx_t *rx, const char *s) { if (rx->cb) rx->cb(s, rx->user); 
 static void finish_char(cw_rx_t *rx)
 {
     if (rx->nel == 0) return;
-    const char *txt = NULL;
+    const char *txt = NULL, *t2 = NULL;
     if (!rx->overflow) {
         char pat[CW_RX_MAXEL + 1];
         float thr = 2.0f * rx->dot;
         for (int i = 0; i < rx->nel; ++i) pat[i] = ((float)rx->el_dur[i] + rx->bias < thr) ? '.' : '-';
         pat[rx->nel] = 0;
         txt = cw_morse_lookup(pat);
+        /* not a letter: two letters run together? Split at the longest space
+         * inside, if it is at least 1.3 dots and both parts are letters. */
+        int k = 0, best = -1;
+        for (int i = 1; i < rx->nel; ++i)
+            if ((int)rx->sp_dur[i - 1] > best) { best = rx->sp_dur[i - 1]; k = i; }
+        if (!txt && k > 0 && (float)best - rx->bias >= 1.3f * rx->dot) {
+            char b = pat[k];
+            pat[k] = 0;
+            const char *a = cw_morse_lookup(pat);
+            pat[k] = b;
+            const char *c = cw_morse_lookup(pat + k);
+            if (a && c) { txt = a; t2 = c; }
+        }
     }
     emit(rx, txt ? txt : "*");
+    if (t2) emit(rx, t2);
     rx->nel = 0; rx->overflow = false;
     rx->word_pending = true;
 }
@@ -285,6 +299,7 @@ static void tick(cw_rx_t *rx, float yr, float yi)
                     rx->last_mark = (float)d;
                 }
             } else if (rx->gate && rx->last_mark > 0) {   /* space ended */
+                if (rx->nel > 0) rx->sp_dur[rx->nel - 1] = (uint16_t)(d > 65535 ? 65535 : d);
                 /* element space after a dot: both should be 1 dot; half the
                  * difference is the mark shortening from threshold/hysteresis */
                 float s = (float)d;

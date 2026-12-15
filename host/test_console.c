@@ -89,6 +89,11 @@ int main(void)
     CHECK(feed(&c, "mem 1 517000 fm\r") == CMD_BADARG, "mem bad mode");
     CHECK(feed(&c, "dec navtex\r") == CMD_DEC && c.arg == 13, "dec navtex");
     CHECK(feed(&c, "dec wefax\r") == CMD_DEC && c.arg == 14, "dec wefax");
+    CHECK(feed(&c, "dec cw\r") == CMD_DEC && c.arg == (1 | 1 << 16), "dec cw: classic");
+    CHECK(feed(&c, "dec cwdeep\r") == CMD_DEC && c.arg == (1 | 2 << 16), "dec cwdeep");
+    CHECK(feed(&c, "dec rtty\r") == CMD_DEC && c.arg == (2 | 1 << 16), "dec rtty: classic");
+    CHECK(feed(&c, "dec rttydeep\r") == CMD_DEC && c.arg == (2 | 2 << 16), "dec rttydeep");
+    CHECK(feed(&c, "nnbench\r") == CMD_NNBENCH, "nnbench");
     CHECK(feed(&c, "gain 0x\r") == CMD_BADARG, "bare 0x");
     CHECK(feed(&c, "out spk\r") == CMD_OUT && c.arg == 1, "out spk");
     CHECK(feed(&c, "OUT Both\r") == CMD_OUT && c.arg == 2, "out both");

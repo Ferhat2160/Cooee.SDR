@@ -37,6 +37,9 @@ SECTIONS
   .fini_array    : { PROVIDE_HIDDEN(__fini_array_start = .); KEEP(*(SORT(.fini_array.*))) KEEP(*(.fini_array*)) PROVIDE_HIDDEN(__fini_array_end = .); } >FLASH
 
   _sidata = LOADADDR(.data);
+  /* the radio's ROM DFU bootloader hangs erasing flash bank 2 (0x08100000 up;
+   * 2026-12-15): keep the whole image in bank 1 */
+  ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + 1024K, "image past 1 MB: the ROM DFU bootloader cannot write flash bank 2")
   .data : {
     . = ALIGN(4); _sdata = .; *(.data) *(.data*) . = ALIGN(4); _edata = .;
   } >DTCM AT>FLASH

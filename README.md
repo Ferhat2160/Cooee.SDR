@@ -53,7 +53,9 @@ positions appear on the screen and in the USB log.
 | FT8 / FT4 | Weak-signal digital modes, with a-priori decoding of your call (`mycall`), signal subtraction and DT time sync | Decodes on air (40 m, 20 m) |
 | WSPR | WSPR-2 beacons (port of wsprd) | Decodes on air; host-tested to −29 dB |
 | CW | Morse, with automatic speed and optional automatic pitch | Host-tested |
+| CW-DEEP | Morse with [DeepCW](https://github.com/e04/web-deep-cw-decoder)'s neural model (MIT), run on the radio: finds the tone, decodes a word at a time about 2 s behind. Tap CW on the decoder screen while CW is on to switch between CW and CW-DEEP | Host-tested: no errors to −8 dB SNR (2500 Hz), ~1 % at −12 dB |
 | RTTY | Baudot RTTY: 45.45/50/75 Bd, all common shifts, normal or reversed | Host-tested |
+| RTTY-DEEP | Amateur RTTY (45.45 Bd, 170 Hz) with our own small neural model (tools/rtty_nn, 122K weights, 148 KB), trained on simulated noise, fading and interference: text a few characters at a time, 2–6 s behind. Tap RTTY on the decoder screen while RTTY is on to switch between RTTY and RTTY-DEEP | Host-tested: 10 % errors at −10.5 dB SNR (2500 Hz) vs −7 dB for RTTY; in fading, usable about 10 dB lower. Runs on the radio; not yet tried on a real RTTY signal |
 | SONDE | Radiosondes on weather balloons; choose the type on the SONDE screen. Vaisala RS41 (400–406 MHz): serial, position, altitude, climb rate, burst-kill state. InterMet iMet-4 (AFSK 1200 Bd): position, altitude, climb, temperature, humidity, pressure. Meteolabor SRS-C50 (AFSK 2400 Bd): serial, position, altitude, climb, temperature, humidity | Host-tested |
 | HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY | Host-tested |
 | APRS | AFSK 1200 packet (145.175 MHz in Australia): positions (plain, compressed, Mic-E), objects, messages, status | Decodes on air |
@@ -200,11 +202,12 @@ dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise bl
             spectrum FFT, 32 kHz and 160 kHz I/Q taps for the decoders
 ui/         graphics, fonts, spectrum/waterfall, stock-style screens and menus, console,
             screen mirror for the PC
-decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, iMet-4, SRS-C50, Horus, APRS, AIS, POCSAG, SSTV, M17,
+decoders/   FT8/FT4, WSPR, CW, CW-DEEP (neural), RTTY, RTTY-DEEP (neural), NAVTEX, WEFAX, RS41, iMet-4, SRS-C50, Horus, APRS, AIS, POCSAG, SSTV, M17,
             LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
 web/        screen-mirror page for the browser (index.html) and its decoder test
-tools/      filter design, font generation, Unicorn boot test
+tools/      filter design, font generation, Unicorn boot test, rtty_nn (RTTY-DEEP training)
+models/     our own neural model weights (rttynn.bin: RTTY-DEEP)
 third_party/  pinned copies: ft8_lib, TinyUSB, CMSIS (see third_party/VERSIONS.txt)
 docs/       verified stock findings, roadmap, bench bring-up guide
 ```
