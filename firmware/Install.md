@@ -9,11 +9,11 @@ These instructions install a ready-built firmware image on the Malahit receiver
   GitHub **Releases** page. CI builds each release from a version tag, after the host
   tests and the emulator smoke test pass.
 - **Alternative:** the repository's `firmware/` directory has an image built from
-  commit `64174e3` with `arm-none-eabi-gcc` 14.2.1. It can be older than the latest
+  commit `2e79a32` with `arm-none-eabi-gcc` 14.2.1. It can be older than the latest
   release.
 
 In the commands below, replace `<version>` with the version in the file names, for
-example `v0.1` or `64174e3`.
+example `v0.1` or `2e79a32`.
 
 | File | Use |
 |---|---|
@@ -22,7 +22,7 @@ example `v0.1` or `64174e3`.
 | `cooee-sdr-<version>.elf` | Releases only. With debug symbols, for an ST-Link debugger. You do not need it to install. |
 | `SHA256SUMS` | Checksums of the `.bin` and `.hex` images. |
 
-The image is approximately 350 KB. It uses only the first sectors of flash bank 1,
+The image is approximately 800 KB. It uses only the first sectors of flash bank 1,
 from `0x08000000`. Flash outside those sectors is not erased. The radio shows the
 version in its boot log and in the console command `ver`.
 
