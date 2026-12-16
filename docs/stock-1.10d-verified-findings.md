@@ -321,7 +321,8 @@ traced to stock addresses. Unverified against the image until then.
   switch is (per the manual) the volume encoder's. Bench: confirm.
 - PD9 is `RESERVED_PD9` on the main-board schematic: pin 8 of the optional-board
   connector J7 (§3). Possibly Vext_ON (the optional board's regulator enable); not
-  checked. The open firmware leaves it alone.
+  checked. The open firmware sets it high at boot too, as stock does (from 2026-12-17;
+  before that it left PD9 alone, and a user with the board reported a deaf radio).
 - **USB device hardware** (MSP init `0x0800c78c`, pins `0x0800a87c`): PWR_CR3.USB33DEN,
   RCC_AHB1ENR.USB2OTGFSEN (bit 27), PA11/PA12 alternate function 10, very-high speed;
   OTG_FS IRQ 101 at NVIC priority 1. A second branch handles USB1_OTG_HS
