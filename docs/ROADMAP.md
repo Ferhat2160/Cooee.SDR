@@ -61,10 +61,10 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ M17 phase 1 (receive): LSF callsigns/type/CAN, late join from the LICH, META text,
   SMS packets; host-tested (spec transmitter, AWGN, +-1 kHz, +-100 ppm). Phase 2:
   Codec 2 voice. Not yet heard on air
-- ✅ POCSAG (512/1200/2400), NAVTEX (SITOR-B),
-  WEFAX (120/576, picture view, BoM VMC/VMW in BAND page 5), Meshtastic LongFast
-  receive (LoRa through the ~145 kHz I/Q band, ~2.5 dB penalty in simulation): host-tested,
-  in the firmware; 🔶 on air
+- ✅ POCSAG (512/1200/2400), WEFAX (120/576, picture view, BoM VMC/VMW in BAND page 5),
+  Meshtastic LongFast receive (LoRa through the ~145 kHz I/Q band, ~2.5 dB penalty in
+  simulation): decode on air (2026-12-16)
+- ✅ NAVTEX (SITOR-B): host-tested, in the firmware; 🔶 on air
 - ✅ FT8/FT4 sensitivity: fine demodulation from stored baseband, a-priori (CQ, MYCALL via
   console `mycall`), signal subtraction, 2 passes. Host: 50 % point FT8 −18 → −20 dB, FT4
   −13 → −16 dB; crowded band +30 % (FT8) / +80 % (FT4); 0 false decodes in 2000 noise slots.

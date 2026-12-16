@@ -7,6 +7,10 @@ controls, and to add new digital-mode decoders. All of the code is new: the DSP 
 
 This firmware has no activation or licence mechanism.
 
+**User guide:** the [wiki](https://github.com/VK3TR/Cooee.SDR/wiki) explains how to
+install the firmware, use the radio and each decoder, and connect it to a computer,
+with screenshots.
+
 ## Status
 
 The firmware runs on the owner's Malahit DSP1 radio. "On the bench" below means verified
@@ -61,11 +65,11 @@ positions appear on the screen and in the USB log.
 | HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY. On the SONDE screen; position QR code as SONDE | Host-tested |
 | APRS | AFSK 1200 packet (145.175 MHz in Australia): positions (plain, compressed, Mic-E), objects, messages, status | Decodes on air |
 | AIS | Ship positions and names on both marine AIS channels (161.975 and 162.025 MHz) at once; NMEA `!AIVDM` in the log | Decodes on air |
-| POCSAG | Pagers at 512, 1200 and 2400 Bd (found automatically): numeric, alphanumeric and tone-only | Host-tested |
+| POCSAG | Pagers at 512, 1200 and 2400 Bd (found automatically): numeric, alphanumeric and tone-only | Decodes on air |
 | SSTV | Slow-scan TV pictures: Robot 36/72, Martin, Scottie, PD 50–290 (ISS); picture on screen, tap for full size | Decodes on air |
-| MESH | Meshtastic LoRa, receive only: LongFast (919.875 MHz AU), default channel key; text, positions, node names, telemetry | Host-tested |
+| MESH | Meshtastic LoRa, receive only: LongFast (919.875 MHz AU), default channel key; text, positions, node names, telemetry | Decodes on air |
 | NAVTEX | Marine safety messages (SITOR-B, 100 Bd FSK): NAVTEX on 490/518/4209.5 kHz and the HF MSI broadcasts. USB with the dial 1 kHz below the published frequency; finds the tone polarity and bit order itself, AFC ±150 Hz | Host-tested to 2 dB SNR (500 Hz); not yet heard on air (Australia has no NAVTEX station) |
-| WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Host-tested; first on-air try (2026-12-13) heard no signal |
+| WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Decodes on air |
 | M17 | M17 digital voice/data (4FSK 4800 Bd), receive only, no voice yet: callsigns, type and CAN of each stream (also when joined mid-stream), its META text, length; SMS packets. Tune the channel in NFM | Host-tested to 6 dB CNR; not yet heard on air |
 
 For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with
@@ -215,6 +219,8 @@ docs/       verified stock findings, roadmap, bench bring-up guide
 ```
 
 ## Documentation
+- [Wiki](https://github.com/VK3TR/Cooee.SDR/wiki): the user guide (installing, using
+  the radio, decoders, USB connections, building).
 - `docs/BENCH-BRINGUP.md`: back up, flash, controls, console commands, decoders.
 - `docs/ROADMAP.md`: feature status.
 - `docs/stock-1.10d-verified-findings.md`: hardware facts recovered from the stock

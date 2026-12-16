@@ -268,7 +268,7 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   Unverified: A/B labels could be swapped on the radio.
 - **POCSAG:** tune the pager frequency (NFM to listen); 512/1200/2400 Bd found
   automatically. Text wraps over the decoder lines; log: `POCSAG1200 capcode/function ...`
-  and `pocsag: SYNC|searching ...` every 5 s.
+  and `pocsag: SYNC|searching ...` every 5 s. Decodes on air (reported 2026-12-16).
 - **M17:** tune the channel (NFM to listen; no voice decoding yet). Lines:
   `M17 SRC > DST voice [CAN n]` at the start (`(joined)` if the LSF was missed and
   rebuilt from the LICH), `M17 SRC: text` for META text, `M17 SRC end, 3.2 s`, and
@@ -282,7 +282,7 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   the channel centre. LongFast is 250 kHz wide and the radio sees ~145 kHz: host
   simulation shows ~2.5 dB less sensitivity than a full receiver. Default channel key
   only. Log: `MESH ...` per packet, `mesh: detects/syncs/crc ...` every 5 s.
-  First test: a Meshtastic node on LongFast a few metres away.
+  Decodes on air (reported 2026-12-16).
 - **NAVTEX:** USB, dial 1 kHz below the published frequency (BAND page 4: 489.0 for
   490, 517.0 for 518, ...). Text as it is decoded; `*` marks a character lost in both
   copies. Polarity and bit order are found from the signal (the phasing at the start of
@@ -292,7 +292,7 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   The chart replaces the panorama, scaled to 320 pixels wide at the chart's own aspect,
   and scrolls when it is longer than the picture. The start tone (or phasing) begins a
   new chart and lines it up; the stop tone keeps it until the next. Log: `WEFAX: new
-  chart ...`, `WEFAX: stop tone after N lines`.
+  chart ...`, `WEFAX: stop tone after N lines`. Decodes on air (reported 2026-12-16).
 - **`mem N HZ MODE`** (console) sets BAND memory N (1..50); `mem N off` clears it.
 - **Choosing a decoder retunes** (not at power-on): FT8/FT4/WSPR/CW/RTTY/SSTV go to their
   usual frequency in the current band, else in the nearest amateur band, else on 20 m
