@@ -6,6 +6,7 @@ host/test_*
 *.d
 __pycache__/
 host/*.ppm
+host/qr_*.pgm
 host/horus_m7/out/
 host/pocsag_m7/out/
 host/m17_m7/out/

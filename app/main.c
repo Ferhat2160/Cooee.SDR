@@ -399,6 +399,7 @@ static void on_rs41(const rs41_frame_t *f, void *u)
     }
     ui_clear_decodes();
     ui_decode_line(l1); ui_decode_line(l2); ui_decode_line(l3);
+    if (f->have_pos) ui_geo_set(f->lat, f->lon);
     rtt_printf("RS41 %s #%lu %.5f %.5f %.0fm %.1fm/s %.0fdeg %+.1fm/s sv%d rs%d/%d snr%.1fdB off%+.0fHz fq%lu batt%.1fV%s\n",
                f->serial, (unsigned long)f->frame, f->have_pos ? f->lat : 0.0, f->have_pos ? f->lon : 0.0,
                f->have_pos ? f->alt_m : 0.0, f->vel_h, f->heading, f->climb, f->sats, f->rs_errors[0], f->rs_errors[1],
@@ -421,6 +422,7 @@ static void on_imet(const imet_frame_t *f, void *u)
     }
     ui_clear_decodes();
     ui_decode_line(l1); ui_decode_line(l2); if (l3[0]) ui_decode_line(l3);
+    if (f->fix) ui_geo_set(f->lat, f->lon);
     if (f->fix) rtt_printf("IMET #%u %02d:%02d:%02d %.5f %.5f %.0fm %+.1fm/s sv%d", f->have_ptu ? f->frame : 0u, f->hour, f->min, f->sec,
                            f->lat, f->lon, (double)f->alt_m, (double)f->climb, f->sats);
     else rtt_printf("IMET #%u %02d:%02d:%02d no fix", f->have_ptu ? f->frame : 0u, f->hour, f->min, f->sec);
@@ -446,6 +448,7 @@ static void on_c50(const c50_frame_t *f, void *u)
     }
     ui_clear_decodes();
     ui_decode_line(l1); ui_decode_line(l2); if (l3[0]) ui_decode_line(l3);
+    if (f->have_pos) ui_geo_set(f->lat, f->lon);
     rtt_printf("C50 %s", sn);
     if (f->have_date) rtt_printf(" %04d-%02d-%02d", f->year, f->month, f->day);
     if (f->have_time) rtt_printf(" %02d:%02d:%02d", f->hour, f->min, f->sec);
@@ -473,6 +476,7 @@ static void on_horus(const horus_rx_packet_t *p, void *u)
     snprintf(l3, sizeof l3, "%s%sSNR %.0f %+.0fHz", lk, lk[0] ? "  " : "", (double)p->snr_db, (double)p->foff_hz);
     ui_clear_decodes();
     ui_decode_line(l1); ui_decode_line(l2); ui_decode_line(l3);
+    if (pos) ui_geo_set(p->lat, p->lon);
     rtt_printf("HORUS %s %s seq %lu %02d:%02d:%02d %.5f %.5f %.0fm %.0fkm/h sv%d %.1fC %.2fV snr%.1fdB tones %.0f..%.0fHz off%+.0fHz fec%d%s\n",
                fmt, id, (unsigned long)p->seq, p->hour, p->min, p->sec, pos ? p->lat : 0.0, pos ? p->lon : 0.0,
                isnan(p->alt_m) ? 0.0 : (double)p->alt_m, isnan(p->speed_kmh) ? 0.0 : (double)p->speed_kmh, p->sats,
@@ -1080,6 +1084,7 @@ static void clock_warning(int dec)
 
 static void start_decoder(int dec)
 {
+    ui_geo_clear();                                  /* a balloon's QR code belongs to its decoder */
     ftx_rx_stop();
     wspr_rx_stop();
     sonde_stop();
@@ -1294,6 +1299,11 @@ static void do_action(ui_action_t a)
         int64_t now = utc_now_ms(), t = now - now % DAY + (int64_t)a.arg * 1000;
         utc_set_ms(t); rtc_write_ms(t); s_clock_set = true;
         rtt_printf("clock set from HARD > Set Clock\n");
+        break; }
+    case UIA_SET_GRID: {
+        double la, lo;
+        if (geo_locator_to_latlon(s_set.qth, &la, &lo))
+            rtt_printf("qth %s = %.4f %.4f from HARD > Set Grid\n", s_set.qth, la, lo);
         break; }
     case UIA_CLEAR_DECODES: break;
     case UIA_SAVE_NOW: save_settings("volume knob held"); break;

@@ -33,8 +33,9 @@ on air. `docs/ROADMAP.md` has the full status.
   frequency scale, waterfall and three decoder lines.
 - Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
   preset for NAVTEX and radiofax), a keypad for direct frequency entry, and in HARD a
-  Set Clock screen (arrows to set UTC) and Haptic (tap feedback: off, click, screen
-  flash or both).
+  Set Clock screen (arrows to set UTC), a Set Grid screen (arrows to set your
+  6-character Maidenhead locator) and Haptic (tap feedback: off, click, screen flash
+  or both).
 - Touch and knob controls follow the stock manual, except on the spectrum: tap the
   spectrum or waterfall to tune there (to the nearest kHz), and hold it for 2 s to step
   the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings.
@@ -56,8 +57,8 @@ positions appear on the screen and in the USB log.
 | CW-DEEP | Morse with [DeepCW](https://github.com/e04/web-deep-cw-decoder)'s neural model (MIT), run on the radio: finds the tone, decodes a word at a time about 2 s behind. Tap CW on the decoder screen while CW is on to switch between CW and CW-DEEP | Host-tested: no errors to −8 dB SNR (2500 Hz), ~1 % at −12 dB |
 | RTTY | Baudot RTTY: 45.45/50/75 Bd, all common shifts, normal or reversed | Host-tested |
 | RTTY-DEEP | Amateur RTTY (45.45 Bd, 170 Hz) with our own small neural model (tools/rtty_nn, 122K weights, 148 KB), trained on simulated noise, fading and interference: text a few characters at a time, 2–6 s behind. Tap RTTY on the decoder screen while RTTY is on to switch between RTTY and RTTY-DEEP | Host-tested: 10 % errors at −10.5 dB SNR (2500 Hz) vs −7 dB for RTTY; in fading, usable about 10 dB lower. Runs on the radio; not yet tried on a real RTTY signal |
-| SONDE | Radiosondes on weather balloons; choose the type on the SONDE screen. Vaisala RS41 (400–406 MHz): serial, position, altitude, climb rate, burst-kill state. InterMet iMet-4 (AFSK 1200 Bd): position, altitude, climb, temperature, humidity, pressure. Meteolabor SRS-C50 (AFSK 2400 Bd): serial, position, altitude, climb, temperature, humidity | Host-tested |
-| HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY | Host-tested |
+| SONDE | Radiosondes on weather balloons; choose the type (or HORUS) on the SONDE screen. With a position fix, a QR code of it (`geo:lat,lon`, for a phone's map) shows in place of the spectrum and waterfall, and follows each new fix. Vaisala RS41 (400–406 MHz): serial, position, altitude, climb rate, burst-kill state. InterMet iMet-4 (AFSK 1200 Bd): position, altitude, climb, temperature, humidity, pressure. Meteolabor SRS-C50 (AFSK 2400 Bd): serial, position, altitude, climb, temperature, humidity | Host-tested |
+| HORUS | Amateur high-altitude balloons: Horus Binary v1/v2 (4FSK) and UKHAS RTTY. On the SONDE screen; position QR code as SONDE | Host-tested |
 | APRS | AFSK 1200 packet (145.175 MHz in Australia): positions (plain, compressed, Mic-E), objects, messages, status | Decodes on air |
 | AIS | Ship positions and names on both marine AIS channels (161.975 and 162.025 MHz) at once; NMEA `!AIVDM` in the log | Decodes on air |
 | POCSAG | Pagers at 512, 1200 and 2400 Bd (found automatically): numeric, alphanumeric and tone-only | Host-tested |
@@ -67,8 +68,9 @@ positions appear on the screen and in the USB log.
 | WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Host-tested; first on-air try (2026-12-13) heard no signal |
 | M17 | M17 digital voice/data (4FSK 4800 Bd), receive only, no voice yet: callsigns, type and CAN of each stream (also when joined mid-stream), its META text, length; SMS packets. Tune the channel in NFM | Host-tested to 6 dB CNR; not yet heard on air |
 
-For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with the
-`qth` console command. The screen then shows the distance and bearing from you.
+For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with
+HARD > Set Grid or the `qth` console command. The screen then shows the distance and
+bearing from you.
 Choosing a decoder sets its mode and tunes to its usual frequency (`app/band_plan.c`):
 in the band you are on, else the nearest amateur band, else 20 m. APRS, AIS, MESH and
 HORUS go to their channel, POCSAG to 148.3375 MHz, SONDE to 401.5 MHz (or stays

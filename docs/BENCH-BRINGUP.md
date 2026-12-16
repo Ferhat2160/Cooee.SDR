@@ -141,6 +141,7 @@ HARD / AUDIO / VISUAL / NR / MODE / BAND.
 | Battery icon tap | The FLT box shows the battery voltage for 2 s |
 | Decoder text tap | Clear it |
 | HARD > Set Clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the green field), Set / Back |
+| HARD > Set Grid | Set the home Maidenhead locator (as `qth`): arrows above/below six characters, A-R A-R 0-9 0-9 a-x a-x, each wrapping (or the volume knob on the green field); the subsquare's centre shows below. Set / Back. The tile shows the locator. Set keeps an 8-character `qth` whose first six match |
 | HARD > Haptic | Tap steps Off / Audio (a click) / Flash (screen inverts ~60 ms) / Both; feedback on any button tap |
 | VISUAL > FFT color | Tap steps the waterfall palette: Rainbow / Turbo / Inferno / Magma / Okabe-Ito (colour-blind safe) |
 | BAND: tap / long press a cell | Recall / store the memory (50 cells, 5 pages) |
@@ -231,6 +232,13 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
     position. Its start edges come about a fifth of a bit late, so afsk_uart reads each
     byte at the phase with the widest eye (+-0.4 bit); before that 34 of ~1100 packets
     passed the check, after it 1089.
+- **Balloon QR code (SONDE types and HORUS):** with a position (RS41 GPS, iMet-4 with
+  satellites, C50 lat/lon, HORUS not 0,0) the spectrum and waterfall give way to a QR code
+  of `geo:lat,lon` (5 decimals; version 2, level M, 5 px modules, white quiet zone) with
+  the decoder's lines beside it; each new position redraws it in place. Another decoder
+  brings the panorama back. Scan it with a phone: the map app opens at the balloon (iOS
+  camera may show the text only). ui/qrcode.c, host/test_qrcode (published RS and format
+  values, symbols read back by an independent reader).
 - **HORUS (Project Horus / amateur balloons):** Horus Binary v1/v2 (4FSK 100 Bd) and
   UKHAS RTTY (`$$CALL,...*CRC`), auto-detected. USB, dial ~1.5 kHz below the payload
   frequency (e.g. 434.1985 for 434.200 MHz). Log: `HORUS ...` per packet and the tones
@@ -274,13 +282,14 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   (else stay); APRS 145.175, AIS 162.000, MESH 919.875, HORUS 434.1985 USB, POCSAG
   148.3375 NFM, SONDE 401.5 NFM (stays if already in 400-406 MHz); NAVTEX and WEFAX to the
   nearest frequency of their list. Log: `decoder preset: <Hz> <mode>, <band>`. Table: app/band_plan.c.
-- `qth LOCATOR` (console, saved) sets home for range/bearing/elevation.
+- `qth LOCATOR` (console, saved) or HARD > Set Grid sets home for range/bearing/elevation.
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
 - MODE menu "Decoder" tile opens SELECT DECODER: one button each for None, CW, RTTY,
-  FT8, FT4, WSPR, SONDE, HORUS, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
+  FT8, FT4, WSPR, SONDE, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
   chooses and returns to MODE (the volume knob steps through them there); SONDE opens a
-  second screen for the radiosonde type (RS41, iMet-4, C50); a tap on CW while CW is
+  second screen, SELECT RADIOSONDE: RS41, iMet-4, C50 and HORUS (amateur balloons; the
+  SONDE button is lit for it too); a tap on CW while CW is
   the decoder switches between CW and CW-DEEP (the button and the Decoder tile show which),
   and RTTY the same way between RTTY and RTTY-DEEP;
   "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.

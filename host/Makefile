@@ -19,10 +19,10 @@ test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.
 test_console: test_console.c ../ui/console.c
 	$(CC) $(CFLAGS) -I../ui $^ -o $@
 
-test_ui: test_ui.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/mirror.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+test_ui: test_ui.c ../ui/ui.c ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/mirror.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
-test_mirror: test_mirror.c ../ui/mirror.c ../ui/ui.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+test_mirror: test_mirror.c ../ui/mirror.c ../ui/ui.c ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
 test_cat: test_cat.c ../app/cat.c
@@ -54,6 +54,9 @@ test_ftx_chain: test_ftx_chain.c $(FW_SRC)
 test_ftx_sens: test_ftx_sens.c ftx_rx_v0.c $(FTX_SRC)
 	$(CC) $(CFLAGS) -DFTX_RX_PROFILE $^ $(FT8_SRC) -lm -o $@
 WSPR_SRC = ../decoders/wspr_rx.c ../decoders/wspr_dec.c ../decoders/wspr_msg.c ../decoders/wspr_fano.c
+test_qrcode: test_qrcode.c ../ui/qrcode.c ../ui/qrcode.h
+	$(CC) $(CFLAGS) test_qrcode.c ../ui/qrcode.c -o $@
+
 test_geo: test_geo.c ../decoders/geo.c ../decoders/geo.h
 	$(CC) $(CFLAGS) test_geo.c ../decoders/geo.c -lm -o $@
 
@@ -180,7 +183,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -205,6 +208,7 @@ test: test_band_plan test_battery test_geo test_ui test_mirror test_cat test_set
 	./test_horus_asan quick
 	./test_wspr
 	./test_geo
+	./test_qrcode
 	./test_rs41
 	./test_pocsag
 	./test_m17 quick

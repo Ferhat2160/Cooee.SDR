@@ -4,7 +4,8 @@ Vera licence, permissive; notice in ui/FONTS-LICENSE.txt).
    FONT_TINY   DejaVu Sans Mono 11 px   (indicator boxes, menu tiles)
    FONT_SMALL  DejaVu Sans Mono 15 px   (text, decoder lines)
    FONT_MED    DejaVu Sans Mono Bold 20 px (labels, mode)
-   FONT_BIG    DejaVu Sans Mono Bold 34 px, digits and '.' only (frequency)
+   FONT_BIG    DejaVu Sans Mono Bold 34 px, digits, '.' and the locator letters A-X a-x
+               (frequency, CLOCK and GRID screens)
    FONT_TITLE  DejaVu Sans Mono Bold 64 px, splash title glyphs only ("Cooee SDR")
    FONT_SUB    DejaVu Sans Mono Bold 40 px, splash subtitle glyphs only ("by VK3TR")
 Run: python3 tools/gen_fonts.py > ui/fonts_gen.c"""
@@ -14,7 +15,7 @@ D = '/usr/share/fonts/truetype/dejavu/'
 SPECS = [('font_tiny',  D + 'DejaVuSansMono.ttf', 11, ''.join(map(chr, range(32, 127)))),
          ('font_small', D + 'DejaVuSansMono.ttf', 15, ''.join(map(chr, range(32, 127)))),
          ('font_med',   D + 'DejaVuSansMono-Bold.ttf', 20, ''.join(map(chr, range(32, 127)))),
-         ('font_big',   D + 'DejaVuSansMono-Bold.ttf', 34, ' .0123456789'),
+         ('font_big',   D + 'DejaVuSansMono-Bold.ttf', 34, ' .0123456789ABCDEFGHIJKLMNOPQRSTUVWXabcdefghijklmnopqrstuvwx'),
          ('font_title', D + 'DejaVuSansMono-Bold.ttf', 64, ' CDRSeo'),
          ('font_sub',   D + 'DejaVuSansMono-Bold.ttf', 40, ' 3KRTVby')]
 

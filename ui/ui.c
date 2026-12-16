@@ -1,6 +1,7 @@
 /* ui.c — see ui.h. Stock look from the manual's screen photos (§4, §5). */
 #include "ui.h"
 #include "gfx.h"
+#include "qrcode.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +49,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE } view_t;
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID } view_t;
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
@@ -64,6 +65,8 @@ static bool   s_dec_dirty = true, s_full = true, s_content_dirty = true, s_spec_
 static char   s_keys[16];                    /* keypad entry */
 static int    s_clock[3];                    /* CLOCK screen: h, m, s */
 static int    s_clock_f;                     /* CLOCK screen: the field the volume knob sets */
+static int    s_grid[6];                     /* GRID screen: locator characters as indexes (A-R A-R 0-9 0-9 a-x a-x) */
+static int    s_grid_f;                      /* GRID screen: the field the volume knob sets */
 static bool   s_haptic;                      /* a tap hit a button (ui_take_haptic) */
 
 /* touch / long press */
@@ -124,6 +127,7 @@ static const char *const BAUDN[] = { "45.45", "50", "75" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
 
 #define ACT_CLOCK 1000                   /* T_ACTION in the UI only: open the CLOCK screen */
+#define ACT_GRID  1001                   /* T_ACTION in the UI only: open the GRID screen */
 static const char *const HAPN[] = { "Off", "Audio", "Flash", "Both" };
 static const tile_t T_HARD[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
@@ -139,6 +143,7 @@ static const tile_t T_HARD[] = {
     { "USB audio",   T_TOGGLE, 1, F(usb_audio), 0, 1, 1, ONOFF, NULL, 0 },
     { "Haptic",      T_ENUM,   1, F(haptic), 0, HAPTIC_COUNT - 1, 1, HAPN, NULL, 0 },   /* a tap steps through */
     { "Set Clock",   T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_CLOCK },
+    { "Set Grid",    T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_GRID },
 };
 static const tile_t T_AUDIO[] = {
     { "NB",          T_TOGGLE, 1, F(nb_on), 0, 1, 1, ONOFF, NULL, 0 },
@@ -272,6 +277,12 @@ static void draw_tile(view_t v, int i)
         const char *lb = (ti->kind == T_MODESEL && ti->act == DM_AM) ? ui_am_name() : ti->label;
         const gfx_font_t *fn = gfx_text_width(&font_med, lb) <= TILE_W - 6 ? &font_med : &font_small;   /* "Set Clock" */
         int w = gfx_text_width(fn, lb);
+        if (ti->kind == T_ACTION && ti->act == ACT_GRID) {          /* the label and the locator under it */
+            const char *q = S->qth[0] ? S->qth : "not set";
+            gfx_text(x + (TILE_W - w) / 2, y + 7, fn, lb, FG, TILE_BG);
+            gfx_text(x + (TILE_W - tiny_w(q)) / 2, y + 30, &font_tiny, q, S->qth[0] ? TILE_LBL : RGB(170, 170, 170), TILE_BG);
+            return;
+        }
         gfx_text(x + (TILE_W - w) / 2, y + (fn == &font_med ? 8 : 14), fn, lb, FG, TILE_BG);
         if (ti->kind == T_MODESEL) gfx_fill(x + 25, y + TILE_H - 8, TILE_W - 50, 3, active ? GREEN : RGB(40, 80, 40));
         return;
@@ -341,11 +352,22 @@ static void draw_keypad(void)
  * CW-DEEP (the DeepCW neural decoder), on RTTY while RTTY is the decoder RTTY
  * and RTTY-DEEP (our neural RTTY model); otherwise they select it as it was last. */
 static void dec_rect(int i, int *x, int *y, int *w, int *h) { key_rect(i, x, y, w, h); }
-static void draw_decbtn(int i)
+/* the buttons in screen order (HORUS is on the SONDE screen) */
+static const uint8_t DEC_SLOT[] = { DEC_OFF, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_APRS,
+                                    DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17 };
+#define NSLOT ((int)(sizeof DEC_SLOT / sizeof DEC_SLOT[0]))
+static int slot_of(int dec)                      /* HORUS: the SONDE button */
 {
-    int x, y, w, h; dec_rect(i, &x, &y, &w, &h);
-    const char *lb = i == DEC_OFF ? "None" : dec_label(i);
-    bool on = S->decoder == i;
+    if (dec == DEC_HORUS) dec = DEC_SONDE;
+    for (int i = 0; i < NSLOT; ++i) if (DEC_SLOT[i] == dec) return i;
+    return 0;
+}
+static void draw_decbtn(int slot)
+{
+    int x, y, w, h; dec_rect(slot, &x, &y, &w, &h);
+    int d = DEC_SLOT[slot];
+    const char *lb = d == DEC_OFF ? "None" : dec_label(d);
+    bool on = slot_of(S->decoder) == slot;
     gfx_fill(x, y, w, h, TILE_BG);
     gfx_rect(x, y, w, h, on ? GREEN : GRID);
     int tw = gfx_text_width(&font_med, lb);
@@ -355,36 +377,48 @@ static void draw_decbtn(int i)
 static void draw_decoders(void)
 {
     title("SELECT DECODER");
-    for (int i = 0; i < DEC_COUNT; ++i) draw_decbtn(i);
+    for (int i = 0; i < NSLOT; ++i) draw_decbtn(i);
 }
 
-/* SONDE types: one button each, a line about each below; Back returns to the
- * decoder screen. A tap selects SONDE with that type and goes back to MODE. */
-#define SONDE_BACK SONDE_COUNT
+/* SONDE screen: the radiosonde types and HORUS (amateur balloons), one button each in
+ * a row, a line about each below; Back returns to the decoder screen. A tap selects
+ * (SONDE with that type, or HORUS) and goes back to MODE. */
+#define SB_HORUS   SONDE_COUNT
+#define SONDE_BACK (SONDE_COUNT + 1)
+static void sonde_rect(int i, int *x, int *y, int *w, int *h)
+{
+    *w = 88; *h = 40; *x = 8 + i * 94; *y = CONT_Y + 24;
+}
+static bool sonde_on(int i)
+{
+    if (i == SB_HORUS) return S->decoder == DEC_HORUS;
+    return i < SONDE_COUNT && S->decoder == DEC_SONDE && S->sonde_type == i;
+}
 static void draw_sondebtn(int i)
 {
-    int x, y, w, h; dec_rect(i, &x, &y, &w, &h);
-    const char *lb = i == SONDE_BACK ? "Back" : SONDEN[i];
-    bool on = i < SONDE_COUNT && S->decoder == DEC_SONDE && S->sonde_type == i;
+    int x, y, w, h; sonde_rect(i, &x, &y, &w, &h);
+    const char *lb = i == SONDE_BACK ? "Back" : i == SB_HORUS ? "HORUS" : SONDEN[i];
+    bool on = sonde_on(i);
     gfx_fill(x, y, w, h, TILE_BG);
     gfx_rect(x, y, w, h, on ? GREEN : GRID);
     int tw = gfx_text_width(&font_med, lb);
     gfx_text(x + (w - tw) / 2, y + 6, &font_med, lb, FG, TILE_BG);
-    if (i < SONDE_COUNT) gfx_fill(x + 30, y + h - 6, w - 60, 3, on ? GREEN : RGB(40, 80, 40));
+    if (i != SONDE_BACK) gfx_fill(x + 24, y + h - 6, w - 48, 3, on ? GREEN : RGB(40, 80, 40));
 }
 static void draw_sondes(void)
 {
-    static const char *const D[SONDE_COUNT] = {
+    static const char *const D[SONDE_COUNT + 1] = {
         "RS41    Vaisala, GFSK 4800 Bd, 400-406 MHz",
         "iMet-4  InterMet, AFSK 1200 Bd, 400-406 MHz",
         "C50     Meteolabor SRS-C50, AFSK 2400 Bd",
+        "HORUS   amateur balloons: Horus v1/v2, RTTY (USB)",
     };
     title("SELECT RADIOSONDE");
     for (int i = 0; i <= SONDE_BACK; ++i) draw_sondebtn(i);
-    for (int i = 0; i < SONDE_COUNT; ++i)
-        gfx_text(14, CONT_Y + 24 + 42 + 10 + i * (font_small.h + 6), &font_small, D[i], FG, BG);
-    gfx_text(14, CONT_Y + 24 + 42 + 10 + SONDE_COUNT * (font_small.h + 6) + 4, &font_small,
-             "Listen in NFM. Fixes show here and in the log.", GRID, BG);
+    for (int i = 0; i <= SONDE_COUNT; ++i)
+        gfx_text(14, CONT_Y + 24 + 42 + 8 + i * 21, &font_small, D[i], FG, BG);
+    gfx_text(14, CONT_Y + 24 + 42 + 8 + (SONDE_COUNT + 1) * 21 + 4, &font_small,
+             "With a fix: a QR code of the position.", GRID, BG);
 }
 
 /* ---------------------------------------------------------------- CLOCK screen
@@ -468,6 +502,107 @@ static ui_action_t tap_clock(int x, int y)
         if (d) clock_step(f, d);
         if (old != f) draw_clock_field(old);
         draw_clock_field(f);
+        return a;
+    }
+    return a;
+}
+
+/* ---------------------------------------------------------------- GRID screen
+ * HARD > Set Grid: the six characters of a Maidenhead locator (field A-R, square 0-9,
+ * subsquare a-x), each with an up arrow above and a down arrow below, laid out as the
+ * CLOCK screen; tap a character (or an arrow) to give it to the volume knob. The centre
+ * of the subsquare shows under them. Set writes settings.qth and returns to HARD (an
+ * 8-character locator that starts with the same six is kept); Back returns without a
+ * change. */
+#define GRD_X(f)  (8 + (f) * 52 + ((f) / 2) * 12)
+#define GRD_W     46
+static const int  GRD_N[6]  = { 18, 18, 10, 10, 24, 24 };
+static const char GRD_C0[6] = { 'A', 'A', '0', '0', 'a', 'a' };
+
+static void grid_from_qth(void)
+{
+    static const int DEF[6] = { 0, 0, 0, 0, 0, 0 };                 /* AA00aa when unset */
+    memcpy(s_grid, DEF, sizeof s_grid);
+    const char *q = S->qth;
+    int up[6];
+    for (int f = 0; f < 6; ++f) {
+        int c = (unsigned char)q[f];
+        if (f < 4 && !c) return;                                  /* fewer than 4: unset */
+        if (f >= 4 && !c) { up[4] = up[5] = 11; break; }          /* 4 only: the square's centre, ll */
+        if (f >= 4 || f < 2) c = (c >= 'a' && c <= 'z') ? c - 'a' : (c >= 'A' && c <= 'Z') ? c - 'A' : -1;
+        else c = (c >= '0' && c <= '9') ? c - '0' : -1;
+        if (c < 0 || c >= GRD_N[f]) return;
+        up[f] = c;
+    }
+    memcpy(s_grid, up, sizeof s_grid);
+}
+static void grid_text(char *t)                                     /* 7 bytes */
+{
+    for (int f = 0; f < 6; ++f) t[f] = (char)(GRD_C0[f] + s_grid[f]);
+    t[6] = 0;
+}
+static void draw_grid_centre(void)
+{
+    double lon = s_grid[0] * 20.0 - 180.0 + s_grid[2] * 2.0 + s_grid[4] * (5.0 / 60.0) + 2.5 / 60.0;
+    double lat = s_grid[1] * 10.0 - 90.0 + s_grid[3] * 1.0 + s_grid[5] * (2.5 / 60.0) + 1.25 / 60.0;
+    char t[48];
+    snprintf(t, sizeof t, "centre %.3f %c  %.3f %c", lat < 0 ? -lat : lat, lat < 0 ? 'S' : 'N', lon < 0 ? -lon : lon, lon < 0 ? 'W' : 'E');
+    int y = CLK_DN_Y + CLK_AR_H + 1;                               /* 249 .. 263: the content's last rows */
+    gfx_fill(0, y, CLK_BX - 4, font_tiny.h, BG);
+    gfx_text(GRD_X(0), y, &font_tiny, t, RGB(170, 170, 170), BG);
+}
+static void draw_grid_field(int f)
+{
+    int x = GRD_X(f);
+    gfx_fill(x, CLK_UP_Y, GRD_W, CLK_AR_H, TILE_BG); gfx_rect(x, CLK_UP_Y, GRD_W, CLK_AR_H, GRID);
+    tri(x + GRD_W / 2, CLK_UP_Y + 12, 20, true, FG);
+    gfx_fill(x, CLK_DN_Y, GRD_W, CLK_AR_H, TILE_BG); gfx_rect(x, CLK_DN_Y, GRD_W, CLK_AR_H, GRID);
+    tri(x + GRD_W / 2, CLK_DN_Y + 12, 20, false, FG);
+    bool sel = f == s_grid_f;
+    gfx_fill(x, CLK_V_Y, GRD_W, CLK_V_H, BG);
+    gfx_rect(x, CLK_V_Y, GRD_W, CLK_V_H, sel ? GREEN : GRID);
+    if (sel) gfx_rect(x + 1, CLK_V_Y + 1, GRD_W - 2, CLK_V_H - 2, GREEN);
+    char t[2] = { (char)(GRD_C0[f] + s_grid[f]), 0 };
+    gfx_text(x + (GRD_W - gfx_text_width(&font_big, t)) / 2, CLK_V_Y + (CLK_V_H - font_big.h) / 2, &font_big, t, FREQ_C, BG);
+}
+static void draw_grid(void)
+{
+    title("SET GRID (MAIDENHEAD LOCATOR)");
+    for (int f = 0; f < 6; ++f) draw_grid_field(f);
+    draw_grid_centre();
+    clock_button(CLK_SET_Y, "Set");
+    clock_button(CLK_BACK_Y, "Back");
+    gfx_text(CLK_BX, CLK_SET_Y + CLK_BH + 8, &font_small, "Knob: the", GRID, BG);
+    gfx_text(CLK_BX, CLK_SET_Y + CLK_BH + 8 + font_small.h, &font_small, "green field", GRID, BG);
+}
+static void grid_step(int f, int d)
+{
+    s_grid[f] = ((s_grid[f] + d) % GRD_N[f] + GRD_N[f]) % GRD_N[f];
+}
+static ui_action_t tap_grid(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (x >= CLK_BX && x < CLK_BX + CLK_BW) {
+        if (y >= CLK_SET_Y && y < CLK_SET_Y + CLK_BH) {
+            char t[7]; grid_text(t);
+            bool keep = strlen(S->qth) == 8;                       /* PF95hb12: keep its last pair */
+            for (int i = 0; i < 6 && keep; ++i) keep = (S->qth[i] | 0x20) == (t[i] | 0x20);
+            if (!keep) { memset(S->qth, 0, sizeof S->qth); memcpy(S->qth, t, 6); }
+            a.kind = UIA_SET_GRID;
+        } else if (!(y >= CLK_BACK_Y && y < CLK_BACK_Y + CLK_BH)) return a;
+        s_haptic = true;
+        s_view = V_HARD; s_sel = -1; s_content_dirty = true;
+        return a;
+    }
+    for (int f = 0; f < 6; ++f) {
+        if (x < GRD_X(f) || x >= GRD_X(f) + GRD_W) continue;
+        int d = (y >= CLK_UP_Y && y < CLK_UP_Y + CLK_AR_H) ? 1 : (y >= CLK_DN_Y && y < CLK_DN_Y + CLK_AR_H) ? -1 : 0;
+        if (!d && !(y >= CLK_V_Y && y < CLK_V_Y + CLK_V_H)) return a;
+        s_haptic = true;
+        int old = s_grid_f; s_grid_f = f;
+        if (d) { grid_step(f, d); draw_grid_centre(); }
+        if (old != f) draw_grid_field(old);
+        draw_grid_field(f);
         return a;
     }
     return a;
@@ -581,6 +716,85 @@ static void draw_sstv_full(void)
     if (s_img_r0 < s_img_r1) { draw_img_rows(SSTV_FX, SSTV_FY, 1, 1, s_img_r0, s_img_r1); s_img_r0 = s_img_r1 = 0; }
 }
 
+/* ---------------------------------------------------------------- balloon QR code
+ * A radiosonde or HORUS decoder with a fix: a QR code of "geo:lat,lon" at the left of
+ * the panorama's place (white, 4-module quiet zone, as large as fits), the decoder's
+ * lines at its right, wrapped, and the URI under them. Each module is drawn light or
+ * dark in place, so a new position redraws without a flash. */
+static bool    s_geo_ok, s_geo_dirty, s_geo_on;     /* have one / QR changed / layout shown */
+static uint8_t s_geo_dec;                           /* the decoder it came from */
+static char    s_geo_txt[32];
+static uint8_t s_qr[QR_MAX_SIZE * QR_MAX_SIZE];
+static int     s_qr_n;
+
+static bool geo_layout(void)
+{
+    return s_geo_ok && s_qr_n && s_geo_dec == S->decoder && (S->decoder == DEC_SONDE || S->decoder == DEC_HORUS);
+}
+
+void ui_geo_set(double lat, double lon)
+{
+    if (!(lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0)) return;
+    if (lat == 0.0 && lon == 0.0) return;              /* payloads send 0,0 before GPS lock */
+    char t[32];
+    snprintf(t, sizeof t, "geo:%.5f,%.5f", lat, lon);
+    if (s_geo_ok && s_geo_dec == S->decoder && !strcmp(t, s_geo_txt)) return;
+    int n = 0;
+    if (!qr_encode(t, s_qr, &n)) return;
+    if (n != s_qr_n) s_content_dirty = true;            /* another size: clear the area */
+    s_qr_n = n;
+    snprintf(s_geo_txt, sizeof s_geo_txt, "%s", t);
+    s_geo_ok = true; s_geo_dec = S->decoder; s_geo_dirty = true; s_dec_dirty = true;
+}
+
+void ui_geo_clear(void)
+{
+    if (s_geo_ok) s_content_dirty = true;
+    s_geo_ok = false; s_geo_txt[0] = 0;
+}
+
+static int geo_scale(int *x0, int *y0)                  /* module size; the symbol's top-left */
+{
+    int h = CONT_H - INFO_H - 4, q = s_qr_n + 8, sc = h / q;
+    *x0 = 6 + 4 * sc;
+    *y0 = CONT_Y + INFO_H + 2 + (h - q * sc) / 2 + 4 * sc;
+    return sc;
+}
+
+static void draw_geo_qr(bool all)
+{
+    int x0, y0, sc = geo_scale(&x0, &y0);
+    if (all) gfx_fill(x0 - 4 * sc, y0 - 4 * sc, (s_qr_n + 8) * sc, (s_qr_n + 8) * sc, RGB(255, 255, 255));
+    for (int r = 0; r < s_qr_n; ++r)
+        for (int c = 0; c < s_qr_n; ++c)
+            gfx_fill(x0 + c * sc, y0 + r * sc, sc, sc, s_qr[r * s_qr_n + c] ? RGB(0, 0, 0) : RGB(255, 255, 255));
+}
+
+static void draw_geo_panel(void)
+{
+    int x0, y0, sc = geo_scale(&x0, &y0);
+    int px = x0 + (s_qr_n + 4) * sc + 8, w = (480 - px) / font_small.w, y = CONT_Y + INFO_H + 4, row = 0;
+    const int rows = 7;                                 /* 3 lines, wrapped to 2 rows each, + the URI */
+    for (int i = 0; i < DEC_LINES && row < rows - 1; ++i) {
+        const char *l = i < s_ndec ? s_dec[i] : "";
+        int len = (int)strlen(l);
+        for (int k = 0; (k == 0 || k < len) && row < rows - 1; ++row) {
+            int take = len - k;
+            if (take > w) {                                 /* wrap at the last space that fits */
+                take = w;
+                for (int j = w; j > w / 2; --j) if (l[k + j] == ' ') { take = j; break; }
+            }
+            char part[64];
+            snprintf(part, sizeof part, "%.*s", take < 63 ? take : 63, l + k);
+            gfx_text_field(px, y + row * 20, &font_small, part, w, i == 0 ? TILE_LBL : FG, BG);
+            k += take;
+            while (k < len && l[k] == ' ') ++k;
+        }
+    }
+    for (; row < rows - 1; ++row) gfx_text_field(px, y + row * 20, &font_small, "", w, FG, BG);
+    gfx_text_field(px, y + row * 20 + 6, &font_tiny, s_geo_txt, (480 - px) / font_tiny.w, CYAN, BG);
+}
+
 /* ---------------------------------------------------------------- main view */
 static int spec_heights(int *hs, int *hw, int *y_spec, int *y_scale, int *y_wf, int *y_dec)
 {
@@ -652,6 +866,8 @@ static void draw_info(void)
 
 static void draw_main_content(bool all)
 {
+    bool gl = geo_layout();
+    if (gl != s_geo_on) { s_geo_on = gl; all = true; }   /* QR <-> panorama: redraw the area */
     int hs, hw, ys, ysc, yw, yd;
     int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
     if (all) {
@@ -663,13 +879,20 @@ static void draw_main_content(bool all)
     }
     /* the scale follows tuning and zoom (centre and Hz per column), not only full redraws */
     static uint32_t sc_centre; static float sc_hpc;
-    if (!all && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc) && !sstv_layout()) draw_scale(ysc);
+    if (!all && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc) && !sstv_layout() && !gl) draw_scale(ysc);
     sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col;
     draw_info();
     if (sstv_layout()) {                              /* SSTV: picture + text instead of the panorama */
         if (all) gfx_fill(0, CONT_Y + INFO_H, 480, CONT_H - INFO_H, BG);
         draw_sstv_main(all);
         s_spec_dirty = false; s_dec_dirty = false;
+        return;
+    }
+    if (gl) {                                         /* balloon with a fix: QR code + text */
+        if (all) gfx_fill(0, CONT_Y + INFO_H, 480, CONT_H - INFO_H, BG);
+        if (all || s_geo_dirty) { draw_geo_qr(all); s_geo_dirty = false; s_dec_dirty = true; }
+        if (s_dec_dirty) { draw_geo_panel(); s_dec_dirty = false; }
+        s_spec_dirty = false;
         return;
     }
     if (s_spec_dirty) { spec_draw_at(SP, 0, ys, hs, yw, hw); s_spec_dirty = false; }
@@ -797,7 +1020,7 @@ static void draw_buttons(void)
     snprintf(b, sizeof b, "%d%d", (int)s_view, S->nr_on);
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
-        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK)) || (i == 1 && s_view == V_AUDIO) ||
+        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK || s_view == V_GRID)) || (i == 1 && s_view == V_AUDIO) ||
                   (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && (s_view == V_MODE || s_view == V_DECODER || s_view == V_SONDE)) || (i == 5 && s_view == V_BAND);
         int x = i * BTN_W;
         gfx_fill(x + 1, BTN_Y, BTN_W - 2, BTN_H, on ? BTN_ON : BTN_BG);
@@ -819,6 +1042,7 @@ static void draw_content(void)
     case V_VISUAL: title("VISUAL SETTING"); break;
     case V_MODE:   title("SELECT MODE"); break;
     case V_CLOCK:  draw_clock(); return;
+    case V_GRID:   draw_grid(); return;
     case V_BAND: {
         char t[32]; snprintf(t, sizeof t, "BAND PAGE %d OF %d", s_band_page + 1, (int)(SET_NMEM / 10));
         title(t);
@@ -924,6 +1148,7 @@ static void go(view_t v)
         s_clock[0] = (int)((t / 3600) % 24); s_clock[1] = (int)((t / 60) % 60); s_clock[2] = (int)(t % 60);
         s_clock_f = 0;
     }
+    if (s_view == V_GRID) { grid_from_qth(); s_grid_f = 0; }
     if (s_view == V_BAND) s_band_page = 0;
     if (s_view == V_KEYPAD) s_keys[0] = 0;
 }
@@ -965,6 +1190,7 @@ static ui_action_t tap_menu(int x, int y)
         break; }
     case T_ACTION:
         if (ti->act == ACT_CLOCK) { go(V_CLOCK); return a; }
+        if (ti->act == ACT_GRID) { go(V_GRID); return a; }
         break;
     default: break;
     }
@@ -1064,11 +1290,13 @@ static ui_action_t tap(int x, int y)
         return a; }
     case V_KEYPAD: return tap_keypad(x, y);
     case V_CLOCK: return tap_clock(x, y);
+    case V_GRID:  return tap_grid(x, y);
     case V_DECODER:
-        for (int i = 0; i < DEC_COUNT; ++i) {
-            int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
+        for (int k = 0; k < NSLOT; ++k) {
+            int bx, by, bw, bh; dec_rect(k, &bx, &by, &bw, &bh);
             if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
             s_haptic = true;
+            int i = DEC_SLOT[k];
             if (i == DEC_SONDE) { s_view = V_SONDE; s_content_dirty = true; break; }   /* choose the type first */
             if (i == DEC_CW && S->decoder == DEC_CW) S->cw_deep ^= 1;                    /* CW <-> CW-DEEP */
             if (i == DEC_RTTY && S->decoder == DEC_RTTY) S->rtty_deep ^= 1;              /* RTTY <-> RTTY-DEEP */
@@ -1079,11 +1307,12 @@ static ui_action_t tap(int x, int y)
         return a;
     case V_SONDE:
         for (int i = 0; i <= SONDE_BACK; ++i) {
-            int bx, by, bw, bh; dec_rect(i, &bx, &by, &bw, &bh);
+            int bx, by, bw, bh; sonde_rect(i, &bx, &by, &bw, &bh);
             if (x < bx || x >= bx + bw || y < by || y >= by + bh) continue;
             s_haptic = true;
             if (i == SONDE_BACK) { s_view = V_DECODER; s_content_dirty = true; break; }
-            S->decoder = DEC_SONDE; S->sonde_type = (uint8_t)i;
+            if (i == SB_HORUS) S->decoder = DEC_HORUS;
+            else { S->decoder = DEC_SONDE; S->sonde_type = (uint8_t)i; }
             back_to_mode();
             break;
         }
@@ -1095,7 +1324,7 @@ static ui_action_t tap(int x, int y)
 static bool in_spectrum(int x, int y)            /* main view, spectrum + scale + waterfall */
 {
     (void)x;
-    if (s_view != V_MAIN || y < CONT_Y || y >= BTN_Y || sstv_layout()) return false;
+    if (s_view != V_MAIN || y < CONT_Y || y >= BTN_Y || sstv_layout() || geo_layout()) return false;
     int hs, hw, ys, ysc, yw, yd;
     spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
     return y >= ys && y < yd;
@@ -1150,16 +1379,20 @@ ui_action_t ui_encoders(int dt, int dv)
         if (s_view == V_CLOCK) {                       /* the green field */
             clock_step(s_clock_f, dv > 0 ? 1 : -1);
             draw_clock_field(s_clock_f);
-        } else if (s_view == V_DECODER) {              /* step through the decoders */
-            int old = S->decoder;
-            S->decoder = (uint8_t)((S->decoder + DEC_COUNT + (dv > 0 ? 1 : -1)) % DEC_COUNT);
-            draw_decbtn(old); draw_decbtn(S->decoder);
-        } else if (s_view == V_SONDE) {                /* step through the types (selects SONDE) */
-            int old = S->decoder == DEC_SONDE ? S->sonde_type : -1;
-            S->sonde_type = (uint8_t)(old < 0 ? S->sonde_type : (S->sonde_type + SONDE_COUNT + (dv > 0 ? 1 : -1)) % SONDE_COUNT);
-            S->decoder = DEC_SONDE;
+        } else if (s_view == V_GRID) {                 /* the green field */
+            grid_step(s_grid_f, dv > 0 ? 1 : -1);
+            draw_grid_field(s_grid_f); draw_grid_centre();
+        } else if (s_view == V_DECODER) {              /* step through the buttons */
+            int old = slot_of(S->decoder), now = (old + NSLOT + (dv > 0 ? 1 : -1)) % NSLOT;
+            S->decoder = DEC_SLOT[now];
+            draw_decbtn(old); draw_decbtn(now);
+        } else if (s_view == V_SONDE) {                /* step through the types and HORUS (selects it) */
+            int old = S->decoder == DEC_HORUS ? SB_HORUS : S->decoder == DEC_SONDE ? S->sonde_type : -1;
+            int now = old < 0 ? S->sonde_type : (old + SB_HORUS + 1 + (dv > 0 ? 1 : -1)) % (SB_HORUS + 1);
+            if (now == SB_HORUS) S->decoder = DEC_HORUS;
+            else { S->decoder = DEC_SONDE; S->sonde_type = (uint8_t)now; }
             if (old >= 0) draw_sondebtn(old);
-            draw_sondebtn(S->sonde_type);
+            draw_sondebtn(now);
         } else if (s_view == V_MAIN || s_view == V_BAND || s_sel < 0) {
             int v = S->volume + dv; S->volume = (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
         } else {

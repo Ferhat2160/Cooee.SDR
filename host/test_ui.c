@@ -110,7 +110,7 @@ int main(void)
     tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
     CHECK(S.decoder == DEC_FT8 && ui_in_menu(), "Decoder tile opens the decoder choice, no change"); ppm("decoders");
-    tapxy(10 + 2 * 116 + 55, 70 + 24 + 3 * 42 + 20);         /* row 4, column 3: index 14 = WEFAX */
+    tapxy(10 + 1 * 116 + 55, 70 + 24 + 3 * 42 + 20);         /* row 4, column 2: slot 13 = WEFAX (HORUS is on SONDE) */
     CHECK(S.decoder == DEC_WEFAX, "decoder button selects directly (%d)", S.decoder);
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);               /* back on MODE: open it again */
     ui_encoders(0, 1); CHECK(S.decoder == DEC_M17, "volume knob steps to the next decoder");
@@ -126,6 +126,17 @@ int main(void)
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
     ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_C50, "knob steps to C50");
     tapxy(10 + 55, 70 + 24 + 20); CHECK(S.sonde_type == SONDE_RS41, "RS41");
+    /* HORUS: on the SONDE screen, not the decoder screen */
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
+    tapxy(8 + 3 * 94 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_HORUS && ui_in_menu(), "HORUS on the SONDE screen (%d)", S.decoder);
+    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); ppm("decoders_horus");  /* SONDE lit for HORUS */
+    ui_encoders(0, 1); CHECK(S.decoder == DEC_APRS, "knob from SONDE/HORUS: APRS, no HORUS button (%d)", S.decoder);
+    ui_encoders(0, -1); CHECK(S.decoder == DEC_SONDE, "knob back: SONDE (%d)", S.decoder);
+    tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* SONDE screen */
+    ui_encoders(0, -1); CHECK(S.decoder == DEC_HORUS, "SONDE screen knob: RS41 -> HORUS (wraps) (%d)", S.decoder);
+    ppm("sondes_horus");
+    ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "and on to RS41");
+    tapxy(8 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "RS41 again");
     {   /* CW button: selects CW as it was; a tap while CW is the decoder swaps CW / CW-DEEP */
         const int dx = 8 + 2 * 94 + 40, dy = 70 + 22 + 56 + 25, cx = 10 + 116 + 55, cy = 70 + 24 + 20;
         S.cw_deep = 0;
@@ -196,6 +207,35 @@ int main(void)
     tapxy(8 + 40, 70 + 22 + 25); CHECK(ui_take_haptic(), "haptic for a tile");
     tapxy(8 + 40, 70 + 22 + 25);                                        /* EN1 reverse back off */
     ppm("hard_haptic");
+    /* HARD > Set Grid: the GRID screen; six characters with arrows above / below */
+    {
+        const int GT_X = 8 + 3 * 94 + 40, GT_Y = 70 + 22 + 2 * 56 + 25;   /* the tile */
+        #define GX(f) (8 + (f) * 52 + ((f) / 2) * 12 + 23)
+        const int UP = 70 + 26 + 20, VAL = 70 + 26 + 48 + 28, DN = 70 + 26 + 108 + 20;
+        char keep[sizeof S.qth]; memcpy(keep, S.qth, sizeof keep);
+        snprintf(S.qth, sizeof S.qth, "QF22");
+        tapxy(GT_X, GT_Y); CHECK(ui_in_menu(), "Set Grid opens the GRID screen");
+        for (int i = 0; i < 10; ++i) tapxy(GX(5), DN);                  /* QF22ll: l -> b */
+        tapxy(GX(0), UP); tapxy(GX(0), UP);                              /* Q -> R -> A (wraps) */
+        tapxy(GX(0), VAL); ui_encoders(0, -1); ui_encoders(0, -1);       /* knob on it: A -> R -> Q */
+        ppm("grid");
+        ui_take_haptic();
+        ui_action_t g = tapxy(352 + 58, 70 + 26 + 25);                   /* Set */
+        CHECK(g.kind == UIA_SET_GRID && !strcmp(S.qth, "QF22lb"), "grid set QF22lb (%d '%s')", g.kind, S.qth);
+        CHECK(ui_in_menu() && ui_take_haptic(), "Set returns to HARD");
+        snprintf(S.qth, sizeof S.qth, "QF22lb12");                       /* 8 characters, same six: kept */
+        tapxy(GT_X, GT_Y); g = tapxy(352 + 58, 70 + 26 + 25);
+        CHECK(g.kind == UIA_SET_GRID && !strcmp(S.qth, "QF22lb12"), "8-character locator kept ('%s')", S.qth);
+        tapxy(GT_X, GT_Y); tapxy(GX(2), UP); tapxy(GX(4), DN); g = tapxy(352 + 58, 70 + 26 + 25);
+        CHECK(!strcmp(S.qth, "QF32kb"), "square and subsquare step ('%s')", S.qth);
+        tapxy(GT_X, GT_Y); tapxy(GX(3), UP); g = tapxy(352 + 58, 70 + 26 + 104 - 6 + 25);   /* Back */
+        CHECK(g.kind == UIA_NONE && ui_in_menu() && !strcmp(S.qth, "QF32kb"), "Back leaves the grid ('%s')", S.qth);
+        S.qth[0] = 0;
+        tapxy(GT_X, GT_Y); tapxy(GX(1), DN); g = tapxy(352 + 58, 70 + 26 + 25);
+        CHECK(!strcmp(S.qth, "AR00aa"), "unset starts at AA00aa ('%s')", S.qth);
+        memcpy(S.qth, keep, sizeof keep);
+        #undef GX
+    }
     ui_knob_button(1, UIB_SHORT);
 
     /* frequency keypad: 14.074 MHz */
@@ -291,6 +331,40 @@ int main(void)
         tapxy(100, 150); CHECK(ui_in_menu(), "WEFAX picture tap: full size");
         tapxy(100, 150); CHECK(!ui_in_menu(), "WEFAX full-size tap: back");
         ui_sstv_attach(NULL); S.decoder = DEC_OFF;
+    }
+    /* a balloon decoder with a fix: a QR code instead of the panorama */
+    {
+        #define LUM(x, y) ((fb[y][x][0] + fb[y][x][1] + fb[y][x][2]) / 3)
+        S.decoder = DEC_SONDE; S.sonde_type = SONDE_RS41;
+        ui_clear_decodes();
+        ui_decode_line("RS41 S1234567 #4321");
+        ui_decode_line("-37.81234 144.96321 12345m +5.1m/s");
+        ui_decode_line("23.4km 271deg el 12.3  +1.2k");
+        ui_full_redraw();
+        CHECK(LUM(8, 100) < 200, "no fix yet: the panorama");
+        ui_geo_set(-37.81234, 144.96321); ui_draw(); ppm("sonde_qr");
+        /* version 2 (25 modules) at 5 px, 4-module quiet zone from x 6 */
+        CHECK(LUM(8, 100) > 200 && LUM(8, 240) > 200, "quiet zone white");
+        CHECK(LUM(28, 115) < 50 && LUM(28 + 37, 115 + 37) > 200 && LUM(28 + 12, 115 + 12) < 50, "top-left finder");
+        static uint8_t before[LCD_H][LCD_W][3];
+        memcpy(before, fb, sizeof fb);
+        ui_geo_set(-37.81234, 144.96321); ui_draw();
+        CHECK(!memcmp(before, fb, sizeof fb), "same position: nothing redrawn");
+        ui_geo_set(-37.81300, 144.96400); ui_draw();
+        int diff = 0;
+        for (int y = 0; y < LCD_H; ++y) for (int x = 0; x < 175; ++x) diff += memcmp(before[y][x], fb[y][x], 3) != 0;
+        CHECK(diff > 100, "new position: the QR code changes (%d px)", diff);
+        CHECK(LUM(8, 100) > 200, "still the QR layout");
+        ui_geo_set(0, 0); ui_draw();
+        CHECK(LUM(28, 115) < 50, "0,0 ignored");
+        S.decoder = DEC_HORUS; ui_draw();
+        CHECK(LUM(8, 100) < 200, "another decoder: the panorama again");
+        ui_geo_set(-34.72076, 138.69279); ui_draw(); ppm("horus_qr");
+        CHECK(LUM(8, 100) > 200, "HORUS with a fix: QR");
+        ui_geo_clear(); ui_draw();
+        CHECK(LUM(8, 100) < 200, "cleared: the panorama");
+        S.decoder = DEC_OFF; ui_clear_decodes(); ui_full_redraw();
+        #undef LUM
     }
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;

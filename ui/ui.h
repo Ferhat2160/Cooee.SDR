@@ -49,6 +49,7 @@ typedef enum {
     UIA_RECALL_MEM,                /* arg = cell */
     UIA_RESET_SETTINGS,
     UIA_SET_CLOCK,                 /* arg = seconds of day (UTC) */
+    UIA_SET_GRID,                  /* the UI wrote settings.qth (HARD > Set Grid) */
     UIA_CLEAR_DECODES,
     UIA_SAVE_NOW,
 } ui_action_kind_t;
@@ -79,6 +80,12 @@ void ui_clear_decodes(void);
 void ui_sstv_attach(const uint16_t *img);
 void ui_sstv_rows(int r0, int r1);                      /* rows [r0, r1) changed */
 void ui_sstv_text(int line, const char *t);            /* text panel line 0..8 (0 = title) */
+/* Balloon position (radiosondes and HORUS): while one of those is the decoder and it
+ * has a fix, a QR code of "geo:lat,lon" (5 decimals) shows instead of the panorama,
+ * the decoder's lines beside it; redrawn when the text changes. Cleared by
+ * ui_geo_clear() and by a change of decoder. */
+void ui_geo_set(double lat, double lon);
+void ui_geo_clear(void);
 /* step table shared with the application */
 extern const uint32_t ui_steps[7];
 const char *ui_mode_name(int dm);
