@@ -238,7 +238,9 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   the decoder's lines beside it; each new position redraws it in place. Another decoder
   brings the panorama back. Scan it with a phone: the map app opens at the balloon (iOS
   camera may show the text only). ui/qrcode.c, host/test_qrcode (published RS and format
-  values, symbols read back by an independent reader).
+  values, symbols read back by an independent reader). Checked 2026-12-16: a phone
+  scanned the host test's screen (host/ui_sonde_qr.ppm, geo:-37.81234,144.96321) and
+  opened the map there. Not yet seen on the radio with a live balloon.
 - **HORUS (Project Horus / amateur balloons):** Horus Binary v1/v2 (4FSK 100 Bd) and
   UKHAS RTTY (`$$CALL,...*CRC`), auto-detected. USB, dial ~1.5 kHz below the payload
   frequency (e.g. 434.1985 for 434.200 MHz). Log: `HORUS ...` per packet and the tones
