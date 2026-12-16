@@ -411,13 +411,19 @@ static void on_imet(const imet_frame_t *f, void *u)
     char l1[64], l2[64], l3[64], lk[40];
     if (f->have_ptu) snprintf(l1, sizeof l1, "iMet #%u %.1fC %.0f%% %.0fhPa", f->frame, (double)f->temp_c, (double)f->rh, (double)f->press_hpa);
     else snprintf(l1, sizeof l1, "iMet %02d:%02d:%02d", f->hour, f->min, f->sec);
-    snprintf(l2, sizeof l2, "%.5f %.5f %.0fm %+.1fm/s", f->lat, f->lon, (double)f->alt_m, (double)f->climb);
-    look_text(lk, sizeof lk, f->lat, f->lon, f->alt_m);
-    snprintf(l3, sizeof l3, "%s  sv%d", lk, f->sats);
+    if (f->fix) {
+        snprintf(l2, sizeof l2, "%.5f %.5f %.0fm %+.1fm/s", f->lat, f->lon, (double)f->alt_m, (double)f->climb);
+        look_text(lk, sizeof lk, f->lat, f->lon, f->alt_m);
+        snprintf(l3, sizeof l3, "%s  sv%d", lk, f->sats);
+    } else {
+        snprintf(l2, sizeof l2, "no GPS fix yet (0 satellites)");
+        l3[0] = 0;
+    }
     ui_clear_decodes();
-    ui_decode_line(l1); ui_decode_line(l2); ui_decode_line(l3);
-    rtt_printf("IMET #%u %02d:%02d:%02d %.5f %.5f %.0fm %+.1fm/s sv%d", f->have_ptu ? f->frame : 0u, f->hour, f->min, f->sec,
-               f->lat, f->lon, (double)f->alt_m, (double)f->climb, f->sats);
+    ui_decode_line(l1); ui_decode_line(l2); if (l3[0]) ui_decode_line(l3);
+    if (f->fix) rtt_printf("IMET #%u %02d:%02d:%02d %.5f %.5f %.0fm %+.1fm/s sv%d", f->have_ptu ? f->frame : 0u, f->hour, f->min, f->sec,
+                           f->lat, f->lon, (double)f->alt_m, (double)f->climb, f->sats);
+    else rtt_printf("IMET #%u %02d:%02d:%02d no fix", f->have_ptu ? f->frame : 0u, f->hour, f->min, f->sec);
     if (f->have_ptu) rtt_printf(" T%.2fC U%.1f%% P%.2fhPa batt%.1fV", (double)f->temp_c, (double)f->rh, (double)f->press_hpa, (double)f->batt_v);
     rtt_printf(" dc%+.0fHz\n", (double)f->freq_offset_hz);
 }

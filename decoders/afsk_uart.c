@@ -24,17 +24,18 @@ struct afsk_uart {
     float dprev;
     /* UART */
     int   state;                         /* 0 idle (waiting for an edge), 1 receiving */
-    float next;                          /* samples to the next bit decision */
-    int   bit;                           /* 0 start, 1..8 data, 9 stop */
-    uint8_t byte;
-    uint32_t n, start_n;
+    float *dl;                           /* decision values since the start edge */
+    int   nd, ndl;                       /* held, capacity (to the last stop-bit read, 9.9 bits) */
+    float phase;                         /* mean best sampling point, bits after the nominal one */
+    uint32_t n, start_n, start_n_byte;
     afsk_uart_stats_t st;
 };
 
 size_t afsk_uart_state_size(float fs, float baud)
 {
     int nbox = (int)lrintf(fs / baud);
-    return sizeof(struct afsk_uart) + 4u * (size_t)nbox * sizeof(float);
+    int ndl = (int)ceilf(9.9f * fs / baud) + 2;
+    return sizeof(struct afsk_uart) + (4u * (size_t)nbox + (size_t)ndl) * sizeof(float);
 }
 
 afsk_uart_t *afsk_uart_create(float fs, float baud, float mark_hz, float space_hz, afsk_byte_cb_t cb, void *user)
@@ -45,6 +46,8 @@ afsk_uart_t *afsk_uart_create(float fs, float baud, float mark_hz, float space_h
     u->cb = cb; u->user = user;
     u->fs = fs; u->sps = fs / baud; u->nbox = nbox;
     u->box = (float *)(u + 1);
+    u->dl = u->box + 4 * nbox;
+    u->ndl = (int)ceilf(9.9f * fs / baud) + 2;
     u->hp_a = expf(-2.0f * (float)M_PI * 300.0f / fs);
     u->rm_c = cosf(2.0f * (float)M_PI * mark_hz / fs);  u->rm_s = sinf(2.0f * (float)M_PI * mark_hz / fs);
     u->rs_c = cosf(2.0f * (float)M_PI * space_hz / fs); u->rs_s = sinf(2.0f * (float)M_PI * space_hz / fs);
@@ -60,7 +63,7 @@ void afsk_uart_reset(afsk_uart_t *u)
     u->bpos = 0; u->smr = u->smi = u->ssr = u->ssi = 0;
     u->wm_c = u->ws_c = 1; u->wm_s = u->ws_s = 0; u->renorm = 0;
     u->hp_x = u->hp_y = 0; u->dc = 0; u->pre = 1; u->pim = 0;
-    u->state = 0; u->dprev = 1;
+    u->state = 0; u->dprev = 1; u->nd = 0; u->phase = 0;
 }
 
 float afsk_uart_freq_offset_hz(const afsk_uart_t *u) { return u->dc; }
@@ -77,21 +80,54 @@ static float fast_atan2(float y, float x)
     return y < 0 ? -r : r;
 }
 
-static void uart_bit(afsk_uart_t *u, int b)
+/* A byte's decision values are in dl[0..nd): dl[0] is the start edge's zero crossing.
+ * Nominally bit k (0 start, 1..8 data, 9 stop) is read (k + 0.5) bits after it. The
+ * edge can be a fifth of a bit early or late (filtered audio, tones that differ in level
+ * or switch at a cycle boundary), so the byte is read at the phase, within +-0.4 bit,
+ * where the bits are surest (largest sum of |d|), pulled toward the mean phase of the
+ * bytes before it. */
+static float byte_at(const afsk_uart_t *u, float ph, uint8_t *out, int *ok)
 {
-    if (u->bit == 0) {
-        if (b) { u->state = 0; return; }                 /* a glitch, not a start bit */
-    } else if (u->bit <= 8) {
-        u->byte = (uint8_t)(u->byte >> 1 | (b ? 0x80 : 0));
-    } else {
-        u->state = 0;
-        if (!b) { u->st.framing_errors++; return; }
-        u->st.bytes++;
-        if (u->cb) u->cb(u->byte, u->start_n, u->user);
-        return;
+    float s = 0; uint8_t b = 0; int good = 1;
+    *out = 0; *ok = 0;
+    for (int k = 0; k < 10; ++k) {
+        float t = (k + 0.5f + ph) * u->sps;
+        int i = (int)t; float fr = t - (float)i;
+        if (i + 1 >= u->nd) return -1e9f;
+        float d = u->dl[i] + fr * (u->dl[i + 1] - u->dl[i]);
+        s += fabsf(d);
+        if (k == 0) good &= d < 0;
+        else if (k == 9) good &= d >= 0;
+        else b = (uint8_t)(b >> 1 | (d >= 0 ? 0x80 : 0));
     }
-    u->bit++;
-    u->next += u->sps;
+    *out = b; *ok = good;
+    return s;
+}
+
+static void uart_byte(afsk_uart_t *u)
+{
+    const float step = 1.0f / u->sps;                     /* one sample */
+    float best = -1e9f, bph = 0; uint8_t bb = 0; int bok = 0;
+    for (float ph = -0.4f; ph <= 0.4001f; ph += step) {
+        uint8_t b; int ok;
+        float sc = byte_at(u, ph, &b, &ok) - 2.0f * fabsf(ph - u->phase);   /* prior: the mean phase */
+        if (ok > bok || (ok == bok && sc > best)) { best = sc; bph = ph; bb = b; bok = ok; }  /* framed first */
+    }
+    /* back-to-back bytes: the next start edge (10 bits on) can already be in the buffer */
+    int e = 0;
+    for (int i = (int)(9.5f * u->sps); i < u->nd; ++i)
+        if (u->dl[i - 1] >= 0 && u->dl[i] < 0) { e = i; break; }
+    u->state = 0;
+    if (e) {
+        u->nd -= e;
+        memmove(u->dl, u->dl + e, (size_t)u->nd * sizeof(float));
+        u->state = 1;
+        u->start_n = u->n - (uint32_t)(u->nd - 1);
+    }
+    if (!bok) { u->st.framing_errors++; return; }
+    u->phase += 0.1f * (bph - u->phase);
+    u->st.bytes++;
+    if (u->cb) u->cb(bb, u->start_n_byte, u->user);
 }
 
 void afsk_uart_process(afsk_uart_t *u, const int16_t *iq, size_t n)
@@ -123,11 +159,13 @@ void afsk_uart_process(afsk_uart_t *u, const int16_t *iq, size_t n)
         float d = (em - es) / (em + es + 1e-3f);
         if (u->state == 0) {
             if (u->dprev >= 0 && d < 0) {                /* mark -> space: a start bit */
-                u->state = 1; u->bit = 0; u->byte = 0; u->next = 0.5f * u->sps;
+                u->state = 1; u->nd = 0;
                 u->start_n = u->n;
             }
-        } else if ((u->next -= 1.0f) <= 0) {
-            uart_bit(u, d >= 0);
+        }
+        if (u->state == 1) {
+            u->dl[u->nd++] = d;
+            if (u->nd == u->ndl) { u->start_n_byte = u->start_n; uart_byte(u); }
         }
         u->dprev = d;
     }

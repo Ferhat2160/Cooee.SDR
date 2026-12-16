@@ -216,10 +216,21 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   8N1 bytes (decoders/afsk_uart.c on the same 32 kHz tap): iMet-4 Bell 202 1200 Bd,
   C50 2400 Bd (3000/4800 Hz). Screen: frame/PTU (iMet) or serial/T/RH (C50),
   lat/lon/alt/climb, range/bearing. Log: one `IMET ...` or `C50 ...` line per fix and
-  `sonde iMet|C50: bytes ...` every 5 s. Host-tested only (synthetic frames through the
-  radio's front end: all frames to 14 dB CNR in 12.5 kHz, ~95 % at 12 dB, ~45 % at
-  10 dB; +-4 kHz mistuning). On the bench (2026-12-14, no sonde): both start, no ring
+  `sonde iMet|C50: bytes ...` every 5 s. Host test (synthetic frames through the
+  radio's front end): all frames to 14 dB CNR in 12.5 kHz, ~97 % at 12 dB, ~55-60 % at
+  10 dB; +-4 kHz mistuning. On the bench (2026-12-14, no sonde): both start, no ring
   overruns, no false frames.
+  Recordings (2026-12-16, decoded on the host from 32 kHz I/Q made from them):
+  - iMet-4 (I/Q, 405.95 MHz, 90 s, on the ground): all 89 GPS and 89 ePTU packets, CRC
+    clean. GPS first, then ePTU in each burst (the decoder pairs either order). No serial
+    number is sent: only these two packet types. For 80 s the GPS had no satellites and
+    sent nonsense (-45 125, 10.5 km): shown as "no GPS fix yet". Then 4 satellites:
+    -34.7207 138.6928, 84 m, 1001.8 hPa, 26.4 C, 40 %.
+  - SRS-C50 (8-bit receiver audio, 68 s): serial 2468, 2019-07-18 11:10-11:12 UTC,
+    47.169 N 9.110 E, 24.65 to 25.05 km, ~6 m/s up, -48 C; 68 frames, 61 with a
+    position. Its start edges come about a fifth of a bit late, so afsk_uart reads each
+    byte at the phase with the widest eye (+-0.4 bit); before that 34 of ~1100 packets
+    passed the check, after it 1089.
 - **HORUS (Project Horus / amateur balloons):** Horus Binary v1/v2 (4FSK 100 Bd) and
   UKHAS RTTY (`$$CALL,...*CRC`), auto-detected. USB, dial ~1.5 kHz below the payload
   frequency (e.g. 434.1985 for 434.200 MHz). Log: `HORUS ...` per packet and the tones

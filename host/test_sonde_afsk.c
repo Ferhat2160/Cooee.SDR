@@ -82,22 +82,35 @@ static size_t imet_ptu(uint8_t *p, unsigned fr)
     uint16_t c = imet_crc16(p, 12); p[12] = (uint8_t)(c >> 8); p[13] = (uint8_t)c;
     return 14;
 }
+/* iMet-4 extended PTU: the PTU fields + three internal temperatures */
+static size_t imet_eptu(uint8_t *p, unsigned fr)
+{
+    imet_ptu(p, fr);
+    p[1] = 4;
+    le16(p + 12, 2880); le16(p + 14, 2880); le16(p + 16, 2723);
+    uint16_t c = imet_crc16(p, 18); p[18] = (uint8_t)(c >> 8); p[19] = (uint8_t)c;
+    return 20;
+}
+static int g_imet4;                     /* iMet-4 order (GPS, then ePTU); frames 0..4 without a fix */
 static size_t imet_gps(uint8_t *p, float lat, float lon, int alt, int s)
 {
-    p[0] = 1; p[1] = 2; lef(p + 2, lat); lef(p + 6, lon); le16(p + 10, (unsigned)(alt + 5000)); p[12] = 9;
+    p[0] = 1; p[1] = 2; lef(p + 2, lat); lef(p + 6, lon); le16(p + 10, (unsigned)(alt + 5000));
+    p[12] = g_imet4 && alt < 1000 + 5 * 5 ? 0 : 9;
     p[13] = 12; p[14] = 34; p[15] = (uint8_t)s;
     uint16_t c = imet_crc16(p, 16); p[16] = (uint8_t)(c >> 8); p[17] = (uint8_t)c;
     return 18;
 }
 
-typedef struct { int n, ptu; } icol_t;
+typedef struct { int n, ptu, nofix; } icol_t;
 static void on_imet(const imet_frame_t *f, void *u)
 {
     icol_t *c = u; c->n++;
     int k = (int)lrintf((f->alt_m - 1000) / 5);       /* the frame index the altitude says */
     CHECK(k >= 0 && k < 100 && fabsf(f->alt_m - (1000 + 5 * k)) < 0.01f, "iMet alt %f", f->alt_m);
     CHECK(fabs(f->lat + 37.81234) < 1e-5 && fabs(f->lon - 144.96321) < 1e-5, "iMet position %f %f", f->lat, f->lon);
-    CHECK(f->hour == 12 && f->min == 34 && f->sec == k % 60 && f->sats == 9, "iMet time/sats");
+    bool nofix = g_imet4 && k < 5;
+    CHECK(f->hour == 12 && f->min == 34 && f->sec == k % 60 && f->sats == (nofix ? 0 : 9) && f->fix == !nofix, "iMet time/sats/fix");
+    c->nofix += !f->fix;
     if (f->have_ptu) {
         c->ptu++;
         CHECK(f->frame == 100 + k && fabsf(f->temp_c + 12.34f) < 1e-3f && fabsf(f->rh - 56.78f) < 1e-3f &&
@@ -105,6 +118,7 @@ static void on_imet(const imet_frame_t *f, void *u)
               "iMet PTU (frame %u for %d, T %.2f U %.2f P %.2f)", f->frame, k, f->temp_c, f->rh, f->press_hpa);
     }
     CHECK(f->climb == 0 || fabsf(f->climb - 5.0f) < 0.01f, "iMet climb %f", f->climb);
+    CHECK(f->fix || f->climb == 0, "iMet climb without a fix");
 }
 
 static int imet_case(double off, double cnr, int nfr, uint32_t seed, int verbose)
@@ -113,8 +127,14 @@ static int imet_case(double off, double cnr, int nfr, uint32_t seed, int verbose
     mod_t m = { 0 };
     silence(&m, 8000, nsig);
     for (int k = 0; k < nfr; ++k) {
-        uint8_t b[64]; size_t n = imet_ptu(b, 100 + k);
-        n += imet_gps(b + n, -37.81234f, 144.96321f, 1000 + 5 * k, k % 60);
+        uint8_t b[64]; size_t n;
+        if (g_imet4) {
+            n = imet_gps(b, -37.81234f, 144.96321f, 1000 + 5 * k, k % 60);
+            n += imet_eptu(b + n, 100 + k);
+        } else {
+            n = imet_ptu(b, 100 + k);
+            n += imet_gps(b + n, -37.81234f, 144.96321f, 1000 + 5 * k, k % 60);
+        }
         idle(&m, 30, 1200, 1200, 4000, off, nsig);
         bytes(&m, b, n, 1200, 1200, 2200, 4000, off, nsig);
         idle(&m, 1200 - 30 - (int)n * 10, 1200, 1200, 4000, off, nsig);          /* 1 s per frame */
@@ -125,8 +145,8 @@ static int imet_case(double off, double cnr, int nfr, uint32_t seed, int verbose
     imet_rx_process(rx, iq, n32);
     if (verbose) {
         imet_stats_t st; imet_rx_get_stats(rx, &st);
-        printf("  iMet off %+5.0f Hz CNR %4.0f dB: %2d/%d frames (%d with PTU), bytes %u ferr %u crcfail %u\n",
-               off, cnr, c.n, nfr, c.ptu, st.bytes, st.framing_errors, st.crc_fail);
+        printf("  iMet%s off %+5.0f Hz CNR %4.0f dB: %2d/%d frames (%d with PTU, %d no fix), bytes %u ferr %u crcfail %u\n",
+               g_imet4 ? "-4" : "", off, cnr, c.n, nfr, c.ptu, c.nofix, st.bytes, st.framing_errors, st.crc_fail);
     }
     imet_rx_destroy(rx); free(m.iq); free(iq);
     return c.n;
@@ -209,6 +229,10 @@ int main(int argc, char **argv)
     n = imet_case(0, 300, 20, 1, 1);      CHECK(n == 20, "iMet clean: %d/20", n);
     n = imet_case(+4000, 300, 20, 2, 1);  CHECK(n == 20, "iMet +4 kHz: %d/20", n);
     n = imet_case(-4000, 300, 20, 2, 1);  CHECK(n == 20, "iMet -4 kHz: %d/20", n);
+    g_imet4 = 1;                          /* GPS before ePTU, the first 5 frames without a fix */
+    n = imet_case(0, 300, 20, 3, 1);      CHECK(n == 20, "iMet-4 clean: %d/20", n);
+    n = imet_case(+3000, 300, 20, 4, 1);  CHECK(n == 20, "iMet-4 +3 kHz: %d/20", n);
+    g_imet4 = 0;
     n = c50_case(0, 300, 20, 1, 1);       CHECK(n == 20, "C50 clean: %d/20", n);
     n = c50_case(+3000, 300, 20, 2, 1);   CHECK(n == 20, "C50 +3 kHz: %d/20", n);
     n = c50_case(-3000, 300, 20, 2, 1);   CHECK(n == 20, "C50 -3 kHz: %d/20", n);

@@ -10,9 +10,14 @@
  *   01 02  GPS  (18 bytes): lat f32, lon f32 (deg), alt u16 - 5000 m, sats u8,
  *                           time h m s
  *   01 05  eGPS (30 bytes): as GPS + velocity east, north, up f32 (m/s) before the time
- * The sonde sends no serial number. A frame is reported at each GPS packet with
- * the PTU of the same frame (the last 0.6 s); the climb rate is the vertical velocity of an
- * eGPS packet, else the altitude change since the previous fix.
+ * The sonde sends no serial number (iMet-4 recording 2026-12: only GPS and ePTU
+ * packets). A frame is reported for each GPS packet with the PTU of the same frame:
+ * the iMet-1 sends PTU first, the iMet-4 GPS first, so a GPS packet without a PTU in
+ * the 0.6 s before it waits up to 0.6 s for one (or for the next GPS packet). With no
+ * satellites (sats 0) the sonde still sends GPS packets, with a position and altitude
+ * that mean nothing (on the ground before lock: -45 125 at 10 km): fix is false then.
+ * The climb rate is the vertical velocity of an eGPS packet, else the altitude change
+ * since the previous fix.
  * Format reference: rs1729/RS imet/imet1rs_dft.c (GPL-3; no code copied).
  * Portable C11. GPLv3.
  */
@@ -29,6 +34,7 @@ typedef struct {
     double   lat, lon;
     float    alt_m;
     int      sats, hour, min, sec;
+    bool     fix;                       /* sats > 0: lat, lon, alt_m and climb are valid */
     float    climb, vel_h, heading;     /* m/s, m/s, deg (vel_h/heading from eGPS only, else 0) */
     float    temp_c, rh, press_hpa, batt_v;
     float    freq_offset_hz;
