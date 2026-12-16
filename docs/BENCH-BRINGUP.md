@@ -174,7 +174,19 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
 - **WSPR:** dial 1.5 kHz below the WSPR window (14.0956 MHz USB on 20 m); decodes
   after each even minute + 114 s.
 - **CW / RTTY:** text streams into the decoder lines. RTTY: baud, shift and reverse
-  in SELECT MODE; USB reception inverts mark/space automatically.
+  in SELECT MODE (a tap steps each one; Auto is last and the default). With fixed
+  values the tones sit at 2125/2295 Hz and USB reception inverts mark/space. With
+  Auto (decoders/rtty_auto.c, 36 KB of heap while RTTY is on) the tones are found
+  anywhere in the SSB passband (spectrum), then the baud (34-100, transition timing),
+  then the polarity (the decoder's own framing test) and the stop bits; the main
+  screen shows "RTTY search", then e.g. "RTTY 45/170 rev", and the log
+  `RTTY: 45.45 Bd, shift 170 Hz, tones 2125 / 2295 Hz, mark lower`. A new station
+  (a different pair or baud, seen twice) re-locks; losing the signal keeps the lock.
+  Host test (`test_rtty_auto`): locks in 4-8 s on 45.45/50/75/100 Bd, 85-850 Hz,
+  1/1.5/2 stop bits, both polarities, down to 3 dB SNR in 300 Hz; 90 s of noise and a
+  carrier 10 dB over the signal do not fool it. At 100 Bd a 170 Hz shift may read
+  200 Hz (it copies the same). Bench 2026-12-16: Auto shows "RTTY search" (no RTTY
+  signal: the antenna input was ~30 dB down, the same on the previous build).
 - **SONDE (weather balloons, Vaisala RS41, 400-406 MHz):** tune the sonde frequency
   (sondehub.org lists launch sites and frequencies; NFM to listen). The decoder has its
   own 32 kHz I/Q tap, ignores the demod mode, and follows +-8 kHz of drift. Screen:
@@ -197,8 +209,11 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   (attention 476 ms), largest step 7.3 ms.
 - **RTTY-DEEP** (decoders/rttynn_*.c, our model from tools/rtty_nn, 148 KB of flash,
   277 KB of heap while on; console `dec rttydeep` / `dec rtty`): 45.45 Bd / 170 Hz only
-  (other RTTY settings: classic RTTY with a log line); mark lower in LSB, as RTTY's
-  reverse setting. Runs the model on the last 8 s every 4 s and prints the characters
+  (other fixed RTTY settings: classic RTTY with a log line); mark lower in LSB, as RTTY's
+  reverse setting. With Auto, classic RTTY's detection runs alongside (its text off):
+  the model starts when a 45.45 Bd / 170 Hz signal is found, on the found centre and
+  polarity, restarts when either moves (centre by > 10 Hz), and hands back to classic
+  RTTY when the signal is something else. Runs the model on the last 8 s every 4 s and prints the characters
   2-6 s behind. Decoder tile "RTTY-DEEP *" while text comes. Log every 5 s:
   `RTTY-DEEP: text|quiet, runs, codes, unsure, overruns, noise, CPU %`. Bench
   2026-12-15 (80 m, no RTTY signal): CPU 22 % (one run in the 5 s) to 36 % (two), no

@@ -35,6 +35,7 @@ typedef struct {                   /* live values the UI shows (owned by the app
     bool     dirty_settings;       /* changed since the last save (orange dot) */
     uint32_t saved_flash_ms;       /* green dot until this time */
     bool     decoder_busy;         /* activity indicator */
+    char     dec_info[16];         /* after the decoder's name (RTTY: "45/170 rev", "search"), "" if none */
     uint32_t centre_hz;            /* frequency at the spectrum's centre column (x1: the LO, x2/x4: the dial) */
     float    hz_per_col;           /* spectrum scale at the current zoom */
     const char *decoder_name;      /* label on the MODE-menu decoder tile */

@@ -24,7 +24,7 @@
 #include "rttynn_rx.h"
 #include "deepcw_net.h"
 #include "rttynn_net.h"
-#include "rtty_rx.h"
+#include "rtty_auto.h"
 #include "navtex_rx.h"
 #include "wefax_rx.h"
 #include "wspr_rx.h"
@@ -81,7 +81,7 @@ static ap_config_t s_ap_cfg;                  /* main loop -> ISR */
 static volatile bool s_ap_pending;
 static volatile float s_level_dbfs = -120.0f; /* passband level for the squelch (main loop, 4 Hz) */
 __attribute__((section(".axisram"))) static cw_rx_t   s_cw;
-__attribute__((section(".axisram"))) static rtty_rx_t s_rtty;
+static rtty_auto_t *s_rtty;                      /* classic RTTY, its tones/baud/polarity found (heap, ~36 KB) */
 __attribute__((section(".axisram"))) static navtex_rx_t s_navtex;
 static volatile bool s_running;
 
@@ -589,20 +589,24 @@ static void rttynn_stop(void)
     free(s_rttynn_mem); s_rttynn_mem = NULL; s_rttynn = NULL;
 }
 
-static bool rttynn_start(bool reverse)
+static float s_rttynn_centre;                    /* the tones RTTY-DEEP runs on */
+static bool  s_rttynn_rev;
+static bool rttynn_start(float centre_hz, bool reverse)
 {
     rttynn_stop();
     rttynn_rx_cfg_t c; rttynn_rx_default_cfg(&c);
     c.sample_rate = RX_FS_OUT;
+    c.centre_hz = centre_hz;
     c.reverse = reverse;
+    s_rttynn_centre = centre_hz; s_rttynn_rev = reverse;
     size_t sz = rttynn_rx_size(&c);
     s_rttynn_mem = malloc(sz);
     if (!s_rttynn_mem) { rtt_printf("RTTY-DEEP: no heap for %lu bytes\n", (unsigned long)sz); return false; }
     s_rttynn = rttynn_rx_init(s_rttynn_mem, &c, on_text, NULL);
     if (!s_rttynn) { rtt_printf("RTTY-DEEP: model blob bad\n"); rttynn_stop(); return false; }
     s_rttynn_cyc = 0;
-    rtt_printf("RTTY-DEEP: %lu bytes of heap, %.0f s window every %.0f s, mark %s\n", (unsigned long)sz,
-               (double)c.window_s, (double)c.hop_s, reverse ? "upper" : "lower");
+    rtt_printf("RTTY-DEEP: %lu bytes of heap, %.0f s window every %.0f s, centre %.0f Hz, mark %s\n", (unsigned long)sz,
+               (double)c.window_s, (double)c.hop_s, (double)centre_hz, reverse ? "upper" : "lower");
     return true;
 }
 
@@ -616,6 +620,39 @@ static void rttynn_work(void)
     s_rttynn_cyc += DWT->CYCCNT - c0;
     rttynn_rx_status_t st; rttynn_rx_get_status(s_rttynn, &st);
     if (s_st.decoder_busy != st.active) s_st.decoder_busy = st.active;   /* "RTTY-DEEP *" while text comes */
+}
+
+/* RTTY: what the detector found, on the main screen ("45/170 rev"); with RTTY-DEEP
+ * chosen, the model runs while the signal is 45.45 Bd / 170 Hz (restarted on the
+ * found centre and polarity), classic RTTY copies anything else. */
+static uint32_t s_rtty_gen;
+static bool s_rtty_rev, s_rttynn_failed;
+static void rtty_work(void)
+{
+    if (s_set.decoder != DEC_RTTY || !s_rtty) return;
+    rtty_auto_status_t st; rtty_auto_get_status(s_rtty, &st);
+    if (!st.locked) {
+        if (strcmp(s_st.dec_info, "search")) snprintf(s_st.dec_info, sizeof s_st.dec_info, "search");
+        return;
+    }
+    if (st.gen != s_rtty_gen || st.reversed != s_rtty_rev) {
+        s_rtty_gen = st.gen; s_rtty_rev = st.reversed;
+        snprintf(s_st.dec_info, sizeof s_st.dec_info, "%.0f/%.0f%s", (double)st.baud, (double)st.shift_hz, st.reversed ? " rev" : "");
+        rtt_printf("RTTY: %.2f Bd, shift %.0f Hz, tones %.0f / %.0f Hz, mark %s\n", (double)st.baud, (double)st.shift_hz,
+                   (double)(st.centre_hz - 0.5f * st.shift_hz), (double)(st.centre_hz + 0.5f * st.shift_hz),
+                   st.reversed ? "upper" : "lower");
+    }
+    if (!s_set.rtty_deep) return;
+    bool fits = fabsf(st.baud - 45.45f) < 0.5f && st.shift_hz == 170.0f;
+    if (fits && !s_rttynn_failed && (!s_rttynn || fabsf(st.centre_hz - s_rttynn_centre) > 10.0f || st.reversed != s_rttynn_rev)) {
+        bool ok = rttynn_start(st.centre_hz, st.reversed);
+        rtty_auto_mute(s_rtty, ok);
+        if (!ok) { s_rttynn_failed = true; rtt_printf("decoder: RTTY-DEEP start failed: classic RTTY instead\n"); }
+    } else if (!fits && s_rttynn) {
+        rttynn_stop(); s_st.decoder_busy = false;
+        rtty_auto_mute(s_rtty, false);
+        rtt_printf("RTTY-DEEP: the signal is not 45.45 Bd / 170 Hz: classic RTTY copies it\n");
+    }
 }
 
 /* console "nnbench": one run of each neural network on a fixed 8 s input, timed with the
@@ -646,7 +683,7 @@ static void nn_bench_one(const char *name, void *net, bool cw, int T)
 
 static void nn_bench(void)
 {
-    deepcw_stop(); rttynn_stop();
+    deepcw_stop(); rttynn_stop(); free(s_rtty); s_rtty = NULL;
     uint32_t st = 12345;
     {   /* CW-DEEP: 3 bins, a keyed tone in the middle one */
         const int T = 8 * 3200 / 48 + 1;
@@ -1095,7 +1132,9 @@ static void start_decoder(int dec)
     mesh_stop();
     deepcw_stop();
     rttynn_stop();
+    free(s_rtty); s_rtty = NULL;
     s_st.decoder_busy = false;
+    s_st.dec_info[0] = 0;
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
          * crowded FT8 slot ~1.1-2.0 s on the M7 without a budget) */
         ftx_rx_opts_t o; ftx_rx_default_opts(&o);
@@ -1119,19 +1158,27 @@ static void start_decoder(int dec)
         /* WSPR: dial 1.5 kHz below the band's WSPR window (e.g. 14.0956 USB), audio 1400-1600 Hz */
         if (!wspr_rx_start(RX_FS_OUT, 1500.0f)) rtt_printf("decoder: WSPR start failed\n");
     } else if (dec == DEC_RTTY) {
-        static const float BAUD[] = { 45.45f, 50.0f, 75.0f }, SHIFT[] = { 85, 170, 425, 450, 850 };
-        rtty_rx_cfg_t c; rtty_rx_default_cfg(&c);
+        /* the last entry of each is Auto (0: found from the signal) */
+        static const float BAUD[] = { 45.45f, 50.0f, 75.0f, 0 }, SHIFT[] = { 85, 170, 425, 450, 850, 0 };
+        rtty_auto_cfg_t c; rtty_auto_default_cfg(&c);
         c.sample_rate = RX_FS_OUT;
         c.baud = BAUD[s_set.rtty_baud_i]; c.shift_hz = SHIFT[s_set.rtty_shift_i];
-        /* defaults are for LSB reception; USB inverts mark/space */
-        c.reverse = (s_set.mode == DM_USB) ^ (s_set.rtty_rev != 0);
-        rtty_rx_init(&s_rtty, &c, on_text, NULL);
-        if (s_set.rtty_deep) {                      /* the model knows 45.45 Bd / 170 Hz only */
-            if (s_set.rtty_baud_i != 0 || s_set.rtty_shift_i != 1)
-                rtt_printf("RTTY-DEEP: 45.45 Bd / 170 Hz only: classic RTTY instead\n");
-            else if (!rttynn_start(c.reverse))
-                rtt_printf("decoder: RTTY-DEEP start failed: classic RTTY instead\n");
+        /* the tone search covers the passband (SSB modes) */
+        int m = s_set.mode;
+        if (m == DM_USB || m == DM_LSB) {
+            float lo = (float)s_set.bw_lo[m], hi = (float)s_set.bw_hi[m];
+            c.fmin_hz = lo < 100 ? 100 : lo; c.fmax_hz = hi > 3900 ? 3900 : hi;
         }
+        /* fixed tones (2210 centre) are for LSB reception; USB inverts mark/space */
+        bool usb = m == DM_USB;
+        c.reverse = s_set.rtty_rev == 2 ? -1 : (int)(usb ^ (s_set.rtty_rev != 0));
+        c.reverse_guess = usb;
+        s_rtty = malloc(sizeof *s_rtty);            /* before RTTY-DEEP's block */
+        if (s_rtty) rtty_auto_init(s_rtty, &c, on_text, NULL);
+        else rtt_printf("decoder: RTTY start failed (heap)\n");
+        s_rtty_gen = ~0u; s_rttynn_failed = false;
+        if (s_set.rtty_deep && c.baud > 0 && c.shift_hz > 0 && (s_set.rtty_baud_i != 0 || s_set.rtty_shift_i != 1))
+            rtt_printf("RTTY-DEEP: 45.45 Bd / 170 Hz only: classic RTTY instead\n");
     } else if (dec == DEC_NAVTEX) {
         navtex_rx_cfg_t c; navtex_rx_default_cfg(&c);       /* USB, dial 1 kHz below: tones 915 / 1085 Hz */
         c.sample_rate = RX_FS_OUT;
@@ -1606,8 +1653,10 @@ int main(void)
             if (s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) ftx_rx_push(buf, n, t0);
             else if (s_set.decoder == DEC_CW && s_deepcw) deepcw_rx_push(s_deepcw, buf, n);
             else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
-            else if (s_set.decoder == DEC_RTTY && s_rttynn) rttynn_rx_push(s_rttynn, buf, n);
-            else if (s_set.decoder == DEC_RTTY) rtty_rx_push(&s_rtty, buf, n);
+            else if (s_set.decoder == DEC_RTTY) {
+                if (s_rtty) rtty_auto_push(s_rtty, buf, n);   /* also when muted: it finds the tones and polarity */
+                if (s_rttynn) rttynn_rx_push(s_rttynn, buf, n);
+            }
             else if (s_set.decoder == DEC_NAVTEX) navtex_rx_push(&s_navtex, buf, n);
             else if (s_set.decoder == DEC_WEFAX && s_wefax) wefax_rx_push(s_wefax, buf, n);
             else if (s_set.decoder == DEC_WSPR) wspr_rx_push(buf, n, t0);
@@ -1617,6 +1666,7 @@ int main(void)
             rd += n;
         }
         deepcw_work();
+        rtty_work();
         rttynn_work();
         if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
             static sonde_iq_sample_t sb[512];

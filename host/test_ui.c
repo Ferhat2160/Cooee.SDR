@@ -107,6 +107,20 @@ int main(void)
     }
     tapxy(200, 290);
     tapxy(360, 290); ppm("mode");
+    {   /* RTTY baud, shift, reverse: a tap steps through, Auto last, wraps */
+        S.rtty_baud_i = 0; S.rtty_shift_i = 0; S.rtty_rev = 0;
+        for (int i = 1; i <= 4; ++i) { tapxy(8 + 4 * 94 + 45, 92 + 56 + 25); CHECK(S.rtty_baud_i == i % 4, "RTTY baud tap %d: %d", i, S.rtty_baud_i); }
+        for (int i = 1; i <= 6; ++i) { tapxy(8 + 45, 92 + 2 * 56 + 25); CHECK(S.rtty_shift_i == i % 6, "RTTY shift tap %d: %d", i, S.rtty_shift_i); }
+        for (int i = 1; i <= 3; ++i) { tapxy(8 + 94 + 45, 92 + 2 * 56 + 25); CHECK(S.rtty_rev == i % 3, "RTTY reverse tap %d: %d", i, S.rtty_rev); }
+        ui_encoders(0, -1); CHECK(S.rtty_rev == 2, "knob: reverse back to Auto (%d)", S.rtty_rev);
+        for (int i = 0; i < 3; ++i) tapxy(8 + 4 * 94 + 45, 92 + 56 + 25);
+        for (int i = 0; i < 5; ++i) tapxy(8 + 45, 92 + 2 * 56 + 25);
+        CHECK(S.rtty_baud_i == 3 && S.rtty_shift_i == 5, "all three on Auto"); ppm("mode_rtty_auto");
+        /* the main screen shows what was found after the decoder's name */
+        uint8_t d0 = S.decoder; S.decoder = DEC_RTTY; snprintf(ST.dec_info, sizeof ST.dec_info, "45/170 rev");
+        tapxy(360, 290); ui_draw(); ppm("main_rtty_info");
+        S.decoder = d0; ST.dec_info[0] = 0; tapxy(360, 290);
+    }
     tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
     CHECK(S.decoder == DEC_FT8 && ui_in_menu(), "Decoder tile opens the decoder choice, no change"); ppm("decoders");

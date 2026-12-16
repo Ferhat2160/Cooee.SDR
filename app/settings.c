@@ -45,7 +45,7 @@ void settings_defaults(settings_t *s)
     s->pan_percent = 50; s->wtf_delay = 1; s->wtf_gain = 50;
     s->zoom = 1;
     s->decoder = DEC_OFF; s->min_snr = -20;
-    s->rtty_baud_i = 0; s->rtty_shift_i = 1;
+    s->rtty_baud_i = 3; s->rtty_shift_i = 5; s->rtty_rev = 2;   /* Auto: found from the signal */
     s->am_bc = 1; s->am_alt_lo = AM_HAM_LO; s->am_alt_hi = AM_HAM_HI;   /* broadcast active */
     s->am_fixed = 1;
     settings_mem_page(s, SET_MEM_NAVTEX, DEC_NAVTEX);
@@ -123,7 +123,7 @@ void settings_sanitize(settings_t *s)
     if (s->cw_deep > 1) s->cw_deep = 0;
     if (s->rtty_deep > 1) s->rtty_deep = 0;
     CLAMP(s->min_snr, -30, 30);
-    CLAMP(s->rtty_baud_i, 0, 2); CLAMP(s->rtty_shift_i, 0, 4); s->rtty_rev &= 1;
+    CLAMP(s->rtty_baud_i, 0, 3); CLAMP(s->rtty_shift_i, 0, 5); CLAMP(s->rtty_rev, 0, 2);
     s->mycall[sizeof s->mycall - 1] = 0;
     s->qth[sizeof s->qth - 1] = 0;
     for (unsigned i = 0; i < SET_NMEM; ++i) {

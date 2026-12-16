@@ -123,8 +123,9 @@ static const char *const AGCN[]  = { "OFF", "FAST", "MEDIUM", "SLOW", "LONG" };
 static const char *const EQN[]   = { "OFF", "SOFT", "LIVE", "CLUB", "ROCK", "BASS", "JAZZ", "POP", "VOICE" };
 static const char *const COLN[]  = { "Rainbow", "Turbo", "Inferno", "Magma", "Okabe-Ito" };
 static const char *const NBC[]   = { "1", "2", "3", "4" };
-static const char *const BAUDN[] = { "45.45", "50", "75" };
-static const char *const SHIFTN[] = { "85", "170", "425", "450", "850" };
+static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
+static const char *const SHIFTN[] = { "85", "170", "425", "450", "850", "Auto" };
+static const char *const REVN[] = { "Disable", "Enable", "Auto" };
 
 #define ACT_CLOCK 1000                   /* T_ACTION in the UI only: open the CLOCK screen */
 #define ACT_GRID  1001                   /* T_ACTION in the UI only: open the GRID screen */
@@ -185,9 +186,9 @@ static const tile_t T_MODE[] = {
     { "SAM", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_SAM },
     { "Decoder", T_DECODER, 1, F(decoder), 0, DEC_COUNT - 1, 1, NULL, NULL, 0 },
     { "Min SNR", T_INT,     2, F(min_snr), -30, 30, 1, NULL, "dB", 0 },
-    { "RTTY baud", T_ENUM,  1, F(rtty_baud_i), 0, 2, 1, BAUDN, NULL, 0 },
-    { "RTTY shift", T_ENUM, 1, F(rtty_shift_i), 0, 4, 1, SHIFTN, NULL, 0 },
-    { "RTTY reverse", T_TOGGLE, 1, F(rtty_rev), 0, 1, 1, ONOFF, NULL, 0 },
+    { "RTTY baud", T_ENUM,  1, F(rtty_baud_i), 0, 3, 1, BAUDN, NULL, 0 },        /* a tap steps through */
+    { "RTTY shift", T_ENUM, 1, F(rtty_shift_i), 0, 5, 1, SHIFTN, NULL, 0 },
+    { "RTTY reverse", T_ENUM, 1, F(rtty_rev), 0, 2, 1, REVN, NULL, 0 },
 };
 static const char *const DECN[DEC_COUNT] = { "OFF", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
                                               "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "M17" };
@@ -840,9 +841,10 @@ static void draw_decodes(int y)
 
 static void draw_info(void)
 {
-    char b[48];
-    char dec[16] = "";
-    if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s", dec_name(), ST->decoder_busy ? " *" : "");
+    char b[64];
+    char dec[40] = "";
+    if (S->decoder != DEC_OFF) snprintf(dec, sizeof dec, "%s%s%s%s", dec_name(), ST->dec_info[0] ? " " : "", ST->dec_info,
+                                        ST->decoder_busy ? " *" : "");
     char step[12]; uint32_t st = ui_steps[S->step_i];
     if (st >= 1000) snprintf(step, sizeof step, "%lukHz", (unsigned long)(st / 1000)); else snprintf(step, sizeof step, "%luHz", (unsigned long)st);
     snprintf(b, sizeof b, "x%d|%s|%s|%d|%.8s", S->zoom, step, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "");
@@ -1180,7 +1182,9 @@ static ui_action_t tap_menu(int x, int y)
     switch (ti->kind) {
     case T_TOGGLE: tset(ti, !tget(ti)); break;
     case T_ENUM:
-        if (ti->off == F(haptic) || ti->off == F(fft_color)) tset(ti, (tget(ti) + 1) % (ti->mx + 1));   /* steps, wraps */
+        if (ti->off == F(haptic) || ti->off == F(fft_color) || ti->off == F(rtty_baud_i) || ti->off == F(rtty_shift_i) ||
+            ti->off == F(rtty_rev))
+            tset(ti, (tget(ti) + 1) % (ti->mx + 1));     /* steps, wraps */
         break;
     case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */
     case T_MODESEL: {

@@ -74,7 +74,7 @@ typedef struct {
     /* decoders */
     uint8_t  decoder;                        /* DEC_* */
     int8_t   min_snr;                        /* CW/RTTY trigger, FT8-family floor (dB) */
-    uint8_t  rtty_baud_i, rtty_shift_i, rtty_rev;
+    uint8_t  rtty_baud_i, rtty_shift_i, rtty_rev;   /* 45.45/50/75/Auto, 85/170/425/450/850/Auto, off/on/Auto */
     char     mycall[12];
     /* BAND memories */
     mem_cell_t mem[SET_NMEM];

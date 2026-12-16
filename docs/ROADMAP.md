@@ -51,7 +51,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 
 ## M5 — decoders
 - ✅ FT8/FT4 on air (bench: 40 m and 20 m); RTC + DT time sync
-- ✅ CW (auto speed, optional auto pitch), RTTY (45.45/50/75 Bd, all shifts, reverse):
+- ✅ CW (auto speed, optional auto pitch), RTTY (45.45/50/75 Bd, all shifts, reverse; Auto finds tones,
+  shift, baud, polarity and stop bits):
   host-tested; 🔶 on air
 - ✅ WSPR-2 (wsprd port, 100 % to −29 dB on the host, 143 KB static RAM); decodes on air
 - ✅ Balloon tracking: SONDE (Vaisala RS41, InterMet iMet-4 and Meteolabor SRS-C50 weather balloons, own 32 kHz I/Q tap) and HORUS (Horus Binary v1/v2 + UKHAS RTTY, horusdemodlib port), range/bearing/elevation from `qth`; 🔶 on air

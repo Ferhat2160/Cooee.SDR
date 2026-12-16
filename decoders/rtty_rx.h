@@ -16,6 +16,9 @@
  *            the search uses all seven bits.
  *         -> LTRS/FIGS shift, optional unshift-on-space -> text callback
  *
+ * Stop bits: the spacing of back-to-back characters (7, 7.5 or 8 bits) is
+ * counted; status.stop_bits reports the usual one (decoding accepts all).
+ *
  * A second framer runs on the inverted decision; when it frames clearly better
  * the signal is probably reversed (status.reverse_hint); with auto_reverse the
  * decoder flips itself.
@@ -64,6 +67,7 @@ typedef struct {
     bool     reverse_hint;       /* inverted polarity frames clearly better */
     bool     reversed;           /* effective polarity (cfg.reverse ^ auto flips) */
     bool     figs;               /* current shift state */
+    float    stop_bits;          /* from the character spacing: 1, 1.5, 2; 0 = not known */
     uint32_t frames_ok, frames_bad;
 } rtty_rx_status_t;
 
@@ -107,6 +111,11 @@ typedef struct {
     rtty_framer_t fr[2];         /* [0] active polarity, [1] inverted */
     bool  figs;
     uint32_t frames_ok, frames_bad;
+    /* stop length: spacing of back-to-back characters, 7 / 7.5 / 8 bits */
+    uint32_t last_p;             /* last good frame: crossing tick + start sample offset */
+    float    last_t0;
+    bool     last_ok;
+    float    stop_n[3];          /* leaky counts for 1, 1.5, 2 stop bits */
 } rtty_rx_t;
 
 void rtty_rx_default_cfg(rtty_rx_cfg_t *cfg);

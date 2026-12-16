@@ -21,6 +21,24 @@ wired into `app/` yet.
   This is LSB orientation. On USB, set `reverse` or `auto_reverse`.
   `status.reverse_hint` shows when the signal looks inverted.
 
+## Auto (decoders/rtty_auto)
+`rtty_auto_t` (about 36 KB) wraps `rtty_rx` and sets it up from the signal; baud
+and shift can each be fixed or auto, polarity fixed or auto. See `rtty_auto.h`.
+- **Tones**: a 1024-point FFT at 8 kHz (7.8 Hz bins) every 64 ms, averaged over about
+  1 s. The strongest pair of peaks within 9 dB of each other, 70-1000 Hz apart and
+  5 dB over the median floor. The shift snaps to the nearest of 85/170/200/340/425/
+  450/850 within 12 %.
+- **Baud**: the two tones filtered about 1/shift long; transitions with hysteresis
+  give intervals D. Each rate 34-100 Bd (bit T) scores mean cos(2 pi D/T) + mean
+  cos(4 pi D/T) over 0.5T < D < 8.5T and needs 10 % of its intervals within 30 % of
+  one bit (this rejects double and half rates). Snaps to 45.45/50/75/100 within 3 %.
+- **Lock**: a result must repeat 0.5 s later, and a different one twice, to change
+  the lock (measured shifts are compared, so a value between two standards cannot
+  flap). Polarity: `rtty_rx`'s auto-reverse; stop bits: `rtty_rx`'s count of
+  back-to-back character spacing (7, 7.5 or 8 bits), `status.stop_bits`.
+- **Host test** `host/test_rtty_auto`: 24 checks. Locks in 3.6-7.7 s, CER under 2 %
+  at 6-15 dB, about 5 % at 3 dB.
+
 ## Min SNR calibration (host measurements; the stock scale is UNVERIFIED)
 Stock calls Min SNR the "trigger threshold". The manual (section 6.26) does not
 give its range or units, and the stock code has not been recovered.
@@ -57,7 +75,8 @@ with auto-pitch).
 ## Open points
 - The stock CW pitch, speed range and Min SNR units are not recovered. Compare on
   the bench against the stock decoder with the same signal.
-- RTTY has no AFC or auto-tune. Mistuning is tested only to +10 Hz (the bit-long matched filter loses about 1 dB there). An FFT
-  peak search on the waterfall would be a natural addition.
+- RTTY has no AFC: `decoders/rtty_auto` (below) finds the tones once and re-locks
+  when they move by more than 8 Hz (or 8 % of the shift). Mistuning is tested only to
+  +10 Hz (the bit-long matched filter loses about 1 dB there).
 - CW auto-pitch locks to the strongest steady tone in 300 to 1200 Hz. A carrier
   in the passband will capture it.

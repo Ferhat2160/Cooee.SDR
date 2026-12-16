@@ -68,6 +68,8 @@ test_cw_rx: test_cw_rx.c ../decoders/cw_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 test_rtty_rx: test_rtty_rx.c ../decoders/rtty_rx.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
+test_rtty_auto: test_rtty_auto.c ../decoders/rtty_auto.c ../decoders/rtty_auto.h ../decoders/rtty_rx.c ../decoders/rtty_rx.h
+	$(CC) $(CFLAGS) test_rtty_auto.c ../decoders/rtty_auto.c ../decoders/rtty_rx.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c -lm -o $@
 test_navtex: test_navtex.c ../decoders/navtex_rx.c ../decoders/navtex_rx.h
 	$(CC) $(CFLAGS) test_navtex.c ../decoders/navtex_rx.c -lm -o $@
 test_wefax: test_wefax.c ../decoders/wefax_rx.c ../decoders/wefax_rx.h
@@ -183,7 +185,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -202,6 +204,7 @@ test: test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_
 	./test_ftx_chain 2>/dev/null | grep -vE 'Block size|Subblock|N_FFT'
 	./test_cw_rx
 	./test_rtty_rx
+	./test_rtty_auto
 	./test_navtex
 	./test_wefax
 	./test_horus
@@ -284,6 +287,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
+	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
 	rm -rf wspr_m7/out horus_m7/out sstv_m7/out pocsag_m7/out ais_m7/out mesh_m7/out
 .PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7 deepcw_m7 rttynn_m7

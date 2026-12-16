@@ -67,6 +67,8 @@ void rtty_rx_reset(rtty_rx_t *rx)
     framer_reset(&rx->fr[1], -pol, 1);
     rx->figs = false;
     rx->frames_ok = rx->frames_bad = 0;
+    rx->last_ok = false;
+    rx->stop_n[0] = rx->stop_n[1] = rx->stop_n[2] = 0;
 }
 
 void rtty_rx_configure(rtty_rx_t *rx, const rtty_rx_cfg_t *cfg)
@@ -104,6 +106,9 @@ void rtty_rx_get_status(const rtty_rx_t *rx, rtty_rx_status_t *st)
     st->reverse_hint = reverse_suspected(rx);
     st->reversed     = rx->fr[0].pol < 0;
     st->figs         = rx->figs;
+    int b = 0;
+    for (int i = 1; i < 3; ++i) if (rx->stop_n[i] > rx->stop_n[b]) b = i;
+    st->stop_bits    = rx->stop_n[b] >= 4.0f ? 1.0f + 0.5f * (float)b : 0.0f;
     st->frames_ok    = rx->frames_ok;
     st->frames_bad   = rx->frames_bad;
 }
@@ -188,6 +193,20 @@ static void snr_update(rtty_rx_t *rx, uint32_t base, float t0)
     rx->gate = rx->snr_db >= rx->cfg.min_snr_db - (rx->gate ? 1.0f : 0.0f);
 }
 
+/* Spacing from the last good character: 7, 7.5 or 8 bits back to back. */
+static void stop_count(rtty_rx_t *rx, uint32_t p, float t0)
+{
+    if (rx->last_ok) {
+        float q = ((float)(int32_t)(p - rx->last_p) + (t0 - rx->last_t0)) / rx->bit_ticks;
+        if (q > 6.8f && q < 8.3f) {
+            int i = q < 7.25f ? 0 : q < 7.75f ? 1 : 2;
+            for (int k = 0; k < 3; ++k) rx->stop_n[k] *= 0.97f;
+            rx->stop_n[i] += 1.0f;
+        }
+    }
+    rx->last_p = p; rx->last_t0 = t0; rx->last_ok = true;
+}
+
 static void swap_polarity(rtty_rx_t *rx)
 {
     float pol = rx->fr[0].pol;
@@ -195,6 +214,7 @@ static void swap_polarity(rtty_rx_t *rx)
     framer_reset(&rx->fr[0], -pol, p1);    /* the new active framer continues */
     framer_reset(&rx->fr[1], pol, p0);     /* where the inverted one was */
     rx->figs = false;
+    rx->last_ok = false;
 }
 
 /* Scan framer idx for start crossings up to the newest tick n; frame each one
@@ -220,10 +240,10 @@ static void framer_run(rtty_rx_t *rx, int idx, uint32_t n)
             f->score += 1.0f;
             /* resume after the stop sample: the next start crossing is >= T/2 later */
             f->pos = p + (uint32_t)(int32_t)floorf(t0 + 6.0f * T) + 1;
-            if (idx == 0) { rx->frames_ok++; got_code(rx, (uint8_t)code); }
+            if (idx == 0) { rx->frames_ok++; stop_count(rx, p, t0); got_code(rx, (uint8_t)code); }
         } else {
             f->pos = p + 1;
-            if (idx == 0) rx->frames_bad++;
+            if (idx == 0) { rx->frames_bad++; rx->last_ok = false; }
         }
         if (rx->cfg.auto_reverse && reverse_suspected(rx)) { swap_polarity(rx); return; }
     }
