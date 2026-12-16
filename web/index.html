@@ -364,14 +364,23 @@ canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 /* ---------------------------------------------------------------- knobs */
+/* One mouse-wheel notch = one detent. Chrome reports a notch as wheelDeltaY +-120
+ * (deltaY is then 100-120 px, depending on the system); touchpads scroll in
+ * small pixel amounts, which add up at 50 px a detent. */
 let wheelAcc = 0;
+function wheelDetents(e) {
+  const sx = e.shiftKey && !e.deltaY;                          /* Shift+wheel may arrive sideways */
+  const dy = sx ? e.deltaX : e.deltaY, wd = sx ? e.wheelDeltaX : e.wheelDeltaY;
+  if (e.deltaMode !== 0) { wheelAcc = 0; return -Math.sign(dy); }     /* lines or pages: one event a notch */
+  if (wd && wd % 120 === 0) { wheelAcc = 0; return wd / 120; }
+  wheelAcc += dy / 50;
+  const n = Math.trunc(wheelAcc); wheelAcc -= n;
+  return -n;
+}
 canvas.addEventListener('wheel', (e) => {
   if (!port) return;
   e.preventDefault();
-  wheelAcc += e.deltaMode === 0 ? e.deltaY / 50 : e.deltaY;    /* pixels (touchpads) or lines (wheels) */
-  const n = Math.trunc(wheelAcc); if (!n) return;
-  wheelAcc -= n;
-  const detents = -n;                                          /* wheel up = clockwise */
+  const detents = wheelDetents(e); if (!detents) return;      /* wheel up = clockwise */
   if (e.shiftKey) { send(P.knobs(0, detents)); return; }
   /* version 2: the radio steps the frequency digit under the pointer, else tunes */
   if (dec.hello && dec.hello.version >= 2) { const [x, y] = toScreen(e); send(P.wheel(x, y, detents)); }
