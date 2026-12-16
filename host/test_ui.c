@@ -221,6 +221,14 @@ int main(void)
     tapxy(8 + 40, 70 + 22 + 25); CHECK(ui_take_haptic(), "haptic for a tile");
     tapxy(8 + 40, 70 + 22 + 25);                                        /* EN1 reverse back off */
     ppm("hard_haptic");
+    /* HARD > LNA/MIX1 GR: a tap steps Disable -> Enable -> Auto -> Disable */
+    {
+        uint8_t l0 = S.lna_gr;
+        for (int i = 1; i <= 3; ++i) { tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); CHECK(S.lna_gr == (l0 + i) % 3, "LNA GR tap %d: %d", i, S.lna_gr); }
+        while (S.lna_gr != 2) tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+        ppm("hard_lna_auto");
+        while (S.lna_gr != l0) tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+    }
     /* HARD > Set Grid: the GRID screen; six characters with arrows above / below */
     {
         const int GT_X = 8 + 3 * 94 + 40, GT_Y = 70 + 22 + 2 * 56 + 25;   /* the tile */

@@ -125,7 +125,7 @@ static const char *const COLN[]  = { "Rainbow", "Turbo", "Inferno", "Magma", "Ok
 static const char *const NBC[]   = { "1", "2", "3", "4" };
 static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850", "Auto" };
-static const char *const REVN[] = { "Disable", "Enable", "Auto" };
+static const char *const REVN[] = { "Disable", "Enable", "Auto" };   /* also LNA/MIX1 GR */
 
 #define ACT_CLOCK 1000                   /* T_ACTION in the UI only: open the CLOCK screen */
 #define ACT_GRID  1001                   /* T_ACTION in the UI only: open the GRID screen */
@@ -138,7 +138,7 @@ static const tile_t T_HARD[] = {
     { "PREAMP",      T_TOGGLE, 1, F(preamp), 0, 1, 1, ONOFF, NULL, 0 },
     { "ATT",         T_INT,    1, F(att_db), 0, 30, 1, NULL, "dB", 0 },
     { "RF GAIN",     T_INT,    1, F(rf_gain), 0, 59, 1, NULL, "", 0 },
-    { "LNA/MIX1 GR", T_TOGGLE, 1, F(lna_gr), 0, 1, 1, ONOFF, NULL, 0 },
+    { "LNA/MIX1 GR", T_ENUM,   1, F(lna_gr), 0, 2, 1, REVN, NULL, 0 },  /* a tap steps; Auto: on 1.8-4.5 MHz */
     { "MIX/MIX2 GR", T_TOGGLE, 1, F(mix_gr), 0, 1, 1, ONOFF, NULL, 0 },
     { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
     { "USB audio",   T_TOGGLE, 1, F(usb_audio), 0, 1, 1, ONOFF, NULL, 0 },
@@ -1183,7 +1183,7 @@ static ui_action_t tap_menu(int x, int y)
     case T_TOGGLE: tset(ti, !tget(ti)); break;
     case T_ENUM:
         if (ti->off == F(haptic) || ti->off == F(fft_color) || ti->off == F(rtty_baud_i) || ti->off == F(rtty_shift_i) ||
-            ti->off == F(rtty_rev))
+            ti->off == F(rtty_rev) || ti->off == F(lna_gr))
             tset(ti, (tget(ti) + 1) % (ti->mx + 1));     /* steps, wraps */
         break;
     case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */

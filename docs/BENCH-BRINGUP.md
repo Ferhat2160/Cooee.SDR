@@ -142,6 +142,7 @@ HARD / AUDIO / VISUAL / NR / MODE / BAND.
 | Decoder text tap | Clear it |
 | HARD > Set Clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the green field), Set / Back |
 | HARD > Set Grid | Set the home Maidenhead locator (as `qth`): arrows above/below six characters, A-R A-R 0-9 0-9 a-x a-x, each wrapping (or the volume knob on the green field); the subsquare's centre shows below. Set / Back. The tile shows the locator. Set keeps an 8-character `qth` whose first six match |
+| HARD > LNA/MIX1 GR | Tap steps Disable / Enable / Auto (console `lna on\|off\|auto`). Auto: on from 1.8 to 4.5 MHz only. Without the optional HF board, the whole MW band reaches the tuner below 12 MHz; at night strong MW stations mix into false AM "stations" on 80 m. Bench 2026-12-16 at 3.6 MHz LSB: with GR off the I/Q peaks hit full scale (rms 5200-8000) and the false stations show; Auto or Enable gives rms 330-1250 and removes them |
 | HARD > Haptic | Tap steps Off / Audio (a click) / Flash (screen inverts ~60 ms) / Both; feedback on any button tap |
 | VISUAL > FFT color | Tap steps the waterfall palette: Rainbow / Turbo / Inferno / Magma / Okabe-Ito (colour-blind safe) |
 | BAND: tap / long press a cell | Recall / store the memory (50 cells, 5 pages) |

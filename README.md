@@ -27,7 +27,10 @@ on air. `docs/ROADMAP.md` has the full status.
 - AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction,
   squelch and adaptive squelch, EQ presets, manual notch.
 - Gain controls: RF/IF gain, LNA and mixer gain reduction, preamplifier, attenuator,
-  frequency correction.
+  frequency correction. LNA/MIX1 GR has an **Auto** setting: on from 1.8 to 4.5 MHz
+  (160 and 80 m). Without the optional HF board's band filters, strong medium-wave
+  stations mix in the tuner at night into false AM "stations" on 80 m; the gain
+  reduction removes them. On the bench.
 - Overload protection: if the codec clips on strong signals (for example a local AM
   broadcast station), the IF gain backs off by itself and recovers when the signal
   allows. On the bench.

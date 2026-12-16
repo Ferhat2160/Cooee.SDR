@@ -265,13 +265,20 @@ static void rx_locked(void (*f)(rx_t *, int), int v) { NVIC_DisableIRQ(DMA2_Stre
  * -24 dB below 250 MHz, -7 dB 250 MHz-1 GHz, -4.5 dB 1-2 GHz. "MIX/MIX2 GR" is -19 dB at
  * every frequency (0x080086f4). The preamp +15 dB is ours (unverified). */
 static float lna_gr_db(uint32_t hz) { return hz < 250000000u ? 24.0f : hz < 1000000000u ? 7.0f : 4.5f; }
+/* LNA/MIX1 GR in effect at hz. Auto: on 1.8-4.5 MHz (160 and 80 m), where the optional HF
+ * board's 1.5-4.5 MHz band-pass would keep medium wave out; without it, strong MW stations
+ * mix in the tuner into false AM "stations" on 80 m, and GR removes them (bench 2026-12-16). */
+static bool lna_on(const settings_t *s, uint32_t hz)
+{
+    return s->lna_gr == 1 || (s->lna_gr == 2 && hz >= 1800000u && hz < 4500000u);
+}
 
 #define SPEC_BOTTOM_DBM (-130.0f)          /* panorama scale bottom (spec_to_dbm()) */
 
 /* front-end gain in use, dB, for the S-meter, the squelch threshold and the panorama */
 static float front_gain_db(void)
 {
-    return (float)eff_gain() - (s_set.lna_gr ? lna_gr_db(s_set.freq_hz) : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f)
+    return (float)eff_gain() - (lna_on(&s_set, s_set.freq_hz) ? lna_gr_db(s_set.freq_hz) : 0.0f) - (s_set.mix_gr ? 19.0f : 0.0f)
            + (s_set.preamp ? 15.0f : 0.0f);
 }
 
@@ -325,7 +332,7 @@ static void retune(void)
     uint32_t lo = dial - if_shift();
     /* F correct: Hz of error at 100 MHz, scaled with frequency (a reference-oscillator error) */
     int64_t corr = (int64_t)lo * s_set.fcorr_hz / 100000000LL;
-    msi001_gain_t g = { .if_gain_db = (uint8_t)eff_gain(), .lna_reduce = s_set.lna_gr, .mixer_reduce = s_set.mix_gr };
+    msi001_gain_t g = { .if_gain_db = (uint8_t)eff_gain(), .lna_reduce = lna_on(&s_set, dial), .mixer_reduce = s_set.mix_gr };
     uint32_t real = msi001_tune((uint32_t)((int64_t)lo + corr), &g);
     real = (uint32_t)((int64_t)real - corr);
     fe_set_frequency(dial);
@@ -1255,7 +1262,8 @@ static void apply_settings(void)
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();
-    else if (CH(freq_hz) && s_set.lna_gr && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))
+    else if (CH(freq_hz) && (lna_on(&s_set, s_set.freq_hz) != lna_on(&s_hw, s_hw.freq_hz) ||
+             (lna_on(&s_set, s_set.freq_hz) && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))))
         apply_audio();                                /* squelch threshold follows the S-meter band */
     if (s_hw_valid && CH(usb_audio)) rtt_printf("USB audio %s: takes effect at the next power-on\n", s_set.usb_audio ? "on" : "off");
     if (CH(enc1_rev) || CH(enc2_rev)) { g_enc_tune.reverse = s_set.enc1_rev; g_enc_vol.reverse = s_set.enc2_rev; }
@@ -1402,7 +1410,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
 {
     switch (rc) {
     case CMD_GAIN:  s_set.rf_gain = (uint8_t)ra; s_backoff_db = 0; break;
-    case CMD_LNA:   s_set.lna_gr = ra != 0; break;
+    case CMD_LNA:   s_set.lna_gr = (uint8_t)ra; break;
     case CMD_MIXER: s_set.mix_gr = ra != 0; break;
     case CMD_ATT:   s_set.att_db = (uint8_t)ra; break;
     case CMD_TUNE:  s_set.freq_hz = (uint32_t)ra * 1000u; break;
@@ -1522,7 +1530,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     if (rc == CMD_CAT_FREQ || rc == CMD_CAT_MODE || rc == CMD_CAT_AF) return;     /* CAT: no console echo */
     if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_UTC || rc == CMD_PRESEL) rtt_printf("> ");
     else rtt_printf("set: dial %lu Hz %s, IF gain %u dB, LNA/MIX1 GR %s, MIX/MIX2 GR %s, preamp %s, att %u dB\n> ",
-                    (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode), s_set.rf_gain, s_set.lna_gr ? "on" : "off",
+                    (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode), s_set.rf_gain, s_set.lna_gr == 2 ? (lna_on(&s_set, s_set.freq_hz) ? "auto (on)" : "auto (off)") : s_set.lna_gr ? "on" : "off",
                     s_set.mix_gr ? "on" : "off", s_set.preamp ? "on" : "off", s_set.att_db);
 }
 
