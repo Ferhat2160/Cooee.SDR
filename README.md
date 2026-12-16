@@ -124,7 +124,8 @@ and the mirror costs nothing while no page is connected.
 
 Controls:
 - Click or drag on the screen copy to touch the screen.
-- Mouse wheel: tuning knob. Shift + mouse wheel: volume knob.
+- Mouse wheel: tuning knob. Over a digit of the frequency, the wheel steps that digit
+  (for example the 1 kHz digit by 1 kHz a notch). Shift + mouse wheel: volume knob.
 - Keys: left/right arrows turn the tuning knob, down/up arrows the volume knob. Enter
   presses the tuning knob and Space the volume knob; hold either for 1 s for a long press.
 - The buttons under the screen do the same, and **Reset settings** is the same as holding

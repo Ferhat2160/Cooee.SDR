@@ -62,6 +62,7 @@ void ui_init(settings_t *s, ui_status_t *st, spec_t *spec);
 /* events; each may return an action for the application */
 ui_action_t ui_touch(int x, int y, bool down);         /* call every poll (down/up), long press inside */
 ui_action_t ui_encoders(int tune_detents, int vol_detents);
+ui_action_t ui_wheel_at(int x, int y, int detents);     /* browser wheel: steps the frequency digit there, else tunes */
 ui_action_t ui_knob_button(int knob, ui_btn_t ev);      /* knob 1 = tuning, 2 = volume, 3 = both (long = reset) */
 bool        ui_batt_volts_shown(void);                  /* battery voltage on show (tapped < 2 s ago) */
 void        ui_tick(void);                              /* long-press timing; uses st->now_ms */

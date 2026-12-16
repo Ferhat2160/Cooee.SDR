@@ -1431,6 +1431,37 @@ ui_action_t ui_encoders(int dt, int dv)
     return a;
 }
 
+/* The place value (Hz) of the frequency digit at screen (x, y), or 0 if none there.
+ * Same text as draw_header: "M.kkk.hhh", or "M.kkk.hh" (10 Hz) from 1 GHz. */
+static uint32_t freq_digit_at(int x, int y)
+{
+    if (s_splash || s_view == V_SSTV || s_view == V_KEYPAD) return 0;
+    if (y < FQ_Y || y >= FQ_Y + font_big.h) return 0;
+    uint32_t f = S->freq_hz;
+    char b[24];
+    if (f >= 1000000000u) snprintf(b, sizeof b, "%u.%03u.%02u", (unsigned)(f / 1000000u), (unsigned)(f / 1000u % 1000u), (unsigned)(f / 10u % 100u));
+    else snprintf(b, sizeof b, "%u.%03u.%03u", (unsigned)(f / 1000000u), (unsigned)(f / 1000u % 1000u), (unsigned)(f % 1000u));
+    int n = (int)strlen(b), x0 = FQ_RIGHT - n * font_big.w;
+    if (x < x0 || x >= FQ_RIGHT) return 0;
+    int i = (x - x0) / font_big.w;
+    if (b[i] < '0' || b[i] > '9') return 0;
+    uint32_t p = f >= 1000000000u ? 10u : 1u;
+    for (int j = n - 1; j > i; --j) if (b[j] != '.') p *= 10u;
+    return p;
+}
+
+ui_action_t ui_wheel_at(int x, int y, int detents)
+{
+    uint32_t p = s_flt_focus ? 0 : freq_digit_at(x, y);
+    if (!p) return ui_encoders(detents, 0);
+    int64_t f = (int64_t)S->freq_hz + (int64_t)detents * p;
+    if (f < 50000) f = 50000;
+    if (f > 2000000000) f = 2000000000;
+    S->freq_hz = (uint32_t)f;
+    ui_action_t a = { UIA_NONE, 0 };
+    return a;
+}
+
 ui_action_t ui_knob_button(int knob, ui_btn_t ev)
 {
     ui_action_t a = { UIA_NONE, 0 };

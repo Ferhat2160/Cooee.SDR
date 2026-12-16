@@ -36,6 +36,9 @@ static touch_ev_t s_last_q;             /* last touch event queued (pump side) *
 #define BQ 8u
 static uint8_t s_bq[BQ][2];
 static volatile uint32_t s_bq_w, s_bq_r;
+#define WQ 8u
+static struct { int16_t x, y; int8_t d; } s_wq[WQ];
+static volatile uint32_t s_wq_w, s_wq_r;
 static volatile int32_t s_tune_in, s_vol_in;   /* running sums, pump side */
 static volatile bool    s_spk_mute;            /* page: radio speaker off */
 static int32_t s_tune_seen, s_vol_seen;
@@ -50,7 +53,7 @@ void mirror_init(uint8_t *ring, uint32_t size_pow2, const mirror_port_t *port)
     s_ring = ring; s_mask = size_pow2 - 1u; s_port = port;
     s_wr = s_rd = 0; s_active = false; s_open_seq = s_open_seen = 0;
     s_lost = false; s_paused = false; s_reg.valid = false;
-    s_tq_w = s_tq_r = 0; s_bq_w = s_bq_r = 0; s_tune_in = s_vol_in = 0; s_tune_seen = s_vol_seen = 0;
+    s_tq_w = s_tq_r = 0; s_bq_w = s_bq_r = 0; s_wq_w = s_wq_r = 0; s_tune_in = s_vol_in = 0; s_tune_seen = s_vol_seen = 0;
     s_spk_mute = false;
     memset(&s_touch, 0, sizeof s_touch); memset(&s_last_q, 0, sizeof s_last_q);
     s_pn = 0; s_bytes = s_resyncs = s_wait_ms = 0;
@@ -101,6 +104,14 @@ static void handle(uint8_t type, const uint8_t *p, uint32_t n)
         if (n >= 2 && p[0] >= 1 && p[0] <= 3 && s_bq_w - s_bq_r < BQ) {
             s_bq[s_bq_w % BQ][0] = p[0]; s_bq[s_bq_w % BQ][1] = p[1] ? 1 : 0;
             barrier(); s_bq_w++;
+        }
+        break;
+    case 'W':
+        if (n >= 5 && p[4]) {
+            int16_t x = (int16_t)(p[0] | p[1] << 8), y = (int16_t)(p[2] | p[3] << 8);
+            if (s_wq_w - s_wq_r >= WQ) break;
+            s_wq[s_wq_w % WQ].x = x; s_wq[s_wq_w % WQ].y = y; s_wq[s_wq_w % WQ].d = (int8_t)p[4];
+            barrier(); s_wq_w++;
         }
         break;
     case 'M':
@@ -321,6 +332,15 @@ bool mirror_button(int *knob, bool *long_press)
     barrier();
     *knob = s_bq[s_bq_r % BQ][0]; *long_press = s_bq[s_bq_r % BQ][1];
     barrier(); s_bq_r++;
+    return true;
+}
+
+bool mirror_wheel(int *x, int *y, int *detents)
+{
+    if (s_wq_r == s_wq_w) return false;
+    barrier();
+    *x = s_wq[s_wq_r % WQ].x; *y = s_wq[s_wq_r % WQ].y; *detents = s_wq[s_wq_r % WQ].d;
+    barrier(); s_wq_r++;
     return true;
 }
 

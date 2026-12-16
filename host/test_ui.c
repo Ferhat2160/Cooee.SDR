@@ -276,6 +276,21 @@ int main(void)
     uint32_t f0 = S.freq_hz; S.step_i = 1;
     ui_encoders(3, 0); CHECK(S.freq_hz == f0 + 3000u, "tune 3 detents x10 accel at 100 Hz (%lu)", (unsigned long)S.freq_hz);
     ui_encoders(0, -5); CHECK(S.volume == 0x30 - 5, "volume");
+    {   /* browser wheel over a frequency digit (font_big 20 px cells, right edge 452) */
+        uint32_t keep = S.freq_hz;
+        S.freq_hz = 14077000u;                          /* "14.077.000": x 252..452 */
+        ui_wheel_at(362, 40, 2);  CHECK(S.freq_hz == 14079000u, "wheel on the kHz digit (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(442, 30, -3); CHECK(S.freq_hz == 14078997u, "wheel on the Hz digit, borrows (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(262, 50, -1); CHECK(S.freq_hz == 4078997u, "wheel on the 10 MHz digit (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = 14077000u; S.step_i = 1;
+        ui_wheel_at(292, 40, 1);  CHECK(S.freq_hz == 14077100u, "wheel on the dot tunes at the step (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(342, 200, 1); CHECK(S.freq_hz == 14077200u, "wheel off the digits tunes (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = 1234567890u;                        /* "1234.567.89": 10 Hz last digit */
+        ui_wheel_at(442, 40, 1);  CHECK(S.freq_hz == 1234567900u, "wheel on the last digit above 1 GHz steps 10 Hz (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = 60000u;
+        ui_wheel_at(342, 40, -1); CHECK(S.freq_hz == 50000u, "wheel clamps at 50 kHz (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = keep;
+    }
     /* indicators */
     tapxy(15, 10); CHECK(S.sql_on, "SQL box toggles");
     {   /* spectrum / waterfall: tap tunes to the nearest kHz, a 2 s hold steps the zoom */

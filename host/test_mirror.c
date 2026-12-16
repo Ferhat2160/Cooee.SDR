@@ -257,6 +257,11 @@ int main(void)
         CHECK(mirror_button(&k, &lp) && k == 2 && !lp, "button volume short");
         CHECK(mirror_button(&k, &lp) && k == 3 && lp, "button both long");
         CHECK(!mirror_button(&k, &lp), "bad knob number ignored");
+        uint8_t w1[] = { 0x52, 0x01, 40, 0, 0xfe }, w0[] = { 1, 0, 2, 0, 0 };
+        send('W', w1, 5); send('W', w0, 5);
+        int wx, wy, wd;
+        CHECK(mirror_wheel(&wx, &wy, &wd) && wx == 338 && wy == 40 && wd == -2, "wheel at a point (%d %d %d)", wx, wy, wd);
+        CHECK(!mirror_wheel(&wx, &wy, &wd), "zero-detent wheel ignored");
         uint8_t m1[] = { 1 }, m0[] = { 0 };
         CHECK(!mirror_speaker_muted(), "speaker on by default");
         send('M', m1, 1); CHECK(mirror_speaker_muted(), "page mutes the speaker");

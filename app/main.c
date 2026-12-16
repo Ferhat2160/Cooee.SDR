@@ -1801,6 +1801,8 @@ int main(void)
             if (d || v) { do_action(ui_encoders((int)d, (int)v)); last_activity = now_ms; }
             int mk; bool ml;
             while (mirror_button(&mk, &ml)) { do_action(ui_knob_button(mk, ml ? UIB_LONG : UIB_SHORT)); last_activity = now_ms; }
+            int wx, wy, wd;
+            while (mirror_wheel(&wx, &wy, &wd)) { do_action(ui_wheel_at(wx, wy, wd)); last_activity = now_ms; }
             {   /* screen page: radio speaker off while the PC listens (ends when the page closes) */
                 static bool spk_muted;
                 bool m = mirror_speaker_muted();

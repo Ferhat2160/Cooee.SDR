@@ -21,14 +21,17 @@
  *   'E' knobs   i8 tuning detents, i8 volume detents
  *   'B' button  u8 knob (1 tuning, 2 volume, 3 both), u8 long (0 short, 1 long)
  *   'M' mute    u8 1: radio speaker off while the page is open (the PC listens to
- *               the USB audio stream), 0: on. Ends when the port closes or reopens. */
+ *               the USB audio stream), 0: on. Ends when the port closes or reopens.
+ *   'W' wheel   u16 x, y, i8 detents (version 2): the mouse wheel at a screen
+ *               point. Over a frequency digit it steps that digit; elsewhere it
+ *               turns the tuning knob. Pages seeing version 1 send 'E' instead. */
 #ifndef MIRROR_H
 #define MIRROR_H
 #include <stdint.h>
 #include <stdbool.h>
 #include "gfx.h"
 
-#define MIRROR_VERSION 1
+#define MIRROR_VERSION 2
 #ifndef MIRROR_RAM_SECTION
 #define MIRROR_RAM_SECTION              /* target: D3 SRAM (DTCM is nearly full) */
 #endif
@@ -57,6 +60,7 @@ bool mirror_poll(void);
 bool mirror_touch(int *x, int *y, bool *down);
 void mirror_knobs(int *tune, int *vol);              /* detents since the last call */
 bool mirror_button(int *knob, bool *long_press);     /* one queued knob-button event */
+bool mirror_wheel(int *x, int *y, int *detents);     /* one queued wheel event ('W') */
 bool mirror_speaker_muted(void);                     /* the page asked for the radio's speaker off */
 
 /* drawing (gfx.c and the waterfall) */
