@@ -170,9 +170,10 @@ audio, and the speaker mute works. Touch and knob input from the browser is host
 ## Known limitations
 - The S-meter is not calibrated against a signal generator.
 - The attenuator, LF preselector and SW antenna select need the optional HF board
-  (manual §6.4/§6.6), which the owner's radio does not have, so they are untested. The
-  firmware drives the attenuator and preselector like stock; the antenna select is not
-  implemented yet.
+  (manual §6.4/§6.6), which the owner's radio does not have. The firmware drives the
+  board like stock: its power (PD9), the shift register, and the SW antenna relay
+  (50 Ohm / Hi-Z, Hi-Z only at or below 50 MHz). A tester with the board confirmed
+  reception (issue #7); the attenuator, preselector and Hi-Z path are not checked yet.
 - WFM stereo output to the headphones is new and not yet checked by ear (left and right
   could be swapped).
 - Stock's USB audio output (PC to radio) and USB network functions are not provided.

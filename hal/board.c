@@ -52,7 +52,7 @@ void board_init(void)
     /* PD9 high, as stock does at boot (0x0800937a) and never changes. PD9 goes to the
      * optional HF board's connector J7 (pin 8); most likely Vext_ON, the enable of the
      * board's 3.3 V regulator. Without it the board's filter switches, shift register
-     * and attenuator would be unpowered (a reported "deaf" radio with the board). */
+     * and attenuator would be unpowered. */
     set(GPIOD, 9, 1); mode(GPIOD, 9, 1);
 
     /* SAI1 PE2 MCLK, PE3 SD_B (IQ in), PE4 FS, PE5 SCK, PE6 SD_A (audio out): AF6 */

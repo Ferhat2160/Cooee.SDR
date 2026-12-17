@@ -102,7 +102,8 @@ user equipment (stock drives it from a settings byte at `0x08007958`). The other
 
 The open firmware copies all three (`hal/board.c`, `fe_set_antenna()` in
 `drivers/frontend.c`). Before this the relay was never driven; a radio with the HF board was deaf on every band
-(issue #7), and the undriven relay is the suspected cause (not yet confirmed).
+(issue #7). Confirmed 2026-12-17: with the relay driven (41299fd) the tester's radio
+receives (WFM stereo with RDS at 91 MHz).
 
 ## 4. Stock codec init (recovered by emulating `0x080091e0`)
 
