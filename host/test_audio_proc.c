@@ -621,6 +621,29 @@ static void test_stereo(void)
     for (int i = 0; i < 1000; ++i) l2[i] = r2[i] = 0.1f;
     audio_proc_run_stereo(&a, l2, r2, 1000, -60.0f);
     CHECK(l2[999] == r2[999], "1000-sample block: L != R for mono input");
+
+    /* 5. NR on (speech NR, WFM bandwidth): stereo is kept. L = R still equals the mono
+     * chain; a left-only tone in independent L/R noise stays on the left. */
+    printf("Stereo with NR\n");
+    c.nr_on = 1; c.nr_thresh = 5; c.bw_hz = 15000.0f;
+    audio_proc_init(&a); audio_proc_init(&b);
+    audio_proc_config(&a, &c); audio_proc_config(&b, &c);
+    for (int i = 0; i < N; ++i) m[i] = l[i] = r[i] = 0.05f * sinf(6.2831853f * 700.0f * i / AP_FS) + 0.01f * (float)gauss();
+    err = 0;
+    for (int i = 0; i < N; i += B) { audio_proc_run(&b, m + i, B, -60.0f); audio_proc_run_stereo(&a, l + i, r + i, B, -60.0f); }
+    for (int i = 0; i < N; ++i) { double e = fabs(l[i] - m[i]) + fabs(r[i] - m[i]); if (e > err) err = e; }
+    CHECK(err < 1e-5, "NR, L=R input: stereo output differs from mono by %.2g", err);
+    audio_proc_init(&a); audio_proc_config(&a, &c);
+    for (int i = 0; i < N; ++i) {
+        l2[i] = 0.2f * sinf(6.2831853f * 1000.0f * i / AP_FS) + 0.005f * (float)gauss();
+        r2[i] = 0.005f * (float)gauss();
+    }
+    for (int i = 0; i < N; i += B) audio_proc_run_stereo(&a, l2 + i, r2 + i, B, -60.0f);
+    pl = 0; pr = 0;
+    for (int i = N / 2; i < N; ++i) { pl += (double)l2[i] * l2[i]; pr += (double)r2[i] * r2[i]; }
+    sep = db(pl / (pr + 1e-30));
+    printf("  NR on, left-only tone in noise: separation %.1f dB\n", sep);
+    CHECK(sep > 20.0, "NR on: stereo separation %.1f dB < 20 (NR made it mono?)", sep);
 }
 
 int main(void)

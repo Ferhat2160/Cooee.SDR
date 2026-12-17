@@ -86,6 +86,9 @@ typedef struct {
     float win[AP_NR_FFT];
     float tbuf[AP_NR_FFT];
     ap_cpx spec[AP_NR_BINS];
+    /* side (L-R) channel of WFM stereo: same frames, gains from the mid channel */
+    float in_s[AP_NR_FFT], ola_s[AP_NR_FFT], outq_s[AP_NR_HOP];
+    ap_cpx spec_s[AP_NR_BINS];
     void *fwd, *inv;                /* kiss_fftr_cfg placed in the buffers below */
     _Alignas(8) uint8_t fwd_mem[AP_NR_FFT_MEM];
     _Alignas(8) uint8_t inv_mem[AP_NR_FFT_MEM];
@@ -102,6 +105,9 @@ void ap_nr_reset(ap_nr_t *nr);                   /* clear signal state, keep FFT
 void ap_nr_set_thresh(ap_nr_t *nr, int thresh);  /* AP_NR_THRESH_MIN..MAX, speech only */
 void ap_nr_speech(ap_nr_t *nr, float *x, size_t n);  /* delay AP_NR_DELAY samples */
 void ap_nr_cw(ap_nr_t *nr, float *x, size_t n);      /* no added delay */
+/* stereo: m = mid (L+R)/2 drives the noise estimate and gains, s = side (L-R)/2 gets the
+ * same per-bin gains, so the image stays where it was; both delayed AP_NR_DELAY */
+void ap_nr_speech_ms(ap_nr_t *nr, float *m, float *s, size_t n);
 
 /* ---- Equalizer ---------------------------------------------------------- */
 #define AP_EQ_BANDS 5               /* LS 100 Hz, PK 300 Hz, PK 1 kHz, PK 3 kHz, HS 6 kHz */

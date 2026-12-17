@@ -364,9 +364,8 @@ void audio_proc_run_stereo(audio_proc_t *ap, float *l, float *r, size_t n, float
     if (c->sql_on) ap_sq_threshold(&ap->sq, level_db, c->sql_thresh_db, c->sql_hyst_db);
     ap->open = (!c->sql_on || ap->sq.sql_open) && (!c->asq_on || ap->sq.asq_open);
     if (ap->nr_active) {
-        if (ap->nr_kind == AP_NR_CW) ap_nr_cw(&ap->nr, m, n);
-        else                         ap_nr_speech(&ap->nr, m, n);
-        for (size_t i = 0; i < n; ++i) s[i] = 0.0f;
+        if (ap->nr_kind == AP_NR_CW) { ap_nr_cw(&ap->nr, m, n); for (size_t i = 0; i < n; ++i) s[i] = 0.0f; }
+        else                         ap_nr_speech_ms(&ap->nr, m, s, n);   /* keeps stereo */
     }
     int dpos = ap->agc.dpos;                        /* the side delay line runs in step */
     ap_agc_process_g(&ap->agc, m, n, g);

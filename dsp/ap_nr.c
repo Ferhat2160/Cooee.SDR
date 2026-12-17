@@ -61,6 +61,9 @@ void ap_nr_reset(ap_nr_t *nr)
     memset(nr->in, 0, sizeof nr->in);
     memset(nr->ola, 0, sizeof nr->ola);
     memset(nr->outq, 0, sizeof nr->outq);
+    memset(nr->in_s, 0, sizeof nr->in_s);
+    memset(nr->ola_s, 0, sizeof nr->ola_s);
+    memset(nr->outq_s, 0, sizeof nr->outq_s);
     memset(nr->noise, 0, sizeof nr->noise);
     memset(nr->xprev, 0, sizeof nr->xprev);
     nr->k = 0; nr->frames = 0;
@@ -78,7 +81,7 @@ void ap_nr_set_thresh(ap_nr_t *nr, int t)
     nr->gfloor = powf(10.0f, -(6.0f + 2.0f * (float)t) / 20.0f);
 }
 
-static void nr_frame(ap_nr_t *nr)
+static void nr_frame(ap_nr_t *nr, int side)
 {
     const float scale = 1.0f / AP_NR_FFT;
     for (int i = 0; i < AP_NR_FFT; ++i) nr->tbuf[i] = nr->in[i] * nr->win[i];
@@ -119,8 +122,20 @@ static void nr_frame(ap_nr_t *nr)
         if (nr->xprev[k] < gf2 * nn) nr->xprev[k] = gf2 * nn;   /* keeps xi from collapsing */
         AP_NR_GAIN_HOOK(nr, k, g);
         nr->spec[k].r *= g * scale; nr->spec[k].i *= g * scale;
+        nr->pw[k] = g * scale;                                  /* kept for the side channel */
     }
     nr->frames++;
+
+    if (side) {   /* side channel: same window and gains, its own overlap-add */
+        for (int i = 0; i < AP_NR_FFT; ++i) nr->tbuf[i] = nr->in_s[i] * nr->win[i];
+        kiss_fftr((kiss_fftr_cfg)nr->fwd, nr->tbuf, (kiss_fft_cpx *)nr->spec_s);
+        for (int k = 0; k < AP_NR_BINS; ++k) { nr->spec_s[k].r *= nr->pw[k]; nr->spec_s[k].i *= nr->pw[k]; }
+        kiss_fftri((kiss_fftr_cfg)nr->inv, (const kiss_fft_cpx *)nr->spec_s, nr->tbuf);
+        for (int i = 0; i < AP_NR_FFT; ++i) nr->ola_s[i] += nr->tbuf[i] * nr->win[i];
+        memcpy(nr->outq_s, nr->ola_s, sizeof nr->outq_s);
+        memmove(nr->ola_s, nr->ola_s + AP_NR_HOP, (AP_NR_FFT - AP_NR_HOP) * sizeof(float));
+        memset(nr->ola_s + AP_NR_FFT - AP_NR_HOP, 0, AP_NR_HOP * sizeof(float));
+    }
 
     kiss_fftri((kiss_fftr_cfg)nr->inv, (const kiss_fft_cpx *)nr->spec, nr->tbuf);
     for (int i = 0; i < AP_NR_FFT; ++i) nr->ola[i] += nr->tbuf[i] * nr->win[i];
@@ -139,8 +154,24 @@ void ap_nr_speech(ap_nr_t *nr, float *x, size_t n)
         newhop[nr->k] = v;
         if (++nr->k == AP_NR_HOP) {
             nr->k = 0;
-            nr_frame(nr);
+            nr_frame(nr, 0);
             memmove(nr->in, nr->in + AP_NR_HOP, (AP_NR_FFT - AP_NR_HOP) * sizeof(float));
+        }
+    }
+}
+
+void ap_nr_speech_ms(ap_nr_t *nr, float *m, float *s, size_t n)
+{
+    float *newhop = nr->in + (AP_NR_FFT - AP_NR_HOP), *newhop_s = nr->in_s + (AP_NR_FFT - AP_NR_HOP);
+    for (size_t i = 0; i < n; ++i) {
+        float v = m[i], w = s[i];
+        m[i] = nr->outq[nr->k]; s[i] = nr->outq_s[nr->k];
+        newhop[nr->k] = v; newhop_s[nr->k] = w;
+        if (++nr->k == AP_NR_HOP) {
+            nr->k = 0;
+            nr_frame(nr, 1);
+            memmove(nr->in, nr->in + AP_NR_HOP, (AP_NR_FFT - AP_NR_HOP) * sizeof(float));
+            memmove(nr->in_s, nr->in_s + AP_NR_HOP, (AP_NR_FFT - AP_NR_HOP) * sizeof(float));
         }
     }
 }
