@@ -2,7 +2,7 @@
 #include "frontend.h"
 
 static uint8_t s_sr;          /* shadow of the shift register (stock 0x20004070) */
-static int     s_bpf = -1, s_lf = -1, s_att = -1;
+static int     s_bpf = -1, s_lf = -1, s_att = -1, s_ant = -1;
 
 uint8_t fe_bpf_code(uint32_t f)
 {
@@ -28,7 +28,7 @@ void fe_init(void)
 {
     s_sr = 0x20;                 /* attenuator LE idles high (stock) */
     fe_sr_write(s_sr);
-    s_bpf = s_lf = s_att = -1;
+    s_bpf = s_lf = s_att = s_ant = -1;
 }
 
 /* bench test: force the LF preselector field (bits 1..4); the next frequency change
@@ -61,4 +61,18 @@ void fe_set_attenuator_db(uint8_t db)
     s_sr &= 0x7fu; fe_sr_write(s_sr);
     s_sr |= 0x20u; fe_sr_write(s_sr);           /* LE high: latch */
     s_sr &= ~0x40u; fe_sr_write(s_sr);
+}
+
+bool fe_antenna_hiz(bool want_hiz, uint32_t f) { return want_hiz && f <= FE_HIZ_MAX_HZ; }
+
+/* stock 0x080093a8 / 0x080093dc: hold the other coil low, pulse this one 10 ms */
+void fe_set_antenna(bool want_hiz, uint32_t f)
+{
+    int a = fe_antenna_hiz(want_hiz, f);
+    if (a == s_ant) return;
+    s_ant = a;
+    fe_relay_coil(!a, false);
+    fe_relay_coil(a, true);
+    fe_delay_us(10000);
+    fe_relay_coil(a, false);
 }

@@ -1254,6 +1254,7 @@ static void apply_settings(void)
     if (tune_needed) retune();
     if (CH(att_db)) fe_set_attenuator_db(s_set.att_db);
     if (CH(preamp)) fe_preamp(s_set.preamp);
+    fe_set_antenna(s_set.ant_hiz, s_set.freq_hz);      /* HF board relay: pulses on change only (stock 0x0800e746) */
     if (CH(volume)) codec_set_volume(s_set.volume);
     if (CH(out)) codec_set_output((codec_out_t)s_set.out);
     if (CH(fft_ave)) s_spec.avg_k = 1.0f / (1.0f + s_set.fft_ave);

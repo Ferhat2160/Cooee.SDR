@@ -86,14 +86,23 @@ bit 7 = DATA. The open firmware copies stock byte for byte, so it needs no chang
 **The owner's radio most likely has no optional board**, which explains why the
 attenuator and LF preselector have no effect (§14.y).
 
-**Still open: Vext_ON, REL_S_ON, REL_R_ON.** The optional board's drawing is wired for
-an older 8-pin header, so its pin table does not map onto J7. Known: PD10 = 595LE,
+**Vext_ON, REL_S_ON, REL_R_ON (found 2026-12-18).** Known: PD10 = 595LE,
 PD12 = 595DIN, PD13 = 595CLK; from the 1.10c changelog, PD15 = input selecting one-press
 or three-press power-on (open = one, grounded = three) and PD14 = switched output for
-user equipment. That leaves PD8, PD9 and PD11 for Vext_ON and the relay coils. Stock sets
-PD9 high at boot and leaves it (§14), which fits Vext_ON (a steady enable) better than a
-relay coil (pulsed). *Inferred, not checked.* Next step: find the GPIOD writes to PD8 and
-PD11 when "SW antenna" changes in stock; expect short pulses (latching relay).
+user equipment (stock drives it from a settings byte at `0x08007958`). The other three:
+- `0x08009308` makes PD8, PD9 and PD11 outputs, all low; `0x0800937a` then sets
+  **PD9 high and leaves it: Vext_ON**.
+- `0x080093a8` (Hi-Z): PD11 high, PD8 low, 10 ms, PD11 low. `0x080093dc` (50 Ω):
+  PD8 high, PD11 low, 10 ms, PD8 low. So **PD11 = Hi-Z coil, PD8 = 50 Ω coil**.
+  `0x08009410` keeps the last state at `0x20001adc` and pulses only on a change; that
+  word starts at 0xFFFF (.data), so the first call always pulses.
+- Main loop `0x0800e746`: `relay(freq <= 50 MHz ? settings[12] : 0)`. Settings byte 12
+  is "SW antenna" (the menu at `0x0801ac86` shows "Hi-Z" when it is 1). Above 50 MHz the
+  relay is always on 50 Ω.
+
+The open firmware copies all three (`hal/board.c`, `fe_set_antenna()` in
+`drivers/frontend.c`). Before this the relay was never driven; a radio with the HF board was deaf on every band
+(issue #7), and the undriven relay is the suspected cause (not yet confirmed).
 
 ## 4. Stock codec init (recovered by emulating `0x080091e0`)
 

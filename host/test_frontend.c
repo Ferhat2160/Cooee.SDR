@@ -7,7 +7,15 @@ static uint8_t seq[64]; static int nseq;
 void fe_bpf_lines(uint8_t v) { (void)v; }
 void fe_sr_write(uint8_t b) { if (nseq < 64) seq[nseq++] = b; }
 void fe_preamp(bool on) { (void)on; }
-void fe_delay_us(uint32_t us) { (void)us; }
+static char coil[64]; static int ncoil; static uint32_t delayed;
+void fe_delay_us(uint32_t us) { delayed += us; if (ncoil < 63) coil[ncoil++] = 'd'; }
+void fe_relay_coil(bool hiz, bool on) { if (ncoil < 63) coil[ncoil++] = hiz ? (on ? 'H' : 'h') : (on ? 'L' : 'l'); }
+static int relay(bool hiz, uint32_t f, const char *want)
+{
+    ncoil = 0; delayed = 0; fe_set_antenna(hiz, f); coil[ncoil] = 0;
+    if (strcmp(coil, want) || (*want && delayed != 10000)) { printf("FAIL relay hiz %d %u Hz: \"%s\" want \"%s\" (%u us)\n", hiz, f, coil, want, delayed); return 1; }
+    return 0;
+}
 int main(void)
 {
     int fails = 0;
@@ -31,6 +39,19 @@ int main(void)
         fe_set_attenuator_db(ATT[i].db);
         if (nseq != 22 || memcmp(seq, ATT[i].s, 22)) { printf("FAIL att %d dB sequence\n", ATT[i].db); fails++; }
     }
+    /* HF board relay (stock 0x08009410, rule 0x0800e746): H/L = Hi-Z (PD11) / 50 ohm (PD8)
+     * coil on, lower case = off, d = 10 ms wait. First call always pulses. */
+    fe_init();
+    fails += relay(false, 7000000, "hLdl");          /* boot: 50 ohm pulsed even unchanged */
+    fails += relay(false, 7100000, "");              /* no change, no pulse */
+    fails += relay(true, 7100000, "lHdh");           /* Hi-Z */
+    fails += relay(true, 50000000, "");              /* 50 MHz still Hi-Z */
+    fails += relay(true, 50000001, "hLdl");          /* above 50 MHz: forced 50 ohm */
+    fails += relay(true, 145000000, "");
+    fails += relay(true, 14000000, "lHdh");          /* back to HF: Hi-Z again */
+    fails += relay(false, 14000000, "hLdl");
+    fe_init();
+    fails += relay(true, 3500000, "lHdh");           /* boot with Hi-Z set */
     printf(fails ? "FAILED\n" : "PASSED (front-end matches stock 1.10d)\n");
     return fails;
 }

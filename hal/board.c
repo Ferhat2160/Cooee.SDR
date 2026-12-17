@@ -46,7 +46,10 @@ void board_init(void)
 
     /* keep the 3.3 V rail on (PC6) first */
     set(GPIOC, 6, 1); mode(GPIOC, 6, 1);
-    /* PD9 high, as stock does at boot (0x080093a0) and never changes. PD9 goes to the
+    /* PD8 / PD11: the HF board's relay coils (50 ohm / Hi-Z), outputs idle low as
+     * stock 0x08009308; pulsed by fe_set_antenna() */
+    set(GPIOD, 8, 0); set(GPIOD, 11, 0); mode(GPIOD, 8, 1); mode(GPIOD, 11, 1);
+    /* PD9 high, as stock does at boot (0x0800937a) and never changes. PD9 goes to the
      * optional HF board's connector J7 (pin 8); most likely Vext_ON, the enable of the
      * board's 3.3 V regulator. Without it the board's filter switches, shift register
      * and attenuator would be unpowered (a reported "deaf" radio with the board). */
@@ -128,6 +131,7 @@ void fe_bpf_lines(uint8_t v)
     GPIOE->BSRR = setm | (clr << 16);
 }
 void fe_preamp(bool on) { set(GPIOE, 0, on); }
+void fe_relay_coil(bool hiz_coil, bool on) { set(GPIOD, hiz_coil ? 11 : 8, on); }
 /* Power off as stock 1.10d does it (0x08009904): the MCU is not switched off by
  * releasing PC6 (that only drops the 3.3 V rail: the screen goes dark but the CPU
  * keeps running from the battery, bench 2026-12-14). Stock waits for the button
