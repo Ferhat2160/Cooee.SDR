@@ -3,17 +3,29 @@
 
 static uint16_t s_x, s_y;
 
-uint8_t ft6x36_init(void)
+bool ft6x36_init(ft6x36_info_t *info)
 {
-    touch_reset_pin(true);  touch_delay_ms(20);         /* stock: high, 20 ms, low */
-    touch_reset_pin(false); touch_delay_ms(10);
-    touch_reset_pin(true);  touch_delay_ms(300);        /* release, 300 ms boot */
-    uint8_t id = 0;
-    if (!touch_i2c_read(0xA3, &id) || (id != 0x36 && id != 0x64)) return 0;
-    touch_delay_ms(20);
-    static const uint8_t W[][2] = { {0x86,0x01}, {0x87,0x02}, {0x89,0x1E}, {0x88,0x04}, {0xA5,0x01}, {0xA4,0x00} };
-    for (unsigned i = 0; i < sizeof W / sizeof W[0]; ++i) touch_i2c_write(W[i][0], W[i][1]);
-    return id;
+    ft6x36_info_t d = { 0, 0, 0, 0, false };
+    bool ok = false;
+    while (!ok && d.tries < 3) {
+        d.tries++;
+        touch_reset_pin(true);  touch_delay_ms(20);     /* stock: high, 20 ms, low */
+        touch_reset_pin(false); touch_delay_ms(10);
+        touch_reset_pin(true);  touch_delay_ms(300);    /* release, 300 ms boot */
+        ok = touch_i2c_read(0xA3, &d.chip);
+    }
+    if (ok) {
+        touch_i2c_read(0xA8, &d.vendor);
+        touch_i2c_read(0xA6, &d.fw);
+        if (d.chip == 0x36 || d.chip == 0x64 || d.chip == 0x06) {
+            touch_delay_ms(20);
+            static const uint8_t W[][2] = { {0x86,0x01}, {0x87,0x02}, {0x89,0x1E}, {0x88,0x04}, {0xA5,0x01}, {0xA4,0x00} };
+            for (unsigned i = 0; i < sizeof W / sizeof W[0]; ++i) touch_i2c_write(W[i][0], W[i][1]);
+            d.configured = true;
+        }
+    }
+    if (info) *info = d;
+    return ok;
 }
 
 static uint16_t filt(uint16_t prev, int v)

@@ -125,6 +125,7 @@ static volatile uint32_t s_clip_count;
 static volatile float s_pk250;
 static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g; }
 static char s_boot_fram[120], s_boot_clock[80];
+static char s_boot_touch[112];            /* the touch-controller boot line, for status */
 static bool s_clock_set;               /* UTC came from the RTC, HARD > Set Clock or `make settime` */
 static uint32_t s_rtc_synced_at;       /* board_millis() of the last FT8 write-back check, 0 = never */
 
@@ -1441,7 +1442,7 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                      (unsigned long)(mi.fordblks + heap_unclaimed()), (unsigned long)mi.fordblks, (unsigned long)heap_unclaimed()); }
         rtt_printf("autosave: changed_at %lu now %lu, set!=hw %d, set!=saved %d\n", (unsigned long)s_changed_at,
                    (unsigned long)board_millis(), memcmp(&s_set, &s_hw, sizeof s_set) != 0, memcmp(&s_set, &s_saved, sizeof s_set) != 0);
-        rtt_printf("%s\n%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV), RTC %s\n> ", clock_report(), s_boot_fram, s_boot_clock,
+        rtt_printf("%s\n%s\n%s\n%s\nsettings record %u bytes, %s\nbattery raw %u (%lu mV), RTC %s\n> ", clock_report(), s_boot_fram, s_boot_clock, s_boot_touch,
                    (unsigned)sizeof(settings_t), memcmp(&s_set, &s_saved, sizeof s_set) ? "unsaved changes" : "saved",
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
         return;
@@ -1602,8 +1603,12 @@ int main(void)
     spec_init(&s_spec);
     spec_fft_init();
     touch_bus_init();
-    uint8_t tid = ft6x36_init();
-    rtt_printf("touch controller: %s (id 0x%02x)\n", tid ? "FT6x36 found" : "NOT FOUND", tid);
+    ft6x36_info_t ti;
+    bool tid = ft6x36_init(&ti);
+    if (tid) snprintf(s_boot_touch, sizeof s_boot_touch, "touch controller: chip 0x%02x, vendor 0x%02x, firmware 0x%02x%s (try %u)",
+                      ti.chip, ti.vendor, ti.fw, ti.configured ? "" : ", unknown chip: polled with its own settings", ti.tries);
+    else snprintf(s_boot_touch, sizeof s_boot_touch, "touch controller: NOT FOUND (no answer on I2C3 0x38 after %u tries)", ti.tries);
+    rtt_printf("%s\n", s_boot_touch);
 
     fe_init();
     msi001_init();

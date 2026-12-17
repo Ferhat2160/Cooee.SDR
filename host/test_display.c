@@ -51,10 +51,10 @@ void lcd_bus_pixels_end(void) { if (sub) { printf("FAIL: partial pixel\n"); exit
 
 /* ---------------- fake FT6336U ---------------- */
 static uint8_t treg[256];
-static int tint_low, twrites[256], trst_seq[8], ntrst;
-bool touch_i2c_read(uint8_t r, uint8_t *v) { *v = treg[r]; return true; }
+static int tint_low, twrites[256], trst_seq[16], ntrst, tsilent;
+bool touch_i2c_read(uint8_t r, uint8_t *v) { if (tsilent) return false; *v = treg[r]; return true; }
 bool touch_i2c_write(uint8_t r, uint8_t v) { treg[r] = v; twrites[r]++; return true; }
-void touch_reset_pin(bool h) { if (ntrst < 8) trst_seq[ntrst++] = h; }
+void touch_reset_pin(bool h) { if (ntrst < 16) trst_seq[ntrst++] = h; }
 bool touch_int_pin(void) { return !tint_low; }
 void touch_delay_ms(uint32_t ms) { (void)ms; }
 
@@ -162,8 +162,10 @@ int main(void)
 
     /* 3. touch */
     treg[0xA3] = 0x64;
-    uint8_t id = ft6x36_init();
-    int wr_ok = id == 0x64 && treg[0x86] == 1 && treg[0x87] == 2 && treg[0x89] == 0x1e && treg[0x88] == 4 && treg[0xA5] == 1 && treg[0xA4] == 0;
+    ft6x36_info_t ti;
+    bool found = ft6x36_init(&ti);
+    uint8_t id = ti.chip;
+    int wr_ok = found && ti.configured && ti.tries == 1 && id == 0x64 && treg[0x86] == 1 && treg[0x87] == 2 && treg[0x89] == 0x1e && treg[0x88] == 4 && treg[0xA5] == 1 && treg[0xA4] == 0;
     int rst_ok = ntrst == 3 && trst_seq[0] == 1 && trst_seq[1] == 0 && trst_seq[2] == 1;
     printf("%s FT6336U init: id 0x%02x, register writes as stock, reset sequence %s\n", wr_ok && rst_ok ? "OK  " : "FAIL", id, rst_ok ? "ok" : "BAD");
     fails += !(wr_ok && rst_ok);
@@ -182,6 +184,36 @@ int main(void)
     printf("%s touch mapping x=Y, y=320-X (got %d,%d), INT idle -> no touch, jitter filter %s\n",
            map_ok ? "OK  " : "FAIL", t.x, t.y, jit_ok ? "ok" : "BAD");
     fails += !(map_ok && jit_ok);
+
+    /* other controllers (issue #8): stock polls whatever answers */
+    {
+        memset(twrites, 0, sizeof twrites); ntrst = 0;
+        treg[0xA3] = 0x06; treg[0xA8] = 0x11; treg[0xA6] = 0x04; treg[0x86] = 0;
+        bool f6 = ft6x36_init(&ti);
+        int ok6 = f6 && ti.configured && ti.chip == 0x06 && ti.vendor == 0x11 && ti.fw == 0x04 && twrites[0x86] == 1 && treg[0x86] == 1;
+        printf("%s FT6206 (id 0x06, a clone's): found, ids read, stock register writes\n", ok6 ? "OK  " : "FAIL");
+        fails += !ok6;
+        set_touch(300 - 45, 123, 1);
+        ft6x36_poll(&t); ft6x36_poll(&t);
+        int p6 = t.down && t.x == 123 && t.y == 65;
+        printf("%s FT6206 touch polled (got %d,%d)\n", p6 ? "OK  " : "FAIL", t.x, t.y);
+        fails += !p6;
+
+        memset(twrites, 0, sizeof twrites);
+        treg[0xA3] = 0x99;
+        bool fu = ft6x36_init(&ti);
+        int wsum = 0; for (int i = 0; i < 256; ++i) wsum += twrites[i];
+        int oku = fu && !ti.configured && ti.chip == 0x99 && wsum == 0;
+        printf("%s unknown id 0x99: found (polled), no register writes (%d), as stock\n", oku ? "OK  " : "FAIL", wsum);
+        fails += !oku;
+
+        tsilent = 1; ntrst = 0;
+        bool fn = ft6x36_init(&ti);
+        int okn = !fn && ti.tries == 3 && ntrst == 9;
+        printf("%s no answer: not found after %d tries (%d reset edges)\n", okn ? "OK  " : "FAIL", ti.tries, ntrst);
+        fails += !okn;
+        tsilent = 0;
+    }
 
     printf(fails ? "FAILED\n" : "PASSED\n");
     return fails;
