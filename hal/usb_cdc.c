@@ -200,7 +200,7 @@ void PUMP_IRQHandler(void)
     char tmp[64];
     if (!tud_cdc_connected()) { s_open_at = 0; return; }
     if (!s_open_at) s_open_at = board_millis() | 1u;
-    if (board_millis() - s_open_at < 250u) {
+    if ((int32_t)(board_millis() - s_open_at) < 250) {     /* signed: s_open_at may be 1 ms ahead (| 1u) */
         while (tud_cdc_available()) tud_cdc_read(tmp, sizeof tmp);    /* echoes, line noise */
         return;
     }

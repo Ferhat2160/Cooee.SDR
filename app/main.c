@@ -1646,7 +1646,7 @@ int main(void)
 
     uint32_t rd = 0, last_report = 0, last_spec = 0, last_status = 0, last_touch = 0, last_input = 0, last_batt = 0;
     uint32_t last_activity = board_millis(), wf_skip = 0, pwr_down_at = 0;
-    bool lcd_off = false, pwr_prev = input_power_button();
+    bool lcd_off = false, pwr_prev = input_power_button(), pwr_down = false;
     touch_t tp = {0};
     button_t btn = {0}, btn_vol = {0}, btn_both = {0};
     static float buf[1024];
@@ -1786,7 +1786,7 @@ int main(void)
             int sm = (int)((s_st.smeter_dbm + 127.0f) / 94.0f * 30.0f);
             usb_cat_publish(s_set.freq_hz, TSM[s_set.mode], sm < 0 ? 0 : sm > 30 ? 30 : sm, s_set.volume * 4);
         }
-        if (now_ms - last_batt >= 5000 || !last_batt) {
+        if ((int32_t)(now_ms - last_batt) >= 5000 || !last_batt) {    /* signed: last_batt may be 1 ms ahead (| 1u) */
             last_batt = now_ms | 1u;
             static batt_avg_t avg;
             uint16_t raw = battery_adc_read();
@@ -1831,18 +1831,22 @@ int main(void)
             if (evb == BTN_LONG) do_action(ui_knob_button(3, UIB_LONG));
 
             /* power button PC13 (high = pressed): hold 1.5 s = save + power off (stock:
-             * long press until the display goes out); short press = display on/off */
+             * long press until the display goes out); short press = display on/off.
+             * The press time is kept as is, with a separate flag: it used to be stored
+             * as now_ms | 1 (non-zero), which on an even millisecond is 1 ms in the
+             * future, so now_ms - pwr_down_at wrapped to ~4e9 and a short press
+             * powered the radio off at once, about half the time. */
             bool pwr = input_power_button();
-            if (pwr && !pwr_prev) pwr_down_at = now_ms | 1u;
-            if (pwr && pwr_down_at && now_ms - pwr_down_at >= 1500u) {
+            if (pwr && !pwr_prev) { pwr_down = true; pwr_down_at = now_ms; }
+            if (pwr && pwr_down && now_ms - pwr_down_at >= 1500u) {
                 rtt_printf("power: off (settings saved first)\n");
                 save_settings("power off");
                 lcd_backlight(0); ili9488_sleep(true);
                 board_delay_ms(50);
                 board_power_off();
             }
-            if (!pwr && pwr_prev && pwr_down_at) {
-                lcd_off = !lcd_off; pwr_down_at = 0;
+            if (!pwr && pwr_prev && pwr_down) {
+                lcd_off = !lcd_off; pwr_down = false;
                 if (!lcd_off) { ui_splash_show(); splash = true; splash_at = now_ms; last_activity = now_ms; }
                 lcd_backlight(lcd_off ? 0 : s_set.bright_max);
             }
