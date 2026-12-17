@@ -155,6 +155,45 @@ int main(void)
                ok ? "OK  " : "FAIL", z, cx, nodata, want_nd);
         fails += !ok;
     }
+    {   /* DC reject: a low-frequency noise hump at the LO (as measured: ~15 dB at 0 Hz,
+         * ~3.5 dB at 1 kHz) and a weak tone inside it at +700 Hz */
+        static int16_t dq[SPEC_FFT_N * 2];
+        float cols[2][SPEC_COLS], one[SPEC_COLS];
+        memset(cols, 0, sizeof cols);
+        for (int pass = 0; pass < 2; ++pass) {
+            spec_fft_dc_reject(pass == 0);
+            srand(11);
+            double lpI = 0, lpQ = 0;
+            for (int fr = 0; fr < 40; ++fr) {
+                for (int k = 0; k < SPEC_FFT_N; ++k) {
+                    double nI = ((rand() % 2001) - 1000) / 1000.0, nQ = ((rand() % 2001) - 1000) / 1000.0;
+                    double wI = ((rand() % 2001) - 1000) / 1000.0, wQ = ((rand() % 2001) - 1000) / 1000.0;
+                    lpI += 0.012 * (wI - lpI); lpQ += 0.012 * (wQ - lpQ);         /* ~300 Hz corner */
+                    double ph = 2 * M_PI * 700.0 * (k + fr * SPEC_FFT_N) / 160000.0;
+                    double I = 0.002 * nI + 0.014 * lpI + 0.0015 * cos(ph), Q = 0.002 * nQ + 0.014 * lpQ + 0.0015 * sin(ph);
+                    dq[2 * k] = (int16_t)lround(Q * 32767); dq[2 * k + 1] = (int16_t)lround(I * 32767);
+                }
+                spec_fft_columns(dq, 0, 0, 4, 0.0f, one);
+                if (fr >= 20) for (int c = 0; c < SPEC_COLS; ++c) cols[pass][c] += one[c] / 20.0f;   /* mean dB */
+            }
+        }
+        spec_fft_dc_reject(1);
+        float hz = spec_fft_hz_per_col(4), fl[SPEC_COLS]; int nf = 0;
+        for (int c = 0; c < SPEC_COLS; ++c) if (abs(c - 240) > 60) fl[nf++] = cols[0][c];
+        for (int i = 1; i < nf; ++i) for (int j = i; j > 0 && fl[j - 1] > fl[j]; --j) { float t = fl[j]; fl[j] = fl[j - 1]; fl[j - 1] = t; }
+        float floor_db = fl[nf / 2];
+        int tc = 240 + (int)lroundf(700.0f / hz);
+        float worst = -99, raw0 = cols[1][240] - floor_db;
+        for (int c = 240 - (int)(2500 / hz); c <= 240 + (int)(2500 / hz); ++c)
+            if (abs(c - tc) > 3 && cols[0][c] - floor_db > worst) worst = cols[0][c] - floor_db;
+        float tone = cols[0][tc] - floor_db;
+        float tone_raw = cols[1][tc] - floor_db;
+        int dc_ok = raw0 > 10 && worst < 6 && tone > 15;      /* the tone alone is ~19 dB over the noise */
+        printf("%s DC reject: hump at the LO %.1f dB over the floor raw, highest within 2.5 kHz %.1f dB with reject, "
+               "tone at +700 Hz %.1f dB (raw %.1f)\n", dc_ok ? "OK  " : "FAIL", raw0, worst, tone, tone_raw);
+        fails += !dc_ok;
+        if (getenv("DCDBG")) for (int c = 200; c <= 280; c += 2) printf("  col %d (%+.0f Hz): raw %.1f rej %.1f\n", c, (c - 240) * hz, cols[1][c] - floor_db, cols[0][c] - floor_db);
+    }
     int hits_ok = screen_hit(400, 10) == HIT_CLOCK && screen_hit(300, 30) == HIT_SMETER &&
                   screen_hit(100, 100) == HIT_SPECTRUM && screen_hit(100, 250) == HIT_TEXT && screen_hit(100, 10) == HIT_NONE;
     printf("%s tap regions (clock / S-meter / spectrum / text)\n", hits_ok ? "OK  " : "FAIL");

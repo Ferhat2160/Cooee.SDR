@@ -122,6 +122,7 @@ void settings_sanitize(settings_t *s)
     if (s->haptic >= HAPTIC_COUNT) s->haptic = HAPTIC_OFF;
     if (s->cw_deep > 1) s->cw_deep = 0;
     if (s->rtty_deep > 1) s->rtty_deep = 0;
+    if (s->dc_show > 1) s->dc_show = 0;
     CLAMP(s->min_snr, -30, 30);
     CLAMP(s->rtty_baud_i, 0, 3); CLAMP(s->rtty_shift_i, 0, 5); CLAMP(s->rtty_rev, 0, 2);
     s->mycall[sizeof s->mycall - 1] = 0;

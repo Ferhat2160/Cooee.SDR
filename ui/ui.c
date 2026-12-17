@@ -117,6 +117,7 @@ typedef struct {
 
 #define F(field)  offsetof(settings_t, field)
 static const char *const ONOFF[] = { "Disable", "Enable" };
+static const char *const DCN[] = { "Enable", "Disable" };    /* VISUAL DC reject: settings dc_show 0 = on */
 static const char *const ANT[]   = { "50 Ohm", "Hi-Z" };
 static const char *const VBAT[]  = { "Standart", "Low" };
 static const char *const AGCN[]  = { "OFF", "FAST", "MEDIUM", "SLOW", "LONG" };
@@ -175,6 +176,7 @@ static const tile_t T_VISUAL[] = {
     { "Pan percent", T_INT,    1, F(pan_percent), 10, 90, 5, NULL, "", 0 },
     { "WTF delay",   T_INT,    1, F(wtf_delay), 0, 10, 1, NULL, "", 0 },
     { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
+    { "DC reject",   T_ENUM,   1, F(dc_show), 0, 1, 1, DCN, NULL, 0 },   /* the LO hump, scope only */
 };
 static const tile_t T_MODE[] = {
     { "USB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_USB },
@@ -1183,7 +1185,7 @@ static ui_action_t tap_menu(int x, int y)
     case T_TOGGLE: tset(ti, !tget(ti)); break;
     case T_ENUM:
         if (ti->off == F(haptic) || ti->off == F(fft_color) || ti->off == F(rtty_baud_i) || ti->off == F(rtty_shift_i) ||
-            ti->off == F(rtty_rev) || ti->off == F(lna_gr))
+            ti->off == F(rtty_rev) || ti->off == F(lna_gr) || ti->off == F(dc_show))
             tset(ti, (tget(ti) + 1) % (ti->mx + 1));     /* steps, wraps */
         break;
     case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */

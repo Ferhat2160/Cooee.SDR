@@ -90,6 +90,8 @@ typedef struct {
     uint8_t  haptic;               /* HAPTIC_*: feedback for a tap on a button (default off) */
     uint8_t  cw_deep;              /* 1: the CW decoder is CW-DEEP (DeepCW neural model), 0: classic */
     uint8_t  rtty_deep;            /* 1: the RTTY decoder is RTTY-DEEP (tools/rtty_nn neural model), 0: classic */
+    uint8_t  dc_show;              /* VISUAL "DC reject": 0 = On (the default; older records hold 0 in this
+                                    * byte, which was trailing padding), 1 = Off (the LO hump shown raw) */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

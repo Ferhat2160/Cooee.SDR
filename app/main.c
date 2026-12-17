@@ -1729,6 +1729,7 @@ int main(void)
         /* panorama (~10 fps; "WTF delay" skips waterfall rows) */
         if (s_snap_ready) {
             static float cols[SPEC_COLS];
+            spec_fft_dc_reject(!s_set.dc_show);
             spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, s_spec_off_hz, cols);
             spec_to_dbm(cols);
             s_snap_ready = false;

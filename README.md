@@ -37,7 +37,9 @@ on air. `docs/ROADMAP.md` has the full status.
 
 ### Display and controls
 - Stock-style screen: indicator row, S-meter with SNR, large frequency, spectrum with
-  frequency scale, waterfall and three decoder lines.
+  frequency scale, waterfall and three decoder lines. VISUAL > DC reject (on by
+  default) removes the tuner's noise hump at the centre of the scope at 1x (the LO);
+  a signal there still shows. The scope only: the audio is unaffected.
 - Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
   preset for NAVTEX and radiofax), a keypad for direct frequency entry, and in HARD a
   Set Clock screen (arrows to set UTC), a Set Grid screen (arrows to set your

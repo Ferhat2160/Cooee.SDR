@@ -14,4 +14,13 @@ void  spec_fft_init(void);
 /* iq: SPEC_FFT_N stereo int16 frames as delivered by the SAI (L=Q, R=I). */
 void  spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, int zoom, float centre_hz, float *col_db);
 float spec_fft_hz_per_col(int zoom);
+/* DC reject (display only): the tuner's low-frequency noise makes a hump around the
+ * LO, ~15 dB at 0 Hz, 3.5 dB at +-1 kHz (bench 2026-12-17). On: the scope learns the
+ * hump (slow average, ~1.6 s at 10 frames/s) within +-SPEC_DC_BINS of the LO and
+ * removes its excess over the floor at 2.6-4.4 kHz, at most SPEC_DC_MAX_DB, so the
+ * floor is level. The hump is symmetric, so each offset takes the lower of the two
+ * mirror bins: a signal on one side is not learned as hump and still shows. Off: raw. */
+#define SPEC_DC_BINS   32                 /* +-2.5 kHz */
+#define SPEC_DC_MAX_DB 20.0f
+void  spec_fft_dc_reject(int on);
 #endif
