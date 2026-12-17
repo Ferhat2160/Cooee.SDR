@@ -43,8 +43,9 @@ on air. `docs/ROADMAP.md` has the full status.
 - Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
   preset for NAVTEX and radiofax), a keypad for direct frequency entry, and in HARD a
   Set Clock screen (arrows to set UTC), a Set Grid screen (arrows to set your
-  6-character Maidenhead locator) and Haptic (tap feedback: off, click, screen flash
-  or both).
+  6-character Maidenhead locator), Haptic (tap feedback: off, click, screen flash
+  or both) and HW Status (the hardware, with DSP load, memory, battery and uptime,
+  updated every second).
 - Touch and knob controls follow the stock manual, except on the spectrum: tap the
   spectrum or waterfall to tune there (to the nearest kHz), and hold it for 2 s to step
   the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings.

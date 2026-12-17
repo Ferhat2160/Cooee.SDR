@@ -216,7 +216,7 @@ int main(void)
     CHECK(S.haptic == HAPTIC_OFF, "Haptic default off");
     static const uint8_t HS[] = { HAPTIC_AUDIO, HAPTIC_FLASH, HAPTIC_BOTH, HAPTIC_OFF };
     for (int i = 0; i < 4; ++i) { tapxy(8 + 94 + 40, 70 + 22 + 2 * 56 + 25); CHECK(S.haptic == HS[i], "Haptic step %d: %d", i, S.haptic); }
-    ui_take_haptic(); tapxy(8 + 4 * 94 + 40, 70 + 22 + 2 * 56 + 25);   /* no tile there */
+    ui_take_haptic(); tapxy(8 + 90 + 2, 70 + 22 + 25);                 /* the gap between two tiles */
     CHECK(!ui_take_haptic(), "no haptic for a tap on nothing");
     tapxy(8 + 40, 70 + 22 + 25); CHECK(ui_take_haptic(), "haptic for a tile");
     tapxy(8 + 40, 70 + 22 + 25);                                        /* EN1 reverse back off */
@@ -228,6 +228,26 @@ int main(void)
         while (S.lna_gr != 2) tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
         ppm("hard_lna_auto");
         while (S.lna_gr != l0) tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+    }
+    /* HARD > HW Status: the last tile opens a screen the application fills; a tap goes back */
+    {
+        static ui_hw_t hw;
+        const char *const LV[2][UI_HW_ROWS] = {
+            { "Firmware 63734ba", "MCU      STM32H743 rev V", "CPU      480 MHz", "Flash    2048 KB", "SRAM     1 MB",
+              "Tuner    MSI001", "Codec    NAU88C22", "Display  ILI9488, FT6336U", "Ref osc  TCXO 22 MHz" },
+            { "DSP load 29.5 %", "Heap     1 of 346 KB", "Stack    4.8 of 16.7 KB", "FW size  821 of 1024 KB", "I/Q      160 kHz, 78/s",
+              "Audio    0 underruns", "Battery  4.10 V, 92 %", "USB      audio on", "Uptime   1h 02m 03s" } };
+        for (int c = 0; c < 2; ++c) for (int r = 0; r < UI_HW_ROWS; ++r) snprintf(hw.line[c][r], sizeof hw.line[c][r], "%s", LV[c][r]);
+        ui_hw_attach(&hw);
+        CHECK(!ui_hw_shown(), "HW Status not on show in HARD");
+        tapxy(8 + 4 * 94 + 40, 70 + 22 + 2 * 56 + 25);
+        CHECK(ui_hw_shown() && ui_in_menu(), "HW Status tile opens its screen");
+        ui_hw_updated(); ui_draw();
+        ppm("hw_status");
+        snprintf(hw.line[1][0], sizeof hw.line[1][0], "DSP load 31.0 %%"); ui_hw_updated(); ui_draw();
+        tapxy(240, 180);
+        CHECK(!ui_hw_shown() && ui_in_menu(), "a tap goes back to HARD");
+        ui_hw_attach(NULL);
     }
     /* HARD > Set Grid: the GRID screen; six characters with arrows above / below */
     {

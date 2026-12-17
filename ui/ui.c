@@ -49,7 +49,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID } view_t;
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID, V_HW } view_t;
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
@@ -130,6 +130,7 @@ static const char *const REVN[] = { "Disable", "Enable", "Auto" };   /* also LNA
 
 #define ACT_CLOCK 1000                   /* T_ACTION in the UI only: open the CLOCK screen */
 #define ACT_GRID  1001                   /* T_ACTION in the UI only: open the GRID screen */
+#define ACT_HW    1002                   /* T_ACTION in the UI only: open the HW STATUS screen */
 static const char *const HAPN[] = { "Off", "Audio", "Flash", "Both" };
 static const tile_t T_HARD[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
@@ -146,6 +147,7 @@ static const tile_t T_HARD[] = {
     { "Haptic",      T_ENUM,   1, F(haptic), 0, HAPTIC_COUNT - 1, 1, HAPN, NULL, 0 },   /* a tap steps through */
     { "Set Clock",   T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_CLOCK },
     { "Set Grid",    T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_GRID },
+    { "HW Status",   T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_HW },
 };
 static const tile_t T_AUDIO[] = {
     { "NB",          T_TOGGLE, 1, F(nb_on), 0, 1, 1, ONOFF, NULL, 0 },
@@ -568,6 +570,35 @@ static void draw_grid_field(int f)
     char t[2] = { (char)(GRD_C0[f] + s_grid[f]), 0 };
     gfx_text(x + (GRD_W - gfx_text_width(&font_big, t)) / 2, CLK_V_Y + (CLK_V_H - font_big.h) / 2, &font_big, t, FREQ_C, BG);
 }
+/* ---------------------------------------------------------------- HW STATUS */
+static const ui_hw_t *s_hw;
+static bool s_hw_dirty;
+void ui_hw_attach(const ui_hw_t *hw) { s_hw = hw; }
+bool ui_hw_shown(void) { return s_view == V_HW; }
+void ui_hw_updated(void) { s_hw_dirty = true; }
+#define HW_Y0  (CONT_Y + 24)
+#define HW_DY  19
+static void draw_hw_lines(void)
+{
+    s_hw_dirty = false;
+    if (!s_hw) return;
+    for (int c = 0; c < 2; ++c)
+        for (int r = 0; r < UI_HW_ROWS; ++r) {
+            const char *t = s_hw->line[c][r];
+            int x = c ? 248 : 8, y = HW_Y0 + r * HW_DY, n = (int)strnlen(t, UI_HW_CHARS);
+            char lab[10]; int nl = n < 9 ? n : 9;
+            memcpy(lab, t, (size_t)nl); lab[nl] = 0;
+            gfx_text_field(x, y, &font_small, lab, 9, TILE_LBL, BG);
+            gfx_text_field(x + 9 * font_small.w, y, &font_small, n > 9 ? t + 9 : "", UI_HW_CHARS - 9, FG, BG);
+        }
+}
+static void draw_hw(void)
+{
+    title("HW STATUS  (tap to go back)");
+    gfx_fill(240, HW_Y0, 1, UI_HW_ROWS * HW_DY - 3, GRID);
+    draw_hw_lines();
+}
+
 static void draw_grid(void)
 {
     title("SET GRID (MAIDENHEAD LOCATOR)");
@@ -1024,7 +1055,7 @@ static void draw_buttons(void)
     snprintf(b, sizeof b, "%d%d", (int)s_view, S->nr_on);
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
-        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK || s_view == V_GRID)) || (i == 1 && s_view == V_AUDIO) ||
+        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK || s_view == V_GRID || s_view == V_HW)) || (i == 1 && s_view == V_AUDIO) ||
                   (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && (s_view == V_MODE || s_view == V_DECODER || s_view == V_SONDE)) || (i == 5 && s_view == V_BAND);
         int x = i * BTN_W;
         gfx_fill(x + 1, BTN_Y, BTN_W - 2, BTN_H, on ? BTN_ON : BTN_BG);
@@ -1038,6 +1069,7 @@ static void draw_buttons(void)
 static void draw_content(void)
 {
     if (s_view == V_MAIN) { draw_main_content(s_content_dirty); s_content_dirty = false; return; }
+    if (s_view == V_HW && s_hw_dirty && !s_content_dirty) { draw_hw_lines(); return; }
     if (!s_content_dirty) return;
     s_content_dirty = false;
     switch (s_view) {
@@ -1047,6 +1079,7 @@ static void draw_content(void)
     case V_MODE:   title("SELECT MODE"); break;
     case V_CLOCK:  draw_clock(); return;
     case V_GRID:   draw_grid(); return;
+    case V_HW:     draw_hw(); return;
     case V_BAND: {
         char t[32]; snprintf(t, sizeof t, "BAND PAGE %d OF %d", s_band_page + 1, (int)(SET_NMEM / 10));
         title(t);
@@ -1197,6 +1230,7 @@ static ui_action_t tap_menu(int x, int y)
     case T_ACTION:
         if (ti->act == ACT_CLOCK) { go(V_CLOCK); return a; }
         if (ti->act == ACT_GRID) { go(V_GRID); return a; }
+        if (ti->act == ACT_HW) { go(V_HW); return a; }
         break;
     default: break;
     }
@@ -1297,6 +1331,7 @@ static ui_action_t tap(int x, int y)
     case V_KEYPAD: return tap_keypad(x, y);
     case V_CLOCK: return tap_clock(x, y);
     case V_GRID:  return tap_grid(x, y);
+    case V_HW:    if (y >= CONT_Y && y < BTN_Y) { s_haptic = true; s_view = V_HARD; s_sel = -1; s_content_dirty = true; } return a;
     case V_DECODER:
         for (int k = 0; k < NSLOT; ++k) {
             int bx, by, bw, bh; dec_rect(k, &bx, &by, &bw, &bh);

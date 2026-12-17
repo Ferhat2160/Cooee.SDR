@@ -44,6 +44,15 @@ typedef struct {                   /* live values the UI shows (owned by the app
     char     rds_rt[65];           /* WFM: RDS RadioText */
 } ui_status_t;
 
+/* HARD > HW Status: the application fills these while ui_hw_shown(), then calls
+ * ui_hw_updated(). Each line is a 9-character label, then its value (up to 16). */
+#define UI_HW_ROWS  9
+#define UI_HW_CHARS 25
+typedef struct { char line[2][UI_HW_ROWS][UI_HW_CHARS + 1]; } ui_hw_t;   /* [0] hardware, [1] usage */
+void ui_hw_attach(const ui_hw_t *hw);      /* app-owned, kept */
+bool ui_hw_shown(void);
+void ui_hw_updated(void);
+
 typedef enum {
     UIA_NONE = 0,
     UIA_SAVE_MEM,                  /* arg = cell */

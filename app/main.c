@@ -60,6 +60,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <malloc.h>
 
@@ -99,6 +100,16 @@ __attribute__((section(".axisram"))) static spec_t s_spec;
 
 /* stats */
 static volatile uint32_t s_isr_cycles, s_isr_blocks;
+/* HARD > HW Status: the lines on show and what they are computed from (AXI SRAM:
+ * DTCM is full; NOLOAD, so cleared at boot) */
+typedef struct {
+    ui_hw_t  hw;
+    uint32_t blk, cyc, at;           /* ISR counters and time at the last fill */
+    float    load;                   /* DSP (I/Q interrupt) load %, < 0 unknown */
+    bool     shown, touch_ok;
+    uint8_t  touch_chip;
+} hwv_t;
+__attribute__((section(".axisram"))) static hwv_t s_hwv;
 static volatile float    s_iq_peak;
 typedef struct { int32_t mn[2], mx[2]; int64_t sum[2]; uint64_t sq[2]; uint32_t n, full; } iqstat_t;
 static iqstat_t s_iqs = { { 32767, 32767 }, { -32768, -32768 }, { 0, 0 }, { 0, 0 }, 0, 0 };
@@ -1535,6 +1546,66 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                     s_set.mix_gr ? "on" : "off", s_set.preamp ? "on" : "off", s_set.att_db);
 }
 
+/* HARD > HW Status: fill the lines (once a second while on show) */
+extern uint32_t _sidata, _sdata, _edata;
+/* one HW Status line, cut to the width on show */
+static void hwl(char *d, const char *fmt, ...)
+{
+    char t[64];
+    va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof t, fmt, ap); va_end(ap);
+    size_t n = strnlen(t, UI_HW_CHARS);
+    memcpy(d, t, n); d[n] = 0;
+}
+static void hw_fill(uint32_t now)
+{
+    ui_hw_t *h = &s_hwv.hw;
+    char (*L)[UI_HW_CHARS + 1] = h->line[0], (*R)[UI_HW_CHARS + 1] = h->line[1];
+    /* DSP load and I/Q block rate since the last fill (the 5 s log report zeroes the
+     * counters: then keep the last value) */
+    uint32_t blk = s_isr_blocks, cyc = s_isr_cycles, dt = now - s_hwv.at;
+    uint32_t rate = 0;
+    if (s_hwv.shown && blk > s_hwv.blk && cyc >= s_hwv.cyc && dt) {
+        s_hwv.load = (float)(cyc - s_hwv.cyc) / (float)(blk - s_hwv.blk)
+                   / ((float)clock_cpu_hz() * SAI_FRAMES / HAL_SAI_FS_HZ) * 100.0f;
+        rate = (blk - s_hwv.blk) * 1000u / dt;
+    }
+    s_hwv.blk = blk; s_hwv.cyc = cyc; s_hwv.at = now;
+
+    uint32_t rev = DBGMCU->IDCODE >> 16;
+    unsigned flash_kb = *(const volatile uint16_t *)FLASHSIZE_BASE;
+    uint32_t img = (uint32_t)((uintptr_t)&_sidata - 0x08000000u) + (uint32_t)((uintptr_t)&_edata - (uintptr_t)&_sdata);
+    hwl(L[0], "Firmware %.16s", FW_GIT_REV);
+    hwl(L[1], "MCU      STM32H743 rev %s", rev == 0x2003 ? "V" : rev == 0x1003 ? "Y" : "?");
+    hwl(L[2], "CPU      %lu MHz", (unsigned long)(clock_cpu_hz() / 1000000u));
+    hwl(L[3], "Flash    %u KB", flash_kb);
+    hwl(L[4], "SRAM     1 MB");
+    hwl(L[5], "Tuner    MSI001");
+    hwl(L[6], "Codec    NAU88C22");
+    uint8_t tc = s_hwv.touch_chip;
+    if (!s_hwv.touch_ok) hwl(L[7], "Display  ILI9488, no touch");
+    else if (tc == 0x64 || tc == 0x36 || tc == 0x06) hwl(L[7], "Display  ILI9488, %s", tc == 0x64 ? "FT6336U" : tc == 0x36 ? "FT6236" : "FT6206");
+    else hwl(L[7], "Display  ILI9488, id %02x", tc);
+    hwl(L[8], "Ref osc  %s", clock_failures() ? "HSI (TCXO fail)" : "TCXO 22 MHz");
+
+    struct mallinfo mi = mallinfo();
+    unsigned long hu = (unsigned long)mi.uordblks, hf = (unsigned long)(mi.fordblks + heap_unclaimed());
+    if (s_hwv.load >= 0) hwl(R[0], "DSP load %.1f %%", (double)s_hwv.load);
+    else hwl(R[0], "DSP load ...");
+    hwl(R[1], "Heap     %lu of %lu KB", (hu + 1023) / 1024, (hu + hf) / 1024);
+    hwl(R[2], "Stack    %.1f of %.1f KB", (double)fault_stack_used() / 1024.0, (double)fault_stack_size() / 1024.0);
+    hwl(R[3], "FW size  %lu of 1024 KB", (unsigned long)((img + 1023) / 1024));
+    if (rate) hwl(R[4], "I/Q      %lu kHz, %lu/s", (unsigned long)(HAL_SAI_FS_HZ / 1000u), (unsigned long)rate);
+    else hwl(R[4], "I/Q      %lu kHz", (unsigned long)(HAL_SAI_FS_HZ / 1000u));
+    hwl(R[5], "Audio    %lu underruns", (unsigned long)s_aout.underruns);
+    if (s_st.batt_mv) hwl(R[6], "Battery  %lu.%02lu V, %d %%", (unsigned long)(s_st.batt_mv / 1000u),
+                               (unsigned long)(s_st.batt_mv % 1000u / 10u), s_st.batt_pct < 0 ? 0 : s_st.batt_pct);
+    else hwl(R[6], "Battery  ?");
+    uint32_t iu, io, au, ao; bool ion, aon; usb_audio_stats(&iu, &io, &au, &ao, &ion, &aon);
+    hwl(R[7], "USB      audio %s", !s_set.usb_audio ? "off" : (ion || aon) ? "on" : "idle");
+    uint32_t up = now / 1000u;
+    hwl(R[8], "Uptime   %luh %02lum %02lus", (unsigned long)(up / 3600u), (unsigned long)(up / 60u % 60u), (unsigned long)(up % 60u));
+}
+
 int main(void)
 {
     dfu_boot_check();                 /* stock: volume-encoder button held at power-on -> USB DFU */
@@ -1642,6 +1713,9 @@ int main(void)
     s_st.now_ms = board_millis();
     s_st.utc_ms = utc_now_ms();
     ui_init(&s_set, &s_st, &s_spec);
+    memset(&s_hwv, 0, sizeof s_hwv);
+    s_hwv.touch_ok = tid; s_hwv.touch_chip = ti.chip; s_hwv.load = -1.0f;
+    ui_hw_attach(&s_hwv.hw);
     clock_warning(s_set.decoder);                    /* ui_init() cleared what start_decoder() put up */
 
     uint32_t rd = 0, last_report = 0, last_spec = 0, last_status = 0, last_touch = 0, last_input = 0, last_batt = 0;
@@ -1908,6 +1982,11 @@ int main(void)
         if (mirror_poll()) {              /* the PC needs the whole screen: bring the panel up to date, */
             ui_draw();                    /* then redraw for the PC only (the panel does not flash) */
             gfx_mirror_only(true); ui_full_redraw(); gfx_mirror_only(false);
+        }
+        {   /* HW Status: fill at once when opened, then every second */
+            bool sh = ui_hw_shown();
+            if (sh && (!s_hwv.shown || now_ms - s_hwv.at >= 1000u)) { hw_fill(now_ms); ui_hw_updated(); }
+            s_hwv.shown = sh;
         }
         ui_draw();
 
