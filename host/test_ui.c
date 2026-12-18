@@ -122,29 +122,33 @@ int main(void)
         tapxy(360, 290); ui_draw(); ppm("main_rtty_info");
         S.decoder = d0; ST.dec_info[0] = 0; tapxy(360, 290);
     }
-    tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM, "MODE: WFM tile");
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+    tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM && !ui_in_menu(), "MODE: WFM tile, back to the main screen");
+    const int MX = 360, MY = 290;                            /* the MODE button */
+    const int dx = 8 + 2 * 94 + 40, dy = 70 + 22 + 56 + 25;  /* MODE > Decoder tile */
+    #define DECSCR() do { tapxy(MX, MY); tapxy(dx, dy); } while (0)
+    DECSCR();
     CHECK(S.decoder == DEC_FT8 && ui_in_menu(), "Decoder tile opens the decoder choice, no change"); ppm("decoders");
     tapxy(10 + 1 * 116 + 55, 70 + 24 + 3 * 42 + 20);         /* row 4, column 2: slot 13 = WEFAX (HORUS is on SONDE) */
-    CHECK(S.decoder == DEC_WEFAX, "decoder button selects directly (%d)", S.decoder);
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);               /* back on MODE: open it again */
-    ui_encoders(0, 1); CHECK(S.decoder == DEC_M17, "volume knob steps to the next decoder");
-    tapxy(10 + 55, 70 + 24 + 20); CHECK(S.decoder == DEC_OFF, "None");
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);               /* Decoder: the choice screen */
+    CHECK(S.decoder == DEC_WEFAX && !ui_in_menu(), "decoder button selects directly, back to the main screen (%d)", S.decoder);
+    DECSCR();
+    ui_encoders(0, 1); CHECK(S.decoder == DEC_M17 && ui_in_menu(), "volume knob steps to the next decoder, stays");
+    tapxy(10 + 55, 70 + 24 + 20); CHECK(S.decoder == DEC_OFF && !ui_in_menu(), "None");
+    DECSCR();                                                /* Decoder: the choice screen */
     tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* row 2, column 3: SONDE -> the type screen */
     CHECK(S.decoder == DEC_OFF && ui_in_menu(), "SONDE opens the radiosonde screen, no change yet"); ppm("sondes");
     tapxy(10 + 3 * 116 + 55, 70 + 24 + 20);                  /* Back */
+    CHECK(ui_in_menu(), "Back: the decoder screen");
     tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* SONDE again */
     tapxy(10 + 116 + 55, 70 + 24 + 20);                      /* iMet-4 */
-    CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_IMET4, "iMet-4 chosen (%d %d)", S.decoder, S.sonde_type);
-    ui_draw(); ppm("mode_imet");
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
+    CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_IMET4 && !ui_in_menu(), "iMet-4 chosen (%d %d)", S.decoder, S.sonde_type);
+    tapxy(MX, MY); ui_draw(); ppm("mode_imet");
+    tapxy(dx, dy); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
     ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_C50, "knob steps to C50");
     tapxy(10 + 55, 70 + 24 + 20); CHECK(S.sonde_type == SONDE_RS41, "RS41");
     /* HORUS: on the SONDE screen, not the decoder screen */
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
-    tapxy(8 + 3 * 94 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_HORUS && ui_in_menu(), "HORUS on the SONDE screen (%d)", S.decoder);
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); ppm("decoders_horus");  /* SONDE lit for HORUS */
+    DECSCR(); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
+    tapxy(8 + 3 * 94 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_HORUS && !ui_in_menu(), "HORUS on the SONDE screen (%d)", S.decoder);
+    DECSCR(); ppm("decoders_horus");                         /* SONDE lit for HORUS */
     ui_encoders(0, 1); CHECK(S.decoder == DEC_APRS, "knob from SONDE/HORUS: APRS, no HORUS button (%d)", S.decoder);
     ui_encoders(0, -1); CHECK(S.decoder == DEC_SONDE, "knob back: SONDE (%d)", S.decoder);
     tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* SONDE screen */
@@ -153,44 +157,46 @@ int main(void)
     ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "and on to RS41");
     tapxy(8 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "RS41 again");
     {   /* CW button: selects CW as it was; a tap while CW is the decoder swaps CW / CW-DEEP */
-        const int dx = 8 + 2 * 94 + 40, dy = 70 + 22 + 56 + 25, cx = 10 + 116 + 55, cy = 70 + 24 + 20;
+        const int cx = 10 + 116 + 55, cy = 70 + 24 + 20;
         S.cw_deep = 0;
-        tapxy(dx, dy); tapxy(cx, cy);
+        DECSCR(); tapxy(cx, cy);
         CHECK(S.decoder == DEC_CW && !S.cw_deep, "CW selects classic CW (%d %d)", S.decoder, S.cw_deep);
-        tapxy(dx, dy); tapxy(cx, cy);
+        DECSCR(); tapxy(cx, cy);
         CHECK(S.decoder == DEC_CW && S.cw_deep, "CW again: CW-DEEP");
-        ui_draw(); ppm("mode_cwdeep");
+        tapxy(MX, MY); ui_draw(); ppm("mode_cwdeep");
         tapxy(dx, dy); ppm("decoders_cwdeep"); tapxy(10 + 2 * 116 + 55, 70 + 24 + 20);   /* RTTY */
         CHECK(S.decoder == DEC_RTTY && S.cw_deep, "RTTY keeps the CW variant");
-        tapxy(dx, dy); tapxy(cx, cy);
+        DECSCR(); tapxy(cx, cy);
         CHECK(S.decoder == DEC_CW && S.cw_deep, "CW from another decoder: CW-DEEP as last");
-        tapxy(dx, dy); tapxy(cx, cy);
+        DECSCR(); tapxy(cx, cy);
         CHECK(S.decoder == DEC_CW && !S.cw_deep, "and back to CW");
         /* RTTY the same way: RTTY, RTTY-DEEP, back */
         const int rx_ = 10 + 2 * 116 + 55;
         S.rtty_deep = 0;
-        tapxy(dx, dy); tapxy(rx_, cy);
+        DECSCR(); tapxy(rx_, cy);
         CHECK(S.decoder == DEC_RTTY && !S.rtty_deep, "RTTY selects classic RTTY");
-        tapxy(dx, dy); tapxy(rx_, cy);
+        DECSCR(); tapxy(rx_, cy);
         CHECK(S.decoder == DEC_RTTY && S.rtty_deep, "RTTY again: RTTY-DEEP");
-        ui_draw(); ppm("mode_rttydeep");
+        tapxy(MX, MY); ui_draw(); ppm("mode_rttydeep");
         tapxy(dx, dy); ppm("decoders_rttydeep"); tapxy(cx, cy);
         CHECK(S.decoder == DEC_CW && S.rtty_deep && !S.cw_deep, "CW keeps the RTTY variant");
-        tapxy(dx, dy); tapxy(rx_, cy);
+        DECSCR(); tapxy(rx_, cy);
         CHECK(S.decoder == DEC_RTTY && S.rtty_deep, "RTTY from another decoder: RTTY-DEEP as last");
-        tapxy(dx, dy); tapxy(rx_, cy);
+        DECSCR(); tapxy(rx_, cy);
         CHECK(S.decoder == DEC_RTTY && !S.rtty_deep, "and back to RTTY");
     }
+    #undef DECSCR
     S.decoder = DEC_FT4;
     {   /* AM tile: first tap selects AM (broadcast preset), taps in AM swap the presets */
         const int ax = 8 + 2 * 94 + 40, ay = 70 + 22 + 25;
-        tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile: AM BC (0..6000)");
-        tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 0 && S.bw_lo[DM_AM] == AM_HAM_LO && S.bw_hi[DM_AM] == AM_HAM_HI,
-                             "AM tile again: amateur AM (100..3000)");
-        tapxy(ax, ay); CHECK(S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile again: back to AM BC");
-        ppm("mode_ambc");
+        tapxy(MX, MY); tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI && !ui_in_menu(),
+                                            "AM tile: AM BC (0..6000), back to the main screen");
+        tapxy(MX, MY); tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 0 && S.bw_lo[DM_AM] == AM_HAM_LO && S.bw_hi[DM_AM] == AM_HAM_HI,
+                                            "AM tile again: amateur AM (100..3000)");
+        tapxy(MX, MY); tapxy(ax, ay); CHECK(S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile again: back to AM BC");
+        tapxy(MX, MY); ppm("mode_ambc");
         ui_knob_button(2, UIB_SHORT); ui_full_redraw(); ppm("main_ambc");
-        tapxy(360, 290);                                    /* MODE menu again for the checks below */
+        tapxy(MX, MY);                                      /* MODE menu again for the checks below */
         S.mode = DM_WFM;
     }
     ui_knob_button(2, UIB_SHORT); CHECK(!ui_in_menu(), "knob press leaves menu");
@@ -199,6 +205,13 @@ int main(void)
     CHECK(a.kind == UIA_SAVE_MEM && a.arg == 2, "long press saves M3 (%d %ld)", a.kind, (long)a.arg);
     ui_encoders(1, 0); ui_draw(); ppm("band2");
     tapxy(440, 290);
+    {   /* a tap on a stored memory recalls it and returns to the main screen */
+        uint8_t u = S.mem[2].used; S.mem[2].used = 1;
+        tapxy(440, 290);
+        a = tapxy(8 + 2 * 94 + 40, 70 + 22 + 25);
+        CHECK(a.kind == UIA_RECALL_MEM && a.arg == 2 && !ui_in_menu(), "tap recalls M3, back to the main screen");
+        S.mem[2].used = u;
+    }
     a = holdxy(40, 290); CHECK(a.kind == UIA_NONE && !ui_in_menu(), "long HARD does nothing now");
     /* HARD > Set Clock: the CLOCK screen; arrows above / below each field */
     tapxy(40, 290);

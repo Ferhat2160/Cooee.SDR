@@ -308,7 +308,7 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
 - MODE menu "Decoder" tile opens SELECT DECODER: one button each for None, CW, RTTY,
   FT8, FT4, WSPR, SONDE, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
-  chooses and returns to MODE (the volume knob steps through them there); SONDE opens a
+  chooses and returns to the main screen (the volume knob steps through them there); SONDE opens a
   second screen, SELECT RADIOSONDE: RS41, iMet-4, C50 and HORUS (amateur balloons; the
   SONDE button is lit for it too); a tap on CW while CW is
   the decoder switches between CW and CW-DEEP (the button and the Decoder tile show which),

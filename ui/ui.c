@@ -1258,6 +1258,11 @@ static void retile(int old, int now)
     if (now >= 0) draw_tile(s_view, now);
 }
 
+static void to_main(void)                        /* a mode, decoder or memory chosen: back to the main screen */
+{
+    s_view = V_MAIN; s_sel = -1; s_flt_focus = false; s_content_dirty = true;
+}
+
 static ui_action_t tap_menu(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
@@ -1278,8 +1283,8 @@ static ui_action_t tap_menu(int x, int y)
     case T_MODESEL: {
         if (ti->act == DM_AM && S->mode == DM_AM) settings_am_toggle(S);   /* AM <-> AM BC */
         S->mode = (uint8_t)ti->act;
-        s_content_dirty = true;                  /* active bars on several tiles */
-        break; }
+        to_main();
+        return a; }
     case T_ACTION:
         if (ti->act == ACT_CLOCK) { go(V_CLOCK); return a; }
         if (ti->act == ACT_GRID) { go(V_GRID); return a; }
@@ -1289,13 +1294,6 @@ static ui_action_t tap_menu(int x, int y)
     }
     retile(old, i);
     return a;
-}
-
-static void back_to_mode(void)                   /* from the decoder screens: MODE, its Decoder tile selected */
-{
-    s_view = V_MODE; s_content_dirty = true;
-    int n; const tile_t *t = tiles(V_MODE, &n);
-    for (int k = 0; k < n; ++k) if (t[k].kind == T_DECODER) s_sel = k;
 }
 
 static ui_action_t tap_keypad(int x, int y)
@@ -1383,7 +1381,7 @@ static ui_action_t tap(int x, int y)
     case V_BAND: {
         int i = hit_tile(x, y, 10);
         if (i >= 0) s_haptic = true;
-        if (i >= 0 && S->mem[s_band_page * 10 + i].used) { a.kind = UIA_RECALL_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; }
+        if (i >= 0 && S->mem[s_band_page * 10 + i].used) { a.kind = UIA_RECALL_MEM; a.arg = s_band_page * 10 + i; to_main(); }
         return a; }
     case V_KEYPAD: return tap_keypad(x, y);
     case V_CLOCK: return tap_clock(x, y);
@@ -1399,7 +1397,7 @@ static ui_action_t tap(int x, int y)
             if (i == DEC_CW && S->decoder == DEC_CW) S->cw_deep ^= 1;                    /* CW <-> CW-DEEP */
             if (i == DEC_RTTY && S->decoder == DEC_RTTY) S->rtty_deep ^= 1;              /* RTTY <-> RTTY-DEEP */
             S->decoder = (uint8_t)i;
-            back_to_mode();
+            to_main();
             break;
         }
         return a;
@@ -1411,7 +1409,7 @@ static ui_action_t tap(int x, int y)
             if (i == SONDE_BACK) { s_view = V_DECODER; s_content_dirty = true; break; }
             if (i == SB_HORUS) S->decoder = DEC_HORUS;
             else { S->decoder = DEC_SONDE; S->sonde_type = (uint8_t)i; }
-            back_to_mode();
+            to_main();
             break;
         }
         return a;
