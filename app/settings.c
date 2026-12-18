@@ -101,7 +101,7 @@ void settings_sanitize(settings_t *s)
     if (s->am_alt_hi <= s->am_alt_lo + 50) s->am_alt_hi = (int16_t)(s->am_alt_lo + 50);
     s->enc1_rev &= 1; s->enc2_rev &= 1; s->vbat_low &= 1; s->ant_hiz &= 1; s->preamp &= 1;
     CLAMP(s->att_db, 0, 30);
-    CLAMP(s->rf_gain, 0, 59);
+    CLAMP(s->rf_gain, 0, 60);                         /* 60 = AGC */
     CLAMP(s->lna_gr, 0, 2); s->mix_gr &= 1; s->usb_audio &= 1;
     CLAMP(s->fcorr_hz, -20000, 20000);
     if (s->agc_mode >= AGC_COUNT) s->agc_mode = AGC_MEDIUM;

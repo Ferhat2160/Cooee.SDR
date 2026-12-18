@@ -7,7 +7,7 @@ const char CONSOLE_HELP[] =
     "  help     this list\r\n"
     "  ver      firmware version\r\n"
     "  dfu      restart into the STM32 USB DFU bootloader (for dfu-util)\r\n"
-    "  gain N   tuner IF gain, 0..59 dB (stock default 40)\r\n"
+    "  gain N   tuner IF gain, 0..59 dB (stock default 40); 60 = AGC\r\n"
     "  att N    front-end attenuator, 0..31 dB\r\n"
     "  lna on|off|auto  tuner LNA gain reduction (auto: on 1.8-4.5 MHz, against\r\n"
     "                medium-wave mixing on 160/80 m without the HF board)\r\n"
@@ -199,7 +199,7 @@ static cmd_t parse(cline_t *c)
         if (eq(w, "usbaudio")) return CMD_USBAUDIO;
     }
     static const struct { const char *name; cmd_t cmd; int32_t lo, hi; bool onoff; } T[] = {
-        { "gain", CMD_GAIN, 0, 59, false }, { "att", CMD_ATT, 0, 31, false },
+        { "gain", CMD_GAIN, 0, 60, false }, { "att", CMD_ATT, 0, 31, false },
         { "lna", CMD_LNA, 0, 2, true }, { "mixer", CMD_MIXER, 0, 1, true },
         { "tune", CMD_TUNE, 100, 2000000, false },
         { "utc", CMD_UTC, 0, 86399999, false },

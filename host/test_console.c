@@ -58,7 +58,8 @@ int main(void)
     /* radio commands with values */
     CHECK(feed(&c, "gain 20\r") == CMD_GAIN && c.arg == 20, "gain 20 (arg %ld)", (long)c.arg);
     CHECK(feed(&c, "GAIN  0\r") == CMD_GAIN && c.arg == 0, "gain 0");
-    CHECK(feed(&c, "gain 60\r") == CMD_BADARG, "gain out of range");
+    CHECK(feed(&c, "gain 60\r") == CMD_GAIN && c.arg == 60, "gain 60 (AGC)");
+    CHECK(feed(&c, "gain 61\r") == CMD_BADARG, "gain out of range");
     CHECK(feed(&c, "gain\r") == CMD_BADARG, "gain without value");
     CHECK(feed(&c, "gain -5\r") == CMD_BADARG, "negative");
     CHECK(feed(&c, "att 31\r") == CMD_ATT && c.arg == 31, "att 31");

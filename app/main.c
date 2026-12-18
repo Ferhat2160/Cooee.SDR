@@ -14,6 +14,7 @@
 #include "hal.h"
 #include "rtt.h"
 #include "msi001.h"
+#include "rf_agc.h"
 #include "codec_nau88c22.h"
 #include "frontend.h"
 #include "rx_chain.h"
@@ -134,7 +135,15 @@ static uint32_t s_real_lo;
 static int s_backoff_db;
 static volatile uint32_t s_clip_count;
 static volatile float s_pk250;
-static int eff_gain(void) { int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g; }
+/* RF GAIN one step past 59 is "AGC": dsp/rf_agc.c sets the IF gain from the I/Q peak */
+#define RF_GAIN_AGC 60
+__attribute__((section(".axisram"))) static rf_agc_t s_rfagc;   /* NOLOAD: rf_agc_init() at boot */
+static bool rf_agc_on(void) { return s_set.rf_gain >= RF_GAIN_AGC; }
+static int eff_gain(void)
+{
+    if (rf_agc_on()) return s_rfagc.gain;
+    int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g;
+}
 static char s_boot_fram[120], s_boot_clock[80];
 static char s_boot_touch[112];            /* the touch-controller boot line, for status */
 static bool s_clock_set;               /* UTC came from the RTC, HARD > Set Clock or `make settime` */
@@ -338,10 +347,27 @@ static void siq_set_shifts(void)
 
 static float s_spec_off_hz;                     /* spectrum centre - LO (set by retune) */
 
+/* IF gain only (RF AGC): same LO, so msi001_tune() writes just reg1; decoders and the
+ * channel shift are left alone. The squelch threshold follows the gain (apply_audio). */
+static void apply_audio(void);
+static void apply_if_gain(void)
+{
+    uint32_t lo = s_set.freq_hz - if_shift();
+    int64_t corr = (int64_t)lo * s_set.fcorr_hz / 100000000LL;
+    msi001_gain_t g = { .if_gain_db = (uint8_t)eff_gain(), .lna_reduce = lna_on(&s_set, s_set.freq_hz), .mixer_reduce = s_set.mix_gr };
+    msi001_tune((uint32_t)((int64_t)lo + corr), &g);
+    apply_audio();
+}
+
 static void retune(void)
 {
     uint32_t dial = s_set.freq_hz;
     uint32_t lo = dial - if_shift();
+    {   /* RF AGC: a jump beyond the I/Q span leaves the signals it remembered */
+        static uint32_t agc_lo;
+        if ((lo > agc_lo ? lo - agc_lo : agc_lo - lo) > 80000u) rf_agc_retune(&s_rfagc);
+        agc_lo = lo;
+    }
     /* F correct: Hz of error at 100 MHz, scaled with frequency (a reference-oscillator error) */
     int64_t corr = (int64_t)lo * s_set.fcorr_hz / 100000000LL;
     msi001_gain_t g = { .if_gain_db = (uint8_t)eff_gain(), .lna_reduce = lna_on(&s_set, dial), .mixer_reduce = s_set.mix_gr };
@@ -1245,6 +1271,10 @@ static void decoder_preset(int dec)
 static void apply_settings(void)
 {
     settings_sanitize(&s_set);
+    if (CH(rf_gain)) {                    /* AGC starts from the manual gain it replaces */
+        s_backoff_db = 0;
+        if (rf_agc_on()) rf_agc_init(&s_rfagc, s_hw_valid && s_hw.rf_gain < RF_GAIN_AGC ? s_hw.rf_gain : 40);
+    }
     if (s_hw_valid && CH(decoder)) decoder_preset(s_set.decoder);
     bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
     if (CH(mode) || CH(bw_lo) || CH(bw_hi)) {
@@ -1542,8 +1572,8 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     apply_settings();
     if (rc == CMD_CAT_FREQ || rc == CMD_CAT_MODE || rc == CMD_CAT_AF) return;     /* CAT: no console echo */
     if (rc == CMD_TONE || rc == CMD_SPK || rc == CMD_CODEC || rc == CMD_UTC || rc == CMD_PRESEL) rtt_printf("> ");
-    else rtt_printf("set: dial %lu Hz %s, IF gain %u dB, LNA/MIX1 GR %s, MIX/MIX2 GR %s, preamp %s, att %u dB\n> ",
-                    (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode), s_set.rf_gain, s_set.lna_gr == 2 ? (lna_on(&s_set, s_set.freq_hz) ? "auto (on)" : "auto (off)") : s_set.lna_gr ? "on" : "off",
+    else rtt_printf("set: dial %lu Hz %s, IF gain %d dB%s, LNA/MIX1 GR %s, MIX/MIX2 GR %s, preamp %s, att %u dB\n> ",
+                    (unsigned long)s_set.freq_hz, ui_mode_name(s_set.mode), eff_gain(), rf_agc_on() ? " (AGC)" : "", s_set.lna_gr == 2 ? (lna_on(&s_set, s_set.freq_hz) ? "auto (on)" : "auto (off)") : s_set.lna_gr ? "on" : "off",
                     s_set.mix_gr ? "on" : "off", s_set.preamp ? "on" : "off", s_set.att_db);
 }
 
@@ -1580,7 +1610,7 @@ static void hw_fill(uint32_t now)
     hwl(L[2], "CPU      %lu MHz", (unsigned long)(clock_cpu_hz() / 1000000u));
     hwl(L[3], "Flash    %u KB", flash_kb);
     hwl(L[4], "SRAM     1 MB");
-    hwl(L[5], "Tuner    MSI001");
+    hwl(L[5], "Tuner    MSI001, IF %d%s", eff_gain(), rf_agc_on() ? " AGC" : "");
     hwl(L[6], "Codec    NAU88C22");
     uint8_t tc = s_hwv.touch_chip;
     if (!s_hwv.touch_ok) hwl(L[7], "Display  ILI9488, no touch");
@@ -1702,6 +1732,7 @@ int main(void)
     codec_init();                     /* ... then the codec */
     board_delay_ms(300);
     ts_init();
+    rf_agc_init(&s_rfagc, 40);
     s_hw_valid = false;
     apply_settings();
     board_speaker(true);
@@ -1840,6 +1871,12 @@ int main(void)
                 static uint32_t calm_since, clip_prev;
                 uint32_t clips = s_clip_count - clip_prev; clip_prev = s_clip_count;
                 float pk = s_pk250; s_pk250 = 0.0f;
+                if (rf_agc_on()) {
+                    int was = s_rfagc.gain;
+                    rf_agc_step(&s_rfagc, pk, clips > 40u ? clips : 0u, RF_AGC_TICK_MS);
+                    if (s_rfagc.gain != was) apply_if_gain();
+                    goto overload_done;
+                }
                 int old = s_backoff_db;
                 if (clips > 40u && eff_gain() > 0) { s_backoff_db += 3; calm_since = now_ms; }
                 else if (clips == 0 && pk <= 0.25f && s_backoff_db > 0) {
@@ -1849,6 +1886,7 @@ int main(void)
                     retune(); apply_audio();
                     rtt_printf("overload: IF gain %d dB (set %u, back-off %d)\n", eff_gain(), s_set.rf_gain, s_backoff_db);
                 }
+                overload_done: ;
             }
             s_st.agc_gain_db = audio_proc_agc_db(&s_ap);
             s_st.squelch_open = audio_proc_open(&s_ap);
@@ -1997,11 +2035,12 @@ int main(void)
             s_isr_blocks = 0; s_isr_cycles = 0;
             float load = blocks ? (float)cyc / blocks / ((float)clock_cpu_hz() * SAI_FRAMES / HAL_SAI_FS_HZ) * 100.0f : 0.0f;
             int32_t opk = s_out_peak; s_out_peak = 0;
-            rtt_printf("stat: SAI blocks %lu (expect %lu), DSP load %.1f%%, IQ peak %.1f dBFS, S %.0f dBm, SNR %.0f dB, AGC %.1f dB%s, out peak %.1f dBFS, underruns %lu\n",
+            rtt_printf("stat: SAI blocks %lu (expect %lu), DSP load %.1f%%, IQ peak %.1f dBFS, S %.0f dBm, SNR %.0f dB, AGC %.1f dB%s, out peak %.1f dBFS, underruns %lu, IF gain %d%s\n",
                        (unsigned long)blocks, (unsigned long)(5u * HAL_SAI_FS_HZ / SAI_FRAMES), (double)load,
                        (double)(20.0f * log10f(s_iq_peak + 1e-6f)), (double)s_st.smeter_dbm, (double)s_st.snr_db,
                        (double)audio_proc_agc_db(&s_ap), audio_proc_open(&s_ap) ? "" : " (squelched)",
-                       (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns);
+                       (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns,
+                       eff_gain(), rf_agc_on() ? " (AGC)" : "");
             s_iq_peak = 0;
             if (mirror_active()) {
                 static uint32_t mb0;

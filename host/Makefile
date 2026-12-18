@@ -47,6 +47,8 @@ test_timesync: test_timesync.c ../decoders/utc_clock.c ../decoders/ft8_timesync.
 	$(CC) $(CFLAGS) $^ -lm -o $@
 # ap_nr.c is #included by the test (gain hook for shadow filtering)
 AP_SRC  = ../dsp/audio_proc.c ../dsp/noise_blanker.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
+test_rf_agc: test_rf_agc.c ../dsp/rf_agc.c ../dsp/rf_agc.h
+	$(CC) $(CFLAGS) test_rf_agc.c ../dsp/rf_agc.c -lm -o $@
 test_audio_proc: test_audio_proc.c $(AP_SRC) ../dsp/ap_nr.c ../dsp/audio_proc.h ../dsp/noise_blanker.h
 	$(CC) $(CFLAGS) test_audio_proc.c $(AP_SRC) -lm -o $@
 test_ftx_chain: test_ftx_chain.c $(FW_SRC)
@@ -185,7 +187,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_rf_agc test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -196,6 +198,7 @@ test: test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_
 	./test_console
 	./test_input
 	./test_display
+	./test_rf_agc
 	./test_frontend
 	./test_msi001
 	./test_timesync
@@ -287,6 +290,6 @@ m7bench: m7bench/bench.elf test_ftx_sens
 	$(PYTHON) m7bench/m7bench.py m7bench/bench.elf m7bench/bench.bin m7bench/ft4_crowd.f32 ft4
 clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
-	rm -f test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
+	rm -f test_rf_agc test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
 	rm -rf wspr_m7/out horus_m7/out sstv_m7/out pocsag_m7/out ais_m7/out mesh_m7/out
 .PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7 deepcw_m7 rttynn_m7

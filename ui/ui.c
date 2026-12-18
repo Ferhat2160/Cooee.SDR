@@ -139,7 +139,7 @@ static const tile_t T_HARD[] = {
     { "SW antenna",  T_TOGGLE, 1, F(ant_hiz), 0, 1, 1, ANT, NULL, 0 },
     { "PREAMP",      T_TOGGLE, 1, F(preamp), 0, 1, 1, ONOFF, NULL, 0 },
     { "ATT",         T_INT,    1, F(att_db), 0, 30, 1, NULL, "dB", 0 },
-    { "RF GAIN",     T_INT,    1, F(rf_gain), 0, 59, 1, NULL, "", 0 },
+    { "RF GAIN",     T_INT,    1, F(rf_gain), 0, 60, 1, NULL, "", 0 },    /* 60 = AGC */
     { "LNA/MIX1 GR", T_ENUM,   1, F(lna_gr), 0, 2, 1, REVN, NULL, 0 },  /* a tap steps; Auto: on 1.8-4.5 MHz */
     { "MIX/MIX2 GR", T_TOGGLE, 1, F(mix_gr), 0, 1, 1, ONOFF, NULL, 0 },
     { "F correct",   T_INT,    4, F(fcorr_hz), -20000, 20000, 1, NULL, "Hz", 0 },
@@ -262,6 +262,7 @@ static void tile_value(const tile_t *t, char *b, size_t n)
     case T_INT:
         if (t->unit && t->unit[0]) snprintf(b, n, "%ld %s", (long)v, t->unit); else snprintf(b, n, "%ld", (long)v);
         if (t->off == F(reduce_time) || t->off == F(sleep_time)) { if (v == 0) snprintf(b, n, "OFF"); }
+        if (t->off == F(rf_gain) && v >= 60) snprintf(b, n, "AGC");
         break;
     case T_DECODER: snprintf(b, n, "%s", dec_name()); break;
     default: b[0] = 0; break;

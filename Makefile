@@ -33,7 +33,7 @@ LDFLAGS = $(MCU) -T linker/STM32H743VITx_FLASH.ld -Wl,--gc-sections -Wl,-Map=$(B
           -specs=nano.specs -u _printf_float -Wl,--print-memory-usage
 
 SRC = $(wildcard app/*.c hal/*.c drivers/*.c decoders/*.c ui/*.c) dsp/rx_chain.c dsp/rds.c dsp/audio_out.c dsp/spec_fft.c dsp/wide_iq.c \
-      dsp/audio_proc.c dsp/ap_nr.c dsp/noise_blanker.c dsp/sonde_iq.c \
+      dsp/audio_proc.c dsp/ap_nr.c dsp/noise_blanker.c dsp/sonde_iq.c dsp/rf_agc.c \
       $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
       $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
       $(FT8)/common/monitor.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c \

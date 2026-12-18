@@ -45,7 +45,9 @@ on air. `docs/ROADMAP.md` has the full status.
   Set Clock screen (arrows to set UTC), a Set Grid screen (arrows to set your
   6-character Maidenhead locator), Haptic (tap feedback: off, click, screen flash
   or both) and HW Status (the hardware, with DSP load, memory, battery and uptime,
-  updated every second).
+  updated every second). HARD > RF GAIN one step past 59 is **AGC**: the tuner's IF
+  gain then follows the signals, high on a quiet band and down at once when a strong
+  signal would clip (console `gain 60`).
 - Touch and knob controls follow the stock manual, except on the spectrum: tap the
   spectrum or waterfall to tune there (to the nearest kHz), and hold it for 2 s to step
   the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings.
