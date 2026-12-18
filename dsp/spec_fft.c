@@ -94,3 +94,40 @@ void spec_fft_columns(const int16_t *iq, int iq_swap, int q_invert, int zoom, fl
         col_db[c] = 10.0f * log10f(pk);
     }
 }
+
+void spec_fft_audio_columns(const float *ring, uint32_t ring_n, uint32_t start, float fs_hz, float *col_db)
+{
+    const int N = SPEC_AUD_N, M = SPEC_FFT_N;
+    double sum = 0;
+    /* pack: z[m] = x[2m] + j x[2m+1], Blackman-Harris over the N real samples */
+    for (int i = 0; i < N; ++i) {
+        float c = cosf(2.0f * (float)M_PI * (float)i / (float)(N - 1));
+        float w = 0.35875f - 0.48829f * c + 0.14128f * (2.0f * c * c - 1.0f) - 0.01168f * (4.0f * c * c * c - 3.0f * c);
+        sum += w;
+        float v = ring[(start + (uint32_t)i) & (ring_n - 1u)] * w;
+        if (i & 1) s_in[i >> 1].i = v; else s_in[i >> 1].r = v;
+    }
+    kiss_fft(s_cfg, s_in, s_out);
+    const float norm = (float)(2.0 / sum);        /* full-scale real sine -> 0 dBFS */
+    const float bin_hz = fs_hz / (float)N, col_hz = SPEC_AUD_SPAN_HZ / (float)SPEC_COLS;
+    int kmax = (int)(SPEC_AUD_SPAN_HZ / bin_hz) + 2;
+    if (kmax > M / 2) kmax = M / 2;
+    BULK_RAM_SECTION static float pw[SPEC_FFT_N / 2 + 1];
+    for (int k = 0; k <= kmax; ++k) {
+        /* unpack: X[k] = E[k] + W^k O[k], E = (Z[k] + Z*[M-k]) / 2, O = (Z[k] - Z*[M-k]) / 2j */
+        kiss_fft_cpx a = s_out[k], b = s_out[(M - k) % M];
+        float er = 0.5f * (a.r + b.r), ei = 0.5f * (a.i - b.i);
+        float or_ = 0.5f * (a.i + b.i), oi = -0.5f * (a.r - b.r);
+        float ph = -2.0f * (float)M_PI * (float)k / (float)N, cr = cosf(ph), ci = sinf(ph);
+        float xr = er + cr * or_ - ci * oi, xi = ei + cr * oi + ci * or_;
+        pw[k] = (xr * xr + xi * xi) * norm * norm;
+    }
+    for (int c = 0; c < SPEC_COLS; ++c) {
+        int b0 = (int)lroundf((float)c * col_hz / bin_hz), b1 = (int)lroundf((float)(c + 1) * col_hz / bin_hz);
+        if (b1 <= b0) b1 = b0 + 1;
+        if (b1 > kmax + 1) b1 = kmax + 1;
+        float pk = 1e-20f;
+        for (int b = b0; b < b1; ++b) if (pw[b] > pk) pk = pw[b];
+        col_db[c] = 10.0f * log10f(pk);
+    }
+}

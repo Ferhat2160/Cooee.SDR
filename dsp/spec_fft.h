@@ -23,4 +23,12 @@ float spec_fft_hz_per_col(int zoom);
 #define SPEC_DC_BINS   32                 /* +-2.5 kHz */
 #define SPEC_DC_MAX_DB 20.0f
 void  spec_fft_dc_reject(int on);
+/* Audio scope (FT8/FT4, as WSJT-X's wide graph): SPEC_AUD_N real audio samples at
+ * fs_hz (16 kHz: 256 ms, 3.9 Hz bins) -> SPEC_COLS columns from 0 to SPEC_AUD_SPAN_HZ
+ * (6.25 Hz per column, one FT8 tone spacing), dBFS, peak within a column. The samples
+ * are ring[(start + i) & (ring_n - 1)]; ring_n is a power of two. One real FFT of
+ * SPEC_AUD_N as a SPEC_FFT_N complex FFT (shares the panorama's buffers). */
+#define SPEC_AUD_N       (2 * SPEC_FFT_N)
+#define SPEC_AUD_SPAN_HZ 3000.0f
+void  spec_fft_audio_columns(const float *ring, uint32_t ring_n, uint32_t start, float fs_hz, float *col_db);
 #endif

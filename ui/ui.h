@@ -38,6 +38,7 @@ typedef struct {                   /* live values the UI shows (owned by the app
     char     dec_info[16];         /* after the decoder's name (RTTY: "45/170 rev", "search"), "" if none */
     uint32_t centre_hz;            /* frequency at the spectrum's centre column (x1: the LO, x2/x4: the dial) */
     float    hz_per_col;           /* spectrum scale at the current zoom */
+    bool     audio_scope;          /* FT8/FT4: the spectrum is the audio, 0 Hz at column 0 (centre_hz = mid-span) */
     const char *decoder_name;      /* label on the MODE-menu decoder tile */
     uint32_t now_ms;
     char     rds_ps[9];            /* WFM: RDS station name, "" if none */
@@ -84,6 +85,7 @@ void ui_spectrum_updated(void);                         /* new spectrum row push
 void ui_decode_line(const char *line);
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);
+void ui_wspr_spot(const char *text, float snr_db, int64_t t_ms);   /* a WSPR decode for the map */
 /* SSTV picture (RGB565, owned by the application; NULL detaches). Shown instead of
  * the panorama while the decoder is SSTV; tap it for the full-size view. */
 #define UI_SSTV_W 320

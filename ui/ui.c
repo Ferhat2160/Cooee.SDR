@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "gfx.h"
 #include "qrcode.h"
+#include "wspr_map.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -830,6 +831,30 @@ static void draw_geo_panel(void)
     gfx_text_field(px, y + row * 20 + 6, &font_tiny, s_geo_txt, (480 - px) / font_tiny.w, CYAN, BG);
 }
 
+/* ---------------------------------------------------------------- WSPR map
+ * The WSPR decoder shows its spots on a world map (ui/wspr_map.c) in the place of the
+ * panorama and the decode lines. */
+static bool s_map_on, s_map_dirty;
+static bool map_layout(void) { return S->decoder == DEC_WSPR; }
+#define MAP_Y (CONT_Y + INFO_H)
+#define MAP_H (CONT_H - INFO_H)
+
+void ui_wspr_spot(const char *text, float snr_db, int64_t t_ms)
+{
+    if (wm_add_wspr(text, snr_db, t_ms)) s_map_dirty = true;
+}
+
+static void draw_map(bool all)
+{
+    if (wm_set_home(S->qth, S->mycall)) s_map_dirty = true;
+    static uint32_t last_expire;
+    if (ST->now_ms - last_expire >= 10000u) {
+        last_expire = ST->now_ms;
+        if (ST->utc_ms > 0 && wm_expire(ST->utc_ms)) s_map_dirty = true;
+    }
+    if (all || s_map_dirty) { wm_draw(0, MAP_Y, 480, MAP_H); s_map_dirty = false; }
+}
+
 /* ---------------------------------------------------------------- main view */
 static int spec_heights(int *hs, int *hw, int *y_spec, int *y_scale, int *y_wf, int *y_dec)
 {
@@ -855,12 +880,14 @@ static void draw_scale(int y)
     static const double nice[] = { 1e3, 2e3, 5e3, 1e4, 2e4, 25e3, 5e4, 1e5 };
     double st = nice[0];
     for (unsigned i = 0; i < sizeof nice / sizeof nice[0]; ++i) if (nice[i] <= stepf) st = nice[i];
+    if (ST->audio_scope) st = 500.0;                  /* audio: Hz, a label every 500 */
     double f0 = ST->centre_hz - 240.0 * ST->hz_per_col;
     double first = ((long long)(f0 / st) + 1) * st;
     for (double f = first; f < f0 + span; f += st) {
         int x = (int)((f - f0) / ST->hz_per_col);
         char b[16];
-        snprintf(b, sizeof b, "%.3f", f / 1e6);
+        if (ST->audio_scope) snprintf(b, sizeof b, "%.0f", f);
+        else snprintf(b, sizeof b, "%.3f", f / 1e6);
         gfx_fill(x, y, 1, 4, YELLOW);
         int w = tiny_w(b);
         if (x - w / 2 >= 0 && x + w / 2 < 480) gfx_text(x - w / 2, y + 1, &font_tiny, b, YELLOW, RGB(10, 10, 18));
@@ -904,6 +931,8 @@ static void draw_main_content(bool all)
 {
     bool gl = geo_layout();
     if (gl != s_geo_on) { s_geo_on = gl; all = true; }   /* QR <-> panorama: redraw the area */
+    bool ml = map_layout();
+    if (ml != s_map_on) { s_map_on = ml; all = true; }   /* WSPR map <-> panorama */
     int hs, hw, ys, ysc, yw, yd;
     int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
     if (all) {
@@ -915,9 +944,15 @@ static void draw_main_content(bool all)
     }
     /* the scale follows tuning and zoom (centre and Hz per column), not only full redraws */
     static uint32_t sc_centre; static float sc_hpc;
-    if (!all && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc) && !sstv_layout() && !gl) draw_scale(ysc);
-    sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col;
+    static bool sc_audio;
+    if (!all && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc || ST->audio_scope != sc_audio) && !sstv_layout() && !gl && !ml) draw_scale(ysc);
+    sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col; sc_audio = ST->audio_scope;
     draw_info();
+    if (ml) {                                         /* WSPR: the spot map instead of panorama + lines */
+        draw_map(all);
+        s_spec_dirty = false; s_dec_dirty = false;
+        return;
+    }
     if (sstv_layout()) {                              /* SSTV: picture + text instead of the panorama */
         if (all) gfx_fill(0, CONT_Y + INFO_H, 480, CONT_H - INFO_H, BG);
         draw_sstv_main(all);
@@ -1316,10 +1351,11 @@ static ui_action_t tap(int x, int y)
             if (x < SSTV_PX) { s_view = V_SSTV; s_img_full_dirty = true; }
             return a;
         }
+        if (map_layout()) return a;                    /* WSPR map: a tap does nothing (long press zooms) */
         int hs, hw, ys, ysc, yw, yd;
         int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         if (dec && y >= yd) { a.kind = UIA_CLEAR_DECODES; ui_clear_decodes(); }
-        else if (y >= ys && y < yd && ST->hz_per_col > 0) {   /* tune to the tapped spot, nearest kHz */
+        else if (y >= ys && y < yd && ST->hz_per_col > 0 && !ST->audio_scope) {   /* tune to the tapped spot, nearest kHz */
             double f = ST->centre_hz + (x - 240) * (double)ST->hz_per_col;
             if (f > 50000) S->freq_hz = (uint32_t)(f / 1000.0 + 0.5) * 1000u;
         }
@@ -1366,7 +1402,7 @@ static ui_action_t tap(int x, int y)
 static bool in_spectrum(int x, int y)            /* main view, spectrum + scale + waterfall */
 {
     (void)x;
-    if (s_view != V_MAIN || y < CONT_Y || y >= BTN_Y || sstv_layout() || geo_layout()) return false;
+    if (s_view != V_MAIN || y < CONT_Y || y >= BTN_Y || sstv_layout() || geo_layout() || map_layout()) return false;
     int hs, hw, ys, ysc, yw, yd;
     spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
     return y >= ys && y < yd;
@@ -1378,6 +1414,11 @@ static ui_action_t long_press(int x, int y)
     if (s_view == V_BAND && y >= CONT_Y && y < BTN_Y) {
         int i = hit_tile(x, y, 10);
         if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; s_haptic = true; }
+        return a;
+    }
+    if (s_view == V_MAIN && map_layout() && y >= MAP_Y && y < MAP_Y + MAP_H) {   /* world <-> one field */
+        wm_long_press(x, y - MAP_Y, 480, MAP_H);
+        s_map_dirty = true; s_haptic = true;
         return a;
     }
     if (in_spectrum(x, y)) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }  /* 1x 2x 4x */

@@ -19,10 +19,11 @@ test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.
 test_console: test_console.c ../ui/console.c
 	$(CC) $(CFLAGS) -I../ui $^ -o $@
 
-test_ui: test_ui.c ../ui/ui.c ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/mirror.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+WM_SRC = ../ui/wspr_map.c ../ui/world_map_gen.c ../decoders/geo.c
+test_ui: test_ui.c ../ui/ui.c $(WM_SRC) ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/mirror.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
-test_mirror: test_mirror.c ../ui/mirror.c ../ui/ui.c ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+test_mirror: test_mirror.c ../ui/mirror.c ../ui/ui.c $(WM_SRC) ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
 test_cat: test_cat.c ../app/cat.c

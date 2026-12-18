@@ -346,6 +346,8 @@ static void siq_set_shifts(void)
 }
 
 static float s_spec_off_hz;                     /* spectrum centre - LO (set by retune) */
+/* FT8/FT4: the scope and waterfall show the receiver's audio, 0-3 kHz (WSJT-X wide graph) */
+static bool audio_scope(void) { return s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4; }
 
 /* IF gain only (RF AGC): same LO, so msi001_tune() writes just reg1; decoders and the
  * channel shift are left alone. The squelch threshold follows the gain (apply_audio). */
@@ -404,6 +406,16 @@ static void retune(void)
     s_spec.band_x0 = s_spec.marker_x < 0 ? -1 : s_spec.marker_x + (int)lroundf(a / hpc);
     s_spec.band_x1 = s_spec.marker_x < 0 ? -1 : s_spec.marker_x + (int)lroundf(b / hpc);
     s_st.centre_hz = centre; s_st.hz_per_col = hpc;
+    s_st.audio_scope = audio_scope();
+    if (s_st.audio_scope) {                          /* audio: 0 Hz at column 0, the passband shaded, no marker */
+        float ahpc = SPEC_AUD_SPAN_HZ / SPEC_COLS, f0 = fabsf(a), f1 = fabsf(b);
+        if (f0 > f1) { float t = f0; f0 = f1; f1 = t; }
+        s_spec.marker_x = -1;
+        s_spec.band_x0 = (int)lroundf(f0 / ahpc);
+        s_spec.band_x1 = (int)lroundf(f1 / ahpc);
+        if (s_spec.band_x1 >= SPEC_COLS) s_spec.band_x1 = SPEC_COLS - 1;
+        s_st.centre_hz = (uint32_t)(SPEC_AUD_SPAN_HZ / 2); s_st.hz_per_col = ahpc;
+    }
 }
 
 static void on_text(const char *t, void *u) { (void)u; ui_decode_text(t); rtt_printf("%s", t); }
@@ -417,6 +429,7 @@ static void on_wspr(const wspr_decode_t *d, void *u)
              (int)lroundf(d->snr_db), d->dt_s, d->freq_hz, (int)lroundf(d->drift_hz), d->text);
     rtt_printf("wspr: %s\n", line);
     ui_decode_line(line);
+    ui_wspr_spot(d->text, d->snr_db, d->slot_start_ms);
 }
 
 /* "from home" part of a balloon line: distance, bearing, elevation (needs `qth`) */
@@ -1412,7 +1425,7 @@ static void do_action(ui_action_t a)
 /* SNR: strongest column in the receive passband over the median of the whole panorama */
 static float snr_from_columns(const float *cols)
 {
-    static float tmp[SPEC_COLS];
+    __attribute__((section(".axisram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM is full) */
     memcpy(tmp, cols, sizeof tmp);
     for (int i = 1; i < SPEC_COLS; ++i) {           /* insertion sort is fine for 480 once per frame */
         float v = tmp[i]; int j = i - 1;
@@ -1447,6 +1460,33 @@ static void spec_to_dbm(float *cols)
 {
     const float g = front_gain_db() + 45.0f;
     for (int i = 0; i < SPEC_COLS; ++i) if (cols[i] > SPEC_NO_DATA_DB) cols[i] -= g;
+}
+
+/* Audio scope: the audio follows the AGC, so dBFS says nothing about the signal. As in
+ * WSJT-X the picture is relative: the noise floor (30th percentile of the columns,
+ * smoothed over ~1 s) sits SPEC_AUD_FLOOR_DB above the scale's bottom, and "FFT scale"
+ * is the span above that, as on the panorama. */
+#define SPEC_AUD_FLOOR_DB 10.0f
+static void audio_to_scale(float *cols)
+{
+    __attribute__((section(".axisram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM is full) */
+    static float floor_db;                                              /* 0 = not yet measured */
+    memcpy(tmp, cols, sizeof tmp);
+    const int q = SPEC_COLS * 3 / 10;
+    for (int lo = 0, hi = SPEC_COLS - 1; lo < hi;) {       /* quickselect for the q-th smallest */
+        float piv = tmp[(lo + hi) / 2]; int i = lo, j = hi;
+        while (i <= j) {
+            while (tmp[i] < piv) ++i;
+            while (tmp[j] > piv) --j;
+            if (i <= j) { float t = tmp[i]; tmp[i] = tmp[j]; tmp[j] = t; ++i; --j; }
+        }
+        if (q <= j) hi = j; else if (q >= i) lo = i; else break;
+    }
+    float nf = tmp[q];
+    if (floor_db == 0.0f || fabsf(nf - floor_db) > 30.0f) floor_db = nf;   /* first frame, or a jump */
+    else floor_db += 0.1f * (nf - floor_db);
+    const float g = SPEC_BOTTOM_DBM + SPEC_AUD_FLOOR_DB - floor_db;
+    for (int i = 0; i < SPEC_COLS; ++i) cols[i] += g;
 }
 
 static void console_request(int rc, int32_t ra, int32_t ra2)
@@ -1835,9 +1875,17 @@ int main(void)
         /* panorama (~10 fps; "WTF delay" skips waterfall rows) */
         if (s_snap_ready) {
             static float cols[SPEC_COLS];
-            spec_fft_dc_reject(!s_set.dc_show);
-            spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, s_spec_off_hz, cols);
-            spec_to_dbm(cols);
+            if (audio_scope()) {
+                /* the newest SPEC_AUD_N samples of the decoder ring (it holds 2 s) */
+                uint32_t seq, w;
+                do { seq = s_dw_seq; w = s_dw; } while (seq != s_dw_seq || (seq & 1u));
+                spec_fft_audio_columns(s_dring, DRING, w - SPEC_AUD_N, RX_FS_OUT, cols);
+                audio_to_scale(cols);
+            } else {
+                spec_fft_dc_reject(!s_set.dc_show);
+                spec_fft_columns(s_snap, s_rx.iq_swap, s_rx.q_invert, s_set.zoom, s_spec_off_hz, cols);
+                spec_to_dbm(cols);
+            }
             s_snap_ready = false;
             if (wf_skip++ >= s_set.wtf_delay) { spec_push(&s_spec, cols); wf_skip = 0; ui_spectrum_updated(); }
             s_st.snr_db = snr_from_columns(cols);

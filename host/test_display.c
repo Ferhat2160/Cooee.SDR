@@ -194,6 +194,24 @@ int main(void)
         fails += !dc_ok;
         if (getenv("DCDBG")) for (int c = 200; c <= 280; c += 2) printf("  col %d (%+.0f Hz): raw %.1f rej %.1f\n", c, (c - 240) * hz, cols[1][c] - floor_db, cols[0][c] - floor_db);
     }
+    {   /* audio scope (FT8/FT4): tones at 1000 Hz (-20 dBFS) and 1506.25 Hz (-40 dBFS) in a
+         * ring that wraps, a 5 kHz tone that must not alias in; columns are 6.25 Hz */
+        static float ring[8192];
+        const uint32_t start = 8192 - 1000;                 /* wraps past the end */
+        for (uint32_t i = 0; i < SPEC_AUD_N; ++i) {
+            double t = i / 16000.0;
+            ring[(start + i) & 8191u] = (float)(0.1 * sin(2 * M_PI * 1000.0 * t) + 0.01 * sin(2 * M_PI * 1506.25 * t + 1.0)
+                                                + 0.1 * sin(2 * M_PI * 5000.0 * t));
+        }
+        float ac[SPEC_COLS]; spec_fft_audio_columns(ring, 8192, start, 16000.0f, ac);
+        int a1 = 0; for (int i = 1; i < SPEC_COLS; ++i) if (ac[i] > ac[a1]) a1 = i;
+        int a2 = 200; for (int i = 200; i < 300; ++i) if (ac[i] > ac[a2]) a2 = i;
+        float far = -200; for (int i = 0; i < SPEC_COLS; ++i) if (abs(i - 160) > 4 && abs(i - 241) > 4 && ac[i] > far) far = ac[i];
+        bool ok = a1 == 160 && fabsf(ac[a1] + 20.0f) < 1.5f && a2 == 241 && fabsf(ac[a2] + 40.0f) < 1.5f && far < -90.0f;
+        printf("%s audio scope: 1000 Hz at column %d (%.1f dBFS), 1506 Hz at %d (%.1f dBFS), elsewhere at most %.1f dBFS\n",
+               ok ? "OK  " : "FAIL", a1, ac[a1], a2, ac[a2], far);
+        fails += !ok;
+    }
     int hits_ok = screen_hit(400, 10) == HIT_CLOCK && screen_hit(300, 30) == HIT_SMETER &&
                   screen_hit(100, 100) == HIT_SPECTRUM && screen_hit(100, 250) == HIT_TEXT && screen_hit(100, 10) == HIT_NONE;
     printf("%s tap regions (clock / S-meter / spectrum / text)\n", hits_ok ? "OK  " : "FAIL");

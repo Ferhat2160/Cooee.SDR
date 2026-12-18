@@ -5,6 +5,7 @@
 #include "spectrum.h"
 #include "ui.h"
 #include "settings.h"
+#include "wspr_map.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -422,6 +423,50 @@ int main(void)
         CHECK(LUM(8, 100) < 200, "cleared: the panorama");
         S.decoder = DEC_OFF; ui_clear_decodes(); ui_full_redraw();
         #undef LUM
+    }
+    {   /* WSPR: a Pacific-centred world map with the spots in place of the panorama */
+        #define IS(x, y, c) (fb[y][x][0] == ((wm_color(c) >> 16) & 255) && fb[y][x][1] == ((wm_color(c) >> 8) & 255) && fb[y][x][2] == (wm_color(c) & 255))
+        const int MY = 70 + 18;                          /* map top; 162 rows of map, then the strip */
+        snprintf(S.qth, sizeof S.qth, "QF22"); snprintf(S.mycall, sizeof S.mycall, "VK3ABC");
+        S.decoder = DEC_WSPR; S.freq_hz = 14095600; S.mode = DM_USB;
+        int64_t t = ST.utc_ms;
+        ui_wspr_spot("K1ABC FN42 37", -20, t);
+        ui_wspr_spot("JA1XYZ PM95 23", -18, t);
+        ui_wspr_spot("G4ABC IO91 30", -25, t);
+        ui_wspr_spot("<PJ4/K1ABC> FK52UD 37", -22, t);
+        ui_wspr_spot("PJ4/K9ZZZ 37", -22, t);           /* type 2, never seen with a locator: not placed */
+        ui_wspr_spot("ZL2AAA RE78 30", -10, t);
+        ui_wspr_spot("VK2XYZ QF56 30", -5, t);
+        ui_full_redraw(); ui_draw(); ppm("wspr_map");
+        CHECK(wm_spots() == 6, "6 spots placed (%d)", wm_spots());
+        /* x = lon (0..360 east) * 480/360, y = (80 - lat) * 162/140, points clear of grid labels */
+        CHECK(IS(193, MY + 136, WMC_HOME), "home QF22 marked");
+        CHECK(IS(313, MY + 110, WMC_SEA), "Pacific (-15, -125) is sea");
+        CHECK(IS(177, MY + 121, WMC_LAND), "Australia (-25, 133) is land");
+        CHECK(IS(24, MY + 67, WMC_LAND), "Sahara (22, 18) is land");
+        CHECK(IS(474, MY + 32, WMC_LAND), "Britain (52.5, -4.5), at the right edge, is land");
+        int paths = 0, widest = 0;
+        for (int y = MY; y < MY + 162; ++y) {
+            int n = 0;
+            for (int x = 0; x < 480; ++x) n += IS(x, y, WMC_PATH);
+            paths += n; if (n > widest) widest = n;
+        }
+        CHECK(paths > 300 && widest < 120, "great-circle paths drawn (%d px), none across the map (widest row %d)", paths, widest);
+        uint32_t f0 = S.freq_hz;
+        tapxy(300, MY + 50);
+        CHECK(S.freq_hz == f0, "a tap on the map does not tune");
+        holdxy_ms(205, MY + 133, 1000); ppm("wspr_zoom");
+        CHECK(wm_zoomed() && !strcmp(wm_field(), "QF"), "long press on QF zooms to it (%s)", wm_field());
+        /* field QF: lon 140..160 (24 px/deg), lat -40..-30 (16.2 px/deg) */
+        CHECK(IS(120, MY + 121, WMC_HOME), "home in the zoomed field");
+        CHECK(IS(276, MY + 160, WMC_SEA), "Tasman Sea (-39.9, 151.5) is sea");
+        int txt = 0;
+        for (int y = MY + 50; y < MY + 75; ++y) for (int x = 270; x < 340; ++x) txt += IS(x, y, WMC_TEXT);
+        CHECK(txt > 40, "VK2XYZ's call sign beside its dot (%d px)", txt);
+        holdxy_ms(205, MY + 133, 1000);
+        CHECK(!wm_zoomed(), "a second long press: the world again");
+        S.decoder = DEC_OFF; ui_full_redraw();
+        #undef IS
     }
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;
