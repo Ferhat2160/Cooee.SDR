@@ -314,7 +314,9 @@ int main(void)
     }
     /* indicators */
     tapxy(15, 10); CHECK(S.sql_on, "SQL box toggles");
-    {   /* spectrum / waterfall: tap tunes to the nearest kHz, a 2 s hold steps the zoom */
+    {   /* spectrum / waterfall: tap tunes to the nearest kHz, a 2 s hold steps the zoom
+         * (no decoder: with FT8, FT4 or WSPR a hold shows the spot map) */
+        uint8_t dec0 = S.decoder; S.decoder = DEC_OFF; ui_draw();
         S.freq_hz = 14074000u; ST.centre_hz = 14074000u; ST.hz_per_col = 160000.0f / 480 / 2;  /* 166.7 Hz */
         uint8_t z0 = S.zoom;
         tapxy(240 + 10, 150);                              /* +1667 Hz -> 14.076 MHz */
@@ -329,6 +331,7 @@ int main(void)
         CHECK(S.zoom == 2 && S.freq_hz == f1, "2 s hold: zoom 2x, no retune (zoom %d, %lu)", S.zoom, (unsigned long)S.freq_hz);
         holdxy_ms(240, 150, 2100); CHECK(S.zoom == 4, "2 s hold again: 4x");
         holdxy_ms(240, 150, 2100); CHECK(S.zoom == 1, "2 s hold again: back to 1x");
+        S.decoder = dec0; ui_full_redraw(); ui_draw();
     }
     {   /* the frequency scale under the spectrum follows the tuning (it only moved on full redraws) */
         static uint8_t before[LCD_H][LCD_W][3];
@@ -424,7 +427,8 @@ int main(void)
         S.decoder = DEC_OFF; ui_clear_decodes(); ui_full_redraw();
         #undef LUM
     }
-    {   /* WSPR: a Pacific-centred world map with the spots in place of the panorama */
+    {   /* WSPR/FT8/FT4: the audio scope first; a long press there shows a Pacific-centred
+         * world map of the spots, a tap on it zooms in and out, a long press goes back */
         #define IS(x, y, c) (fb[y][x][0] == ((wm_color(c) >> 16) & 255) && fb[y][x][1] == ((wm_color(c) >> 8) & 255) && fb[y][x][2] == (wm_color(c) & 255))
         const int MY = 70 + 18;                          /* map top; 162 rows of map, then the strip */
         snprintf(S.qth, sizeof S.qth, "QF22"); snprintf(S.mycall, sizeof S.mycall, "VK3ABC");
@@ -437,7 +441,10 @@ int main(void)
         ui_wspr_spot("PJ4/K9ZZZ 37", -22, t);           /* type 2, never seen with a locator: not placed */
         ui_wspr_spot("ZL2AAA RE78 30", -10, t);
         ui_wspr_spot("VK2XYZ QF56 30", -5, t);
-        ui_full_redraw(); ui_draw(); ppm("wspr_map");
+        ui_full_redraw(); ui_draw();
+        CHECK(!IS(193, MY + 136, WMC_HOME), "WSPR starts on the scope, not the map");
+        holdxy_ms(240, MY + 30, 1000); ppm("wspr_map");
+        CHECK(IS(193, MY + 136, WMC_HOME), "a long press on the scope shows the map");
         CHECK(wm_spots() == 6, "6 spots placed (%d)", wm_spots());
         /* x = lon (0..360 east) * 480/360, y = (80 - lat) * 162/140, points clear of grid labels */
         CHECK(IS(193, MY + 136, WMC_HOME), "home QF22 marked");
@@ -453,18 +460,32 @@ int main(void)
         }
         CHECK(paths > 300 && widest < 120, "great-circle paths drawn (%d px), none across the map (widest row %d)", paths, widest);
         uint32_t f0 = S.freq_hz;
-        tapxy(300, MY + 50);
+        tapxy(205, MY + 133); ppm("wspr_zoom");
         CHECK(S.freq_hz == f0, "a tap on the map does not tune");
-        holdxy_ms(205, MY + 133, 1000); ppm("wspr_zoom");
-        CHECK(wm_zoomed() && !strcmp(wm_field(), "QF"), "long press on QF zooms to it (%s)", wm_field());
+        CHECK(wm_zoomed() && !strcmp(wm_field(), "QF"), "a tap on QF zooms to it (%s)", wm_field());
         /* field QF: lon 140..160 (24 px/deg), lat -40..-30 (16.2 px/deg) */
         CHECK(IS(120, MY + 121, WMC_HOME), "home in the zoomed field");
         CHECK(IS(276, MY + 160, WMC_SEA), "Tasman Sea (-39.9, 151.5) is sea");
         int txt = 0;
         for (int y = MY + 50; y < MY + 75; ++y) for (int x = 270; x < 340; ++x) txt += IS(x, y, WMC_TEXT);
         CHECK(txt > 40, "VK2XYZ's call sign beside its dot (%d px)", txt);
+        tapxy(205, MY + 133);
+        CHECK(!wm_zoomed(), "a second tap: the world again");
         holdxy_ms(205, MY + 133, 1000);
-        CHECK(!wm_zoomed(), "a second long press: the world again");
+        CHECK(!IS(193, MY + 136, WMC_HOME), "a long press on the map: the scope again");
+        /* FT8: a new decoder starts on the scope with no spots; messages with a locator place
+         * their sender, RR73 is not a square */
+        S.decoder = DEC_FT8; ui_draw();
+        CHECK(wm_spots() == 0, "FT8: the WSPR spots are gone (%d)", wm_spots());
+        ui_ft8_spot("CQ K1ABC FN42", -12, t);
+        ui_ft8_spot("K1ABC W9XYZ EN52", -15, t);
+        ui_ft8_spot("W9XYZ K1ABC RR73", -10, t);
+        ui_ft8_spot("CQ DX JA1XYZ PM95", -8, t);
+        ui_ft8_spot("K1ABC <...> R EN52", -8, t);
+        ui_ft8_spot("VK2XYZ G4ABC -05", -8, t);     /* G4ABC has no locator yet: not placed */
+        CHECK(wm_spots() == 3, "FT8: K1ABC, W9XYZ, JA1XYZ placed (%d)", wm_spots());
+        holdxy_ms(240, MY + 30, 1000); ppm("ft8_map");
+        CHECK(IS(193, MY + 136, WMC_HOME), "FT8: a long press on the scope shows the map");
         S.decoder = DEC_OFF; ui_full_redraw();
         #undef IS
     }

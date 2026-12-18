@@ -346,8 +346,9 @@ static void siq_set_shifts(void)
 }
 
 static float s_spec_off_hz;                     /* spectrum centre - LO (set by retune) */
-/* FT8/FT4: the scope and waterfall show the receiver's audio, 0-3 kHz (WSJT-X wide graph) */
-static bool audio_scope(void) { return s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4; }
+/* FT8/FT4/WSPR: the scope and waterfall show the receiver's audio, 0-3 kHz (WSJT-X wide
+ * graph); a long press there shows the spot map instead (ui.c) */
+static bool audio_scope(void) { return s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4 || s_set.decoder == DEC_WSPR; }
 
 /* IF gain only (RF AGC): same LO, so msi001_tune() writes just reg1; decoders and the
  * channel shift are left alone. The squelch threshold follows the gain (apply_audio). */
@@ -1376,6 +1377,7 @@ static void on_decode(const ftx_decode_t *d, void *u)
     snprintf(line, sizeof line, "%02d%02d%02d %+3d %+4.1f %4.0f ~ %s", hh, mm, ss, (int)lroundf(d->snr_db), d->dt_s, d->freq_hz, d->text);
     rtt_printf("%s\n", line);
     ui_decode_line(line);
+    ui_ft8_spot(d->text, d->snr_db, d->slot_start_ms);
     ts_add_dt(d->dt_s);
 }
 
@@ -1425,7 +1427,7 @@ static void do_action(ui_action_t a)
 /* SNR: strongest column in the receive passband over the median of the whole panorama */
 static float snr_from_columns(const float *cols)
 {
-    __attribute__((section(".axisram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM is full) */
+    __attribute__((section(".d3_ram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM full; AXI is the decoders' heap) */
     memcpy(tmp, cols, sizeof tmp);
     for (int i = 1; i < SPEC_COLS; ++i) {           /* insertion sort is fine for 480 once per frame */
         float v = tmp[i]; int j = i - 1;
@@ -1469,7 +1471,7 @@ static void spec_to_dbm(float *cols)
 #define SPEC_AUD_FLOOR_DB 10.0f
 static void audio_to_scale(float *cols)
 {
-    __attribute__((section(".axisram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM is full) */
+    __attribute__((section(".d3_ram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM full; AXI is the decoders' heap) */
     static float floor_db;                                              /* 0 = not yet measured */
     memcpy(tmp, cols, sizeof tmp);
     const int q = SPEC_COLS * 3 / 10;

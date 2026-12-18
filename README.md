@@ -40,16 +40,16 @@ on air. `docs/ROADMAP.md` has the full status.
   frequency scale, waterfall and three decoder lines. VISUAL > DC reject (on by
   default) removes the tuner's noise hump at the centre of the scope at 1x (the LO);
   a signal there still shows. The scope only: the audio is unaffected.
-- FT8 and FT4: the scope and waterfall show the receiver's audio from 0 to 3 kHz
-  (6.25 Hz per pixel, one FT8 tone spacing), as WSJT-X's wide graph does, with the
-  receive filter shaded. On the radio: FT8 signals on 20 m show as streaks.
-- WSPR: a world map centred on the Pacific replaces the scope, waterfall and decoder
-  lines. It shows the 2-character Maidenhead fields as a grid with labels, your
-  locator (HARD > Set Grid) as a red square, and each station decoded in the last
-  hour as a dot with its great-circle path to you. Hold a field for 0.8 s to zoom to
-  its 4-character squares and the stations' call signs; hold again for the world.
-  Land: Natural Earth 1:110m (public domain). Host-tested; no spots yet on the
-  radio's first try (quiet bands).
+- FT8, FT4 and WSPR start on the audio scope: the scope and waterfall show the
+  receiver's audio from 0 to 3 kHz (6.25 Hz per pixel, one FT8 tone spacing), as
+  WSJT-X's wide graph does, with the receive filter shaded. A long press (0.8 s) there
+  shows the spot map: a world map centred on the Pacific with the 2-character
+  Maidenhead fields as a grid with labels, your locator (HARD > Set Grid) as a red
+  square, and each station heard with a locator in the last hour as a dot with its
+  great-circle path to you. Tap a field to zoom to its 4-character squares and the
+  stations' call signs; tap again for the world; a long press goes back to the scope.
+  Land: Natural Earth 1:110m (public domain). On the radio: 20 m FT8 stations placed,
+  zoom and both long presses work.
 - Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
   preset for NAVTEX and radiofax), a keypad for direct frequency entry, and in HARD a
   Set Clock screen (arrows to set UTC), a Set Grid screen (arrows to set your

@@ -86,6 +86,7 @@ void ui_decode_line(const char *line);
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);
 void ui_wspr_spot(const char *text, float snr_db, int64_t t_ms);   /* a WSPR decode for the map */
+void ui_ft8_spot(const char *text, float snr_db, int64_t t_ms);    /* an FT8/FT4 message for the map */
 /* SSTV picture (RGB565, owned by the application; NULL detaches). Shown instead of
  * the panorama while the decoder is SSTV; tap it for the full-size view. */
 #define UI_SSTV_W 320

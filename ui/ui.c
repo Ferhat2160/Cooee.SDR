@@ -831,17 +831,34 @@ static void draw_geo_panel(void)
     gfx_text_field(px, y + row * 20 + 6, &font_tiny, s_geo_txt, (480 - px) / font_tiny.w, CYAN, BG);
 }
 
-/* ---------------------------------------------------------------- WSPR map
- * The WSPR decoder shows its spots on a world map (ui/wspr_map.c) in the place of the
- * panorama and the decode lines. */
-static bool s_map_on, s_map_dirty;
-static bool map_layout(void) { return S->decoder == DEC_WSPR; }
+/* ---------------------------------------------------------------- spot map
+ * WSPR, FT8 and FT4 start on the audio scope (the application shows the audio there);
+ * a long press on it shows the spots on a world map (ui/wspr_map.c) in the place of
+ * the scope, waterfall and decode lines. On the map a tap zooms in and out and a long
+ * press goes back to the scope. A new decoder starts on the scope with no spots. */
+static bool s_map_on, s_map_dirty, s_map_view;
+static uint8_t s_map_dec;
+static bool map_decoder(void) { return S->decoder == DEC_WSPR || S->decoder == DEC_FT8 || S->decoder == DEC_FT4; }
+static void map_sync(void)
+{
+    if (S->decoder == s_map_dec) return;
+    s_map_dec = S->decoder; s_map_view = false;
+    wm_clear(); wm_world();
+}
+static bool map_layout(void) { map_sync(); return map_decoder() && s_map_view; }
 #define MAP_Y (CONT_Y + INFO_H)
 #define MAP_H (CONT_H - INFO_H)
 
 void ui_wspr_spot(const char *text, float snr_db, int64_t t_ms)
 {
+    map_sync();
     if (wm_add_wspr(text, snr_db, t_ms)) s_map_dirty = true;
+}
+
+void ui_ft8_spot(const char *text, float snr_db, int64_t t_ms)
+{
+    map_sync();
+    if (wm_add_ft8(text, snr_db, t_ms)) s_map_dirty = true;
 }
 
 static void draw_map(bool all)
@@ -1351,7 +1368,10 @@ static ui_action_t tap(int x, int y)
             if (x < SSTV_PX) { s_view = V_SSTV; s_img_full_dirty = true; }
             return a;
         }
-        if (map_layout()) return a;                    /* WSPR map: a tap does nothing (long press zooms) */
+        if (map_layout()) {                            /* spot map: a tap zooms in or out */
+            if (y >= MAP_Y && y < MAP_Y + MAP_H) { wm_tap(x, y - MAP_Y, 480, MAP_H); s_map_dirty = true; s_haptic = true; }
+            return a;
+        }
         int hs, hw, ys, ysc, yw, yd;
         int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
         if (dec && y >= yd) { a.kind = UIA_CLEAR_DECODES; ui_clear_decodes(); }
@@ -1416,9 +1436,12 @@ static ui_action_t long_press(int x, int y)
         if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; s_haptic = true; }
         return a;
     }
-    if (s_view == V_MAIN && map_layout() && y >= MAP_Y && y < MAP_Y + MAP_H) {   /* world <-> one field */
-        wm_long_press(x, y - MAP_Y, 480, MAP_H);
-        s_map_dirty = true; s_haptic = true;
+    if (s_view == V_MAIN && map_layout() && y >= MAP_Y && y < MAP_Y + MAP_H) {   /* map -> audio scope */
+        s_map_view = false; s_content_dirty = true; s_haptic = true;
+        return a;
+    }
+    if (map_decoder() && in_spectrum(x, y)) {                                  /* audio scope -> map */
+        s_map_view = true; s_content_dirty = true; s_haptic = true;
         return a;
     }
     if (in_spectrum(x, y)) { S->zoom = S->zoom == 4 ? 1 : (uint8_t)(S->zoom * 2); s_content_dirty = true; }  /* 1x 2x 4x */
@@ -1431,7 +1454,7 @@ ui_action_t ui_touch(int x, int y, bool down)
     if (down && !s_down) {
         s_down = true; s_dx = x; s_dy = y; s_down_ms = ST->now_ms; s_long_done = false;
     } else if (down && s_down) {
-        if (!s_long_done && ST->now_ms - s_down_ms >= (in_spectrum(s_dx, s_dy) ? LONG_SPEC_MS : LONG_MS) && abs(x - s_dx) < 20 && abs(y - s_dy) < 20) {
+        if (!s_long_done && ST->now_ms - s_down_ms >= (in_spectrum(s_dx, s_dy) && !map_decoder() ? LONG_SPEC_MS : LONG_MS) && abs(x - s_dx) < 20 && abs(y - s_dy) < 20) {
             s_long_done = true;
             a = long_press(s_dx, s_dy);
         }

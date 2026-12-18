@@ -18,9 +18,15 @@ typedef struct {
     int64_t t_ms;
 } spot_t;
 
-/* AXI SRAM on the target (DTCM is full); NOLOAD there, so everything is set before use */
-__attribute__((section(".axisram"))) static uint8_t s_fb[WM_MAX_H][WM_W];
-__attribute__((section(".axisram"))) static spot_t  s_spot[WM_MAX_SPOTS];
+/* D3 SRAM on the target: DTCM is full and the decoders' heap is the rest of AXI SRAM.
+ * NOLOAD, so everything is set before use. The map is rendered in strips of STRIP rows
+ * (every layer clipped to the strip), so it needs no whole-screen buffer. */
+#define MAP_RAM __attribute__((section(".d3_ram")))
+#define STRIP 16
+MAP_RAM static uint8_t s_fb[STRIP][WM_W];
+MAP_RAM static spot_t  s_spot[WM_MAX_SPOTS];
+static int s_y0, s_rows;                        /* the strip being rendered: map rows */
+static uint8_t *row(int y) { return y >= s_y0 && y < s_y0 + s_rows ? s_fb[y - s_y0] : NULL; }
 static int  s_n;
 static bool s_home_ok, s_zoom;
 static float s_home_lat, s_home_lon;
@@ -34,7 +40,6 @@ static const uint32_t PAL[WMC_N] = {
     [WMC_EDGE] = 0x000000, [WMC_STRIP] = 0x0a0a12, [WMC_DIM] = 0x9098a8,
 };
 uint32_t wm_color(int idx) { return idx >= 0 && idx < WMC_N ? PAL[idx] : 0; }
-const uint8_t *wm_buffer(void) { return &s_fb[0][0]; }
 bool wm_zoomed(void) { return s_zoom; }
 const char *wm_field(void) { return s_zoom ? s_field : ""; }
 int  wm_spots(void) { return s_n; }
@@ -51,30 +56,75 @@ static bool valid_loc(const char *s)
     return true;
 }
 
-bool wm_add_wspr(const char *text, float snr_db, int64_t t_ms)
+#define MAX_TOK 6
+static int split(const char *text, char tok[MAX_TOK][16])
 {
-    char tok[3][16]; int nt = 0;
-    for (const char *p = text; *p && nt < 3;) {
+    int nt = 0;
+    for (const char *p = text; *p && nt < MAX_TOK;) {
         while (*p == ' ') ++p;
         if (!*p) break;
         int k = 0;
         while (*p && *p != ' ') { if (k < 15) tok[nt][k++] = *p; ++p; }
         tok[nt++][k] = 0;
     }
-    if (nt < 2) return false;
-    char call[12]; const char *c = tok[0];
+    return nt;
+}
+
+/* a call sign token: <hashed> brackets removed; "<...>" (unknown hash) and words
+ * without both a letter and a digit (CQ, DX, QRZ, POTA) are not calls */
+static bool call_of(const char *c, char out[12])
+{
     size_t cl = strlen(c);
-    if (c[0] == '<' && cl >= 2 && c[cl - 1] == '>') { c++; cl -= 2; }   /* type 3: hashed call */
-    if (cl == 0 || cl >= sizeof call || !strncmp(c, "...", 3)) return false;
-    memcpy(call, c, cl); call[cl] = 0;
-    const char *loc = nt == 3 && valid_loc(tok[1]) ? tok[1] : NULL;
+    if (c[0] == '<' && cl >= 2 && c[cl - 1] == '>') { c++; cl -= 2; }
+    if (cl < 3 || cl >= 12 || !strncmp(c, "...", 3)) return false;
+    bool letter = false, digit = false;
+    for (size_t i = 0; i < cl; ++i) {
+        if (c[i] >= '0' && c[i] <= '9') digit = true;
+        else if (c[i] >= 'A' && c[i] <= 'Z') letter = true;
+        else if (c[i] != '/') return false;
+    }
+    if (!letter || !digit) return false;
+    memcpy(out, c, cl); out[cl] = 0;
+    return true;
+}
+
+static bool add_spot(const char *call, const char *loc, float snr_db, int64_t t_ms);
+
+bool wm_add_wspr(const char *text, float snr_db, int64_t t_ms)
+{
+    char tok[MAX_TOK][16], call[12];
+    int nt = split(text, tok);
+    if (nt < 2 || !call_of(tok[0], call)) return false;
+    return add_spot(call, nt == 3 && valid_loc(tok[1]) ? tok[1] : NULL, snr_db, t_ms);
+}
+
+/* FT8/FT4: "CQ K1ABC FN42", "CQ DX K1ABC FN42", "K1ABC W9XYZ EN52", "K1ABC W9XYZ R EN52":
+ * the locator is the last word (RR73 is a sign-off, not a square) and the call before
+ * it sent it. Without a locator ("K1ABC W9XYZ -11") the second call is the sender: a
+ * call already on the map is kept fresh. */
+bool wm_add_ft8(const char *text, float snr_db, int64_t t_ms)
+{
+    char tok[MAX_TOK][16], call[12];
+    int nt = split(text, tok);
+    if (nt < 2) return false;
+    const char *last = tok[nt - 1];
+    if (nt >= 3 && strlen(last) == 4 && valid_loc(last) && strcmp(last, "RR73")) {
+        int k = nt - 2;
+        if (k > 0 && !strcmp(tok[k], "R")) --k;
+        return call_of(tok[k], call) && add_spot(call, last, snr_db, t_ms);
+    }
+    return call_of(tok[1], call) && add_spot(call, NULL, snr_db, t_ms);
+}
+
+static bool add_spot(const char *call, const char *loc, float snr_db, int64_t t_ms)
+{
     double lat = 0, lon = 0;
     if (loc && !geo_locator_to_latlon(loc, &lat, &lon)) loc = NULL;
     int i = 0;
     bool added = false;
     while (i < s_n && strcmp(s_spot[i].call, call)) ++i;
     if (i == s_n) {
-        if (!loc) return false;                         /* type 2 of a call not yet placed */
+        if (!loc) return false;                         /* a call not yet placed, no locator */
         if (s_n < WM_MAX_SPOTS) i = s_n++;
         else { i = 0; for (int k = 1; k < s_n; ++k) if (s_spot[k].t_ms < s_spot[i].t_ms) i = k; }   /* the oldest goes */
         memset(&s_spot[i], 0, sizeof s_spot[i]);
@@ -143,14 +193,20 @@ bool wm_project(double lat, double lon, int w, int h, int *x, int *y)
 }
 
 /* ------------------------------------------------------------------ drawing */
-static void px(const view_t *v, int x, int y, uint8_t c) { if (x >= 0 && x < v->w && y >= 0 && y < v->h) s_fb[y][x] = c; }
+static void px(const view_t *v, int x, int y, uint8_t c)
+{
+    if (x < 0 || x >= v->w || y < 0 || y >= v->h) return;
+    uint8_t *r = row(y);
+    if (r) r[x] = c;
+}
 
 static void fill_x(const view_t *v, int y, float xa, float xb)
 {
     int x0 = (int)ceilf(xa - 0.5f), x1 = (int)ceilf(xb - 0.5f);
     if (x0 < 0) x0 = 0;
     if (x1 > v->w) x1 = v->w;
-    for (int x = x0; x < x1; ++x) s_fb[y][x] = WMC_LAND;
+    uint8_t *r = row(y);
+    for (int x = x0; r && x < x1; ++x) r[x] = WMC_LAND;
 }
 
 /* a land span in native longitude (-180..180) */
@@ -165,8 +221,8 @@ static void fill_span(const view_t *v, int y, float a, float b)
 
 static void draw_land(const view_t *v)
 {
-    __attribute__((section(".axisram"))) static float xs[256];
-    for (int y = 0; y < v->h; ++y) {
+    MAP_RAM static float xs[256];
+    for (int y = s_y0; y < s_y0 + s_rows && y < v->h; ++y) {
         const float lat = v->lat_top - ((float)y + 0.5f) * v->lat_span / (float)v->h;
         const float L = lat * 100.0f;
         for (int r = 0; r < wm_nrings;) {
@@ -239,8 +295,8 @@ static int text(const view_t *v, int x, int y, const char *s, uint8_t c, bool ed
 static void draw_grid(const view_t *v)
 {
     const int cols = v->world ? 18 : 10, rows = v->world ? (WM_LAT_TOP - WM_LAT_BOT) / 10 : 10;
-    for (int i = 0; i < cols; ++i) { int x = (int)lroundf((float)i * v->w / cols); for (int y = 0; y < v->h; ++y) s_fb[y][x] = WMC_GRID; }
-    for (int j = 0; j < rows; ++j) { int y = (int)lroundf((float)j * v->h / rows); memset(s_fb[y], WMC_GRID, (size_t)v->w); }
+    for (int i = 0; i < cols; ++i) { int x = (int)lroundf((float)i * v->w / cols); for (int y = 0; y < v->h; ++y) px(v, x, y, WMC_GRID); }
+    for (int j = 0; j < rows; ++j) { int y = (int)lroundf((float)j * v->h / rows); uint8_t *r = row(y); if (r) memset(r, WMC_GRID, (size_t)v->w); }
     for (int i = 0; i < cols; ++i) for (int j = 0; j < rows; ++j) {
         char b[5];
         int x = (int)lroundf((float)i * v->w / cols) + 2, y = (int)lroundf((float)j * v->h / rows) + 2;
@@ -285,7 +341,8 @@ static void path(const view_t *v, float lat, float lon)
         float p0 = ka * a[0] + kb * b[0], p1 = ka * a[1] + kb * b[1], p2 = ka * a[2] + kb * b[2];
         float la = asinf(p2 > 1 ? 1 : p2 < -1 ? -1 : p2) / (float)DEG, lo = atan2f(p1, p0) / (float)DEG, x, y;
         proj(v, la, lo, &x, &y);
-        if (i && fabsf(x - px0) < v->w / 2 && !((x < 0 && px0 < 0) || (x >= v->w && px0 >= v->w) || (y < 0 && py0 < 0) || (y >= v->h && py0 >= v->h)))
+        const float top = (float)s_y0 - 1, bot = (float)(s_y0 + s_rows);   /* this strip */
+        if (i && fabsf(x - px0) < v->w / 2 && !((x < 0 && px0 < 0) || (x >= v->w && px0 >= v->w) || (y < top && py0 < top) || (y > bot && py0 > bot)))
             line(v, (int)floorf(px0), (int)floorf(py0), (int)floorf(x), (int)floorf(y), WMC_PATH);
         px0 = x; py0 = y;
     }
@@ -318,29 +375,28 @@ static void label(const view_t *v, float x, float y, const char *s, uint8_t c, b
 static void draw_strip(int w, int h)
 {
     view_t sv = { w, h, 0, 360, 0, 1, true };
-    for (int y = h - WM_STRIP_H; y < h; ++y) memset(s_fb[y], WMC_STRIP, (size_t)w);
+    for (int y = h - WM_STRIP_H; y < h; ++y) { uint8_t *r = row(y); if (r) memset(r, WMC_STRIP, (size_t)w); }
     char b[80];
     if (s_zoom) {
         int n = 0;
         for (int i = 0; i < s_n; ++i) if (!strncmp(s_spot[i].loc, s_field, 2)) ++n;
-        snprintf(b, sizeof b, "%s: %d spot%s here, %d in all   long-press: world map", s_field, n, n == 1 ? "" : "s", s_n);
+        snprintf(b, sizeof b, "%s: %d spot%s here, %d in all   tap: world   hold: spectrum", s_field, n, n == 1 ? "" : "s", s_n);
     } else
-        snprintf(b, sizeof b, "WSPR spots, last hour: %d%s   long-press: zoom", s_n, s_home_ok ? "" : "   (set QTH for paths)");
+        snprintf(b, sizeof b, "Spots, last hour: %d%s   tap: zoom   hold: spectrum", s_n, s_home_ok ? "" : " (set Grid for paths)");
     text(&sv, 4, h - WM_STRIP_H + (WM_STRIP_H - TEXT_H) / 2, b, WMC_DIM, false);
 }
 
-void wm_render(int w, int h)
+/* one strip (rows s_y0 .. s_y0 + s_rows - 1 of the w x h map) into s_fb */
+static void render(int w, int h)
 {
-    if (w > WM_W) w = WM_W;
-    if (h > WM_MAX_H) h = WM_MAX_H;
     if (s_ink0 < 0) find_ink();
     view_t v = view(w, h);
-    for (int y = 0; y < v.h; ++y) memset(s_fb[y], WMC_SEA, (size_t)w);
+    for (int y = s_y0; y < s_y0 + s_rows && y < v.h; ++y) memset(row(y), WMC_SEA, (size_t)w);
     draw_land(&v);
     draw_grid(&v);
     if (s_home_ok) for (int i = 0; i < s_n; ++i) path(&v, s_spot[i].lat, s_spot[i].lon);
     const int r = v.world ? 1 : 2;
-    __attribute__((section(".axisram"))) static box_t used[WM_MAX_SPOTS + 1];
+    MAP_RAM static box_t used[WM_MAX_SPOTS + 1];
     int nu = 0;
     float x, y;
     if (s_home_ok) {
@@ -360,7 +416,9 @@ void wm_render(int w, int h)
     draw_strip(w, h);
 }
 
-void wm_long_press(int x, int y, int w, int h)
+void wm_world(void) { s_zoom = false; }
+
+void wm_tap(int x, int y, int w, int h)
 {
     view_t v = view(w, h);
     if (s_zoom) { s_zoom = false; return; }
@@ -375,18 +433,21 @@ void wm_long_press(int x, int y, int w, int h)
 }
 
 typedef struct { uint8_t lut[WMC_N][3]; } blit_t;
-static void row_map(int row, uint8_t *p, int w, void *vctx)
+static void row_map(int r, uint8_t *p, int w, void *vctx)
 {
     blit_t *b = vctx;
-    for (int x = 0; x < w; ++x, p += 3) memcpy(p, b->lut[s_fb[row][x]], 3);
+    for (int x = 0; x < w; ++x, p += 3) memcpy(p, b->lut[s_fb[r][x]], 3);
 }
 
 void wm_draw(int x, int y, int w, int h)
 {
     if (w > WM_W) w = WM_W;
     if (h > WM_MAX_H) h = WM_MAX_H;
-    wm_render(w, h);
-    __attribute__((section(".axisram"))) static blit_t b;
+    MAP_RAM static blit_t b;
     for (int i = 0; i < WMC_N; ++i) gfx_put(b.lut[i], PAL[i]);
-    gfx_rows(x, y, w, h, row_map, &b);
+    for (s_y0 = 0; s_y0 < h; s_y0 += STRIP) {
+        s_rows = h - s_y0 < STRIP ? h - s_y0 : STRIP;
+        render(w, h);
+        gfx_rows(x, y + s_y0, w, s_rows, row_map, &b);
+    }
 }
