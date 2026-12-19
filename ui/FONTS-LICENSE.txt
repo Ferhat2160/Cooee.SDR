@@ -4,3 +4,8 @@ DejaVu fonts are based on Bitstream Vera fonts. Bitstream Vera Fonts Copyright (
 Bitstream, Inc. DejaVu changes are in public domain. Licence text:
 https://dejavu-fonts.github.io/License.html  (permissive; allows embedding and
 redistribution; derived fonts must not use the names "Bitstream" or "Vera").
+
+The "Cooee" font set in fonts_cooee_gen.c (VISUAL > Font) is rendered with
+tools/gen_fonts_cooee.py from Cooee Mono Regular, Cooee Mono Bold and Cooee Display
+Black (tools/fonts/*.ttf). The Cooee fonts are designed by and copyright (c) 2026
+VK3TR.

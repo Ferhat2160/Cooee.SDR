@@ -13,17 +13,17 @@ all: test
 test_input: test_input.c ../drivers/encoder.c
 	$(CC) $(CFLAGS) -I../drivers $^ -o $@
 
-test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/mirror.c ../ui/screen_bench.c ../dsp/spec_fft.c
+test_display: test_display.c ../drivers/ili9488.c ../drivers/ft6x36.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/fonts_cooee_gen.c ../ui/spectrum.c ../ui/mirror.c ../ui/screen_bench.c ../dsp/spec_fft.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui $^ $(FT8)/fft/kiss_fft.c -lm -o $@
 
 test_console: test_console.c ../ui/console.c
 	$(CC) $(CFLAGS) -I../ui $^ -o $@
 
 WM_SRC = ../ui/wspr_map.c ../ui/world_map_gen.c ../decoders/geo.c
-test_ui: test_ui.c ../ui/ui.c $(WM_SRC) ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../ui/mirror.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+test_ui: test_ui.c ../ui/ui.c $(WM_SRC) ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/fonts_cooee_gen.c ../ui/spectrum.c ../ui/mirror.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
-test_mirror: test_mirror.c ../ui/mirror.c ../ui/ui.c $(WM_SRC) ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
+test_mirror: test_mirror.c ../ui/mirror.c ../ui/ui.c $(WM_SRC) ../ui/qrcode.c ../ui/gfx.c ../ui/fonts_gen.c ../ui/fonts_cooee_gen.c ../ui/spectrum.c ../drivers/ili9488.c ../app/settings.c ../app/band_plan.c
 	$(CC) $(CFLAGS) -I../drivers -I../ui -I../app $^ -lm -o $@
 
 test_cat: test_cat.c ../app/cat.c

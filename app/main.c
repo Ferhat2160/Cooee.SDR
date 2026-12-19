@@ -1740,6 +1740,7 @@ int main(void)
     lcd_bus_init();
     ili9488_init();
     gfx_init();
+    gfx_font_set(s_set.font);         /* VISUAL > Font, the splash too */
     ui_splash_show();                 /* drawn before the backlight comes on */
     uint32_t splash_at = board_millis();
     bool splash = true;

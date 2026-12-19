@@ -114,7 +114,7 @@ void settings_sanitize(settings_t *s)
     CLAMP(s->bright_min, 1, 100); CLAMP(s->bright_max, 1, 100);
     if (s->bright_min > s->bright_max) s->bright_min = s->bright_max;
     CLAMP(s->reduce_time, 0, 240); CLAMP(s->sleep_time, 0, 240); s->lcd_sleep &= 1;
-    CLAMP(s->fft_ave, 0, 10); CLAMP(s->fft_scale, 20, 120); CLAMP(s->fft_color, 0, 4);
+    CLAMP(s->fft_ave, 0, 10); CLAMP(s->fft_scale, 20, 120); CLAMP(s->fft_color, 0, 4); CLAMP(s->font, 0, 1);
     CLAMP(s->pan_percent, 10, 90); CLAMP(s->wtf_delay, 0, 10); CLAMP(s->wtf_gain, 0, 100);
     if (s->zoom != 1 && s->zoom != 2 && s->zoom != 4) s->zoom = 1;
     if (s->decoder >= DEC_COUNT) s->decoder = DEC_OFF;

@@ -20,6 +20,12 @@ typedef struct {
 
 extern const gfx_font_t font_tiny, font_small, font_med, font_big;
 extern const gfx_font_t font_title, font_sub;  /* splash glyphs only */
+/* Font set (VISUAL > Font): 0 Default (DejaVu, ui/fonts_gen.c), 1 Cooee (ui/fonts_cooee_gen.c,
+ * same cells). Text drawn with &font_tiny etc. uses the set's glyphs; gfx_font gives them. */
+enum { GFX_FONT_DEFAULT = 0, GFX_FONT_COOEE, GFX_FONT_COUNT };
+void gfx_font_set(int set);
+int  gfx_font_get(void);
+const gfx_font_t *gfx_font(const gfx_font_t *f);
 
 /* Row renderer: fill `w` pixels (3 bytes each) for row `row` (0-based in the window). */
 typedef void (*gfx_row_fn)(int row, uint8_t *rgb, int w, void *ctx);

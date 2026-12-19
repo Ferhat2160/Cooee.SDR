@@ -65,6 +65,21 @@ void gfx_rect(int x, int y, int w, int h, gfx_color_t c)
     gfx_fill(x, y, 1, h, c); gfx_fill(x + w - 1, y, 1, h, c);
 }
 
+extern const gfx_font_t font_tiny_cooee, font_small_cooee, font_med_cooee, font_big_cooee,
+                         font_title_cooee, font_sub_cooee;
+static int s_font_set;
+void gfx_font_set(int set) { s_font_set = (set > 0 && set < GFX_FONT_COUNT) ? set : GFX_FONT_DEFAULT; }
+int  gfx_font_get(void) { return s_font_set; }
+const gfx_font_t *gfx_font(const gfx_font_t *f)
+{
+    static const gfx_font_t *const alt[][2] = {
+        { &font_tiny, &font_tiny_cooee }, { &font_small, &font_small_cooee }, { &font_med, &font_med_cooee },
+        { &font_big, &font_big_cooee }, { &font_title, &font_title_cooee }, { &font_sub, &font_sub_cooee } };
+    if (s_font_set == GFX_FONT_COOEE)
+        for (unsigned i = 0; i < sizeof alt / sizeof alt[0]; ++i) if (alt[i][0] == f) return alt[i][1];
+    return f;
+}
+
 typedef struct { const gfx_font_t *f; const char *s; int n; gfx_color_t fg, bg; uint8_t lut[16][3]; } text_ctx;
 
 static const uint8_t *glyph(const gfx_font_t *f, char c)
@@ -94,7 +109,7 @@ int gfx_text_width(const gfx_font_t *f, const char *s) { return (int)strlen(s) *
 
 int gfx_text_field(int x, int y, const gfx_font_t *f, const char *s, int cells, gfx_color_t fg, gfx_color_t bg)
 {
-    text_ctx t = { f, s, (int)strlen(s), fg, bg, {{0}} };
+    text_ctx t = { gfx_font(f), s, (int)strlen(s), fg, bg, {{0}} };
     if (cells > 0 && t.n > cells) t.n = cells;
     for (int a = 0; a < 16; ++a) {                        /* alpha blend LUT fg over bg */
         int r = (((fg >> 16) & 255) * a + ((bg >> 16) & 255) * (15 - a)) / 15;

@@ -40,6 +40,9 @@ on air. `docs/ROADMAP.md` has the full status.
   frequency scale, waterfall and three decoder lines. VISUAL > DC reject (on by
   default) removes the tuner's noise hump at the centre of the scope at 1x (the LO);
   a signal there still shows. The scope only: the audio is unaffected.
+- VISUAL > Font: Default (DejaVu Sans Mono) or Cooee (Cooee Mono Regular and Bold,
+  Cooee Display Black on the splash; fonts by VK3TR, in tools/fonts). Both use the
+  same character cells, so the layout does not change.
 - FT8, FT4 and WSPR start on the audio scope: the scope and waterfall show the
   receiver's audio from 0 to 3 kHz (6.25 Hz per pixel, one FT8 tone spacing), as
   WSJT-X's wide graph does, with the receive filter shaded. A long press (0.8 s) there

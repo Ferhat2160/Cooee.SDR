@@ -106,6 +106,21 @@ int main(void)
             CHECK(S.fft_color == (c0 + i) % 5, "FFT color step %d: %d", i, S.fft_color);
         }
     }
+    {   /* Font: a tap toggles Default <-> Cooee; the main screen redraws in it */
+        const int fx = 8 + 2 * 94 + 40, fy = 70 + 22 + 2 * 56 + 25;   /* tile 13: row 3, column 3 */
+        uint8_t f0 = S.font;
+        tapxy(fx, fy); CHECK(S.font == GFX_FONT_COOEE && ui_in_menu(), "Font tile: Cooee (%d)", S.font);
+        ui_draw(); CHECK(gfx_font_get() == GFX_FONT_COOEE, "the Cooee glyphs in use");
+        CHECK(gfx_font(&font_med) != &font_med && gfx_font(&font_med)->w == font_med.w && gfx_font(&font_med)->h == font_med.h,
+              "Cooee font_med: other glyphs, same cell");
+        ui_draw(); ppm("visual_cooee");
+        tapxy(200, 290); ui_draw(); ui_draw(); ppm("main_cooee");
+        tapxy(200, 290); tapxy(fx, fy); ui_draw();
+        CHECK(S.font == GFX_FONT_DEFAULT && gfx_font_get() == GFX_FONT_DEFAULT && gfx_font(&font_med) == &font_med, "Font tile again: Default");
+        S.font = GFX_FONT_COOEE; ui_draw(); ui_splash_show(); ppm("splash_cooee"); ui_splash_end();
+        S.font = f0; ui_draw(); ui_splash_show(); ppm("splash"); ui_splash_end(); ui_draw();
+        CHECK(gfx_font_get() == f0, "font back to %d", f0);
+    }
     tapxy(200, 290);
     tapxy(360, 290); ppm("mode");
     {   /* RTTY baud, shift, reverse: a tap steps through, Auto last, wraps */

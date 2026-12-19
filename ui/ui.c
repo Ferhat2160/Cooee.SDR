@@ -123,6 +123,7 @@ static const char *const ANT[]   = { "50 Ohm", "Hi-Z" };
 static const char *const VBAT[]  = { "Standart", "Low" };
 static const char *const AGCN[]  = { "OFF", "FAST", "MEDIUM", "SLOW", "LONG" };
 static const char *const EQN[]   = { "OFF", "SOFT", "LIVE", "CLUB", "ROCK", "BASS", "JAZZ", "POP", "VOICE" };
+static const char *const FONTN[] = { "Default", "Cooee" };   /* VISUAL Font: settings font, GFX_FONT_* */
 static const char *const COLN[]  = { "Rainbow", "Turbo", "Inferno", "Magma", "Okabe-Ito" };
 static const char *const NBC[]   = { "1", "2", "3", "4" };
 static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
@@ -180,6 +181,7 @@ static const tile_t T_VISUAL[] = {
     { "WTF delay",   T_INT,    1, F(wtf_delay), 0, 10, 1, NULL, "", 0 },
     { "WTF Gain",    T_INT,    1, F(wtf_gain), 0, 100, 5, NULL, "", 0 },
     { "DC reject",   T_ENUM,   1, F(dc_show), 0, 1, 1, DCN, NULL, 0 },   /* the LO hump, scope only */
+    { "Font",        T_ENUM,   1, F(font), 0, GFX_FONT_COUNT - 1, 1, FONTN, NULL, 0 },   /* a tap toggles */
 };
 static const tile_t T_MODE[] = {
     { "USB", T_MODESEL, 0, 0, 0, 0, 0, NULL, NULL, DM_USB },
@@ -1065,7 +1067,7 @@ static void draw_header(void)
             { "S", -127 }, { "1", -121 }, { "3", -109 }, { "5", -97 }, { "7", -85 }, { "9", -73 }, { "+20", -53 }, { "+40", -33 } };
         for (unsigned i = 0; i < sizeof L / sizeof L[0]; ++i)
             gfx_text(SM_X + 6 + smx(L[i].dbm) - (i ? tiny_w(L[i].t) / 2 : 0), SM_Y + 3, &font_tiny, L[i].t, L[i].dbm > -73 ? RED : FG, BG);
-        gfx_text(SM_X + 192, SM_Y + 3, &font_tiny, "SNR", FG, BG);
+        gfx_text(SM_X + SM_W - 3 - tiny_w("SNR"), SM_Y + 3, &font_tiny, "SNR", FG, BG);   /* right-aligned in the box: a gap after +40 */
         gfx_fill(0, CONT_Y - 3, 480, 1, GRID);
     }
     int w = smx(ST->smeter_dbm);
@@ -1173,6 +1175,7 @@ void ui_splash_end(void)
 void ui_draw(void)
 {
     if (s_splash) return;
+    if (S->font != gfx_font_get()) { gfx_font_set(S->font); s_need_full = true; s_map_dirty = true; }   /* VISUAL > Font */
     if (s_view == V_SSTV) { draw_sstv_full(); return; }
     if (s_need_full) { s_need_full = false; ui_full_redraw(); return; }
     draw_top();
@@ -1276,7 +1279,7 @@ static ui_action_t tap_menu(int x, int y)
     case T_TOGGLE: tset(ti, !tget(ti)); break;
     case T_ENUM:
         if (ti->off == F(haptic) || ti->off == F(fft_color) || ti->off == F(rtty_baud_i) || ti->off == F(rtty_shift_i) ||
-            ti->off == F(rtty_rev) || ti->off == F(lna_gr) || ti->off == F(dc_show))
+            ti->off == F(rtty_rev) || ti->off == F(lna_gr) || ti->off == F(dc_show) || ti->off == F(font))
             tset(ti, (tget(ti) + 1) % (ti->mx + 1));     /* steps, wraps */
         break;
     case T_DECODER: s_view = V_DECODER; s_sel = -1; s_content_dirty = true; return a;   /* the choice screen */

@@ -92,6 +92,7 @@ typedef struct {
     uint8_t  rtty_deep;            /* 1: the RTTY decoder is RTTY-DEEP (tools/rtty_nn neural model), 0: classic */
     uint8_t  dc_show;              /* VISUAL "DC reject": 0 = On (the default; older records hold 0 in this
                                     * byte, which was trailing padding), 1 = Off (the LO hump shown raw) */
+    uint8_t  font;                 /* VISUAL "Font": GFX_FONT_* (0 Default, older records; 1 Cooee) */
 } settings_t;
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */

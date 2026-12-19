@@ -248,7 +248,7 @@ static void draw_land(const view_t *v)
 }
 
 /* font_tiny into the buffer: ink above alpha 6; the rows with ink are found once */
-static int s_ink0 = -1, s_ink1;
+static int s_ink0 = -1, s_ink1, s_ink_set = -1;
 static const uint8_t *glyph(const gfx_font_t *f, char c)
 {
     const char *p = strchr(f->chars, c);
@@ -262,8 +262,8 @@ static int ink(const gfx_font_t *f, const uint8_t *g, int row, int col)
 }
 static void find_ink(void)
 {
-    const gfx_font_t *f = &font_tiny;
-    s_ink0 = f->h; s_ink1 = 0;
+    const gfx_font_t *f = gfx_font(&font_tiny);
+    s_ink0 = f->h; s_ink1 = 0; s_ink_set = gfx_font_get();
     for (const char *c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/"; *c; ++c) {
         const uint8_t *g = glyph(f, *c);
         for (int r = 0; r < f->h; ++r) for (int k = 0; k < f->w; ++k)
@@ -275,8 +275,8 @@ static void find_ink(void)
 /* text with its ink's top-left at (x, y); edge: a 1 px dark outline first */
 static int text(const view_t *v, int x, int y, const char *s, uint8_t c, bool edge)
 {
-    const gfx_font_t *f = &font_tiny;
-    if (s_ink0 < 0) find_ink();
+    const gfx_font_t *f = gfx_font(&font_tiny);
+    if (s_ink0 < 0 || s_ink_set != gfx_font_get()) find_ink();
     for (int pass = edge ? 0 : 1; pass < 2; ++pass) {
         int cx = x;
         for (const char *q = s; *q; ++q, cx += f->w) {
