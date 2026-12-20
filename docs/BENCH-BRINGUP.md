@@ -103,8 +103,7 @@ stat: SAI blocks 390 (expect 390), DSP load ~5%, IQ peak -xx dBFS, ...
 
 ## 3. Display and touch
 About 1.3 s after power-up (stock's reset timing) the screen should show a large
-frequency `14.074.000`, `USB` in amber, a clock (red = unsynced, amber = acquiring,
-green = locked), a moving spectrum with a red dial marker, a waterfall, and an
+frequency `14.074.000`, `USB` in amber, a white UTC clock, a moving spectrum with a red dial marker, a waterfall, and an
 empty text area at the bottom.
 
 | Observation | Meaning / next step |

@@ -1304,6 +1304,7 @@ static void apply_settings(void)
     if (CH(fft_ave)) s_spec.avg_k = 1.0f / (1.0f + s_set.fft_ave);
     if (CH(fft_scale)) { s_spec.range_db = s_set.fft_scale; s_spec.ref_db = SPEC_BOTTOM_DBM + s_set.fft_scale; }
     if (CH(fft_color)) s_spec.pal_id = s_set.fft_color;
+    if (CH(invert) && !s_flash_until) ili9488_invert(s_set.invert);   /* a long press on VISUAL; a flash ends in it */
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
     if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
     if (CH(decoder) || (s_set.decoder == DEC_SONDE && CH(sonde_type)) || (s_set.decoder == DEC_CW && CH(cw_deep)) || (s_set.decoder == DEC_RTTY && CH(rtty_deep)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
@@ -2051,9 +2052,9 @@ int main(void)
         /* HARD > Haptic: a tap on a button clicks and/or flashes (inverts) the screen */
         if (ui_take_haptic() && !lcd_off) {
             if (s_set.haptic & 1) s_click_i = 0;
-            if (s_set.haptic & 2) { if (!s_flash_until) ili9488_invert(true); s_flash_until = (now_ms + 60u) | 1u; }
+            if (s_set.haptic & 2) { if (!s_flash_until) ili9488_invert(!s_set.invert); s_flash_until = (now_ms + 60u) | 1u; }
         }
-        if (s_flash_until && (int32_t)(now_ms - s_flash_until) >= 0) { ili9488_invert(false); s_flash_until = 0; }
+        if (s_flash_until && (int32_t)(now_ms - s_flash_until) >= 0) { ili9488_invert(s_set.invert); s_flash_until = 0; }
 
         /* backlight: dim after REDUCE TIME, off after SLEEP TIME if LCD SLEEP (stock VISUAL) */
         if (!lcd_off) {

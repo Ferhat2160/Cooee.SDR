@@ -50,7 +50,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID, V_HW } view_t;
+typedef enum { V_MAIN = 0, V_HARD, V_AUDIO, V_VISUAL, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID, V_HW, V_FILTER } view_t;
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
@@ -133,6 +133,7 @@ static const char *const REVN[] = { "Disable", "Enable", "Auto" };   /* also LNA
 #define ACT_CLOCK 1000                   /* T_ACTION in the UI only: open the CLOCK screen */
 #define ACT_GRID  1001                   /* T_ACTION in the UI only: open the GRID screen */
 #define ACT_HW    1002                   /* T_ACTION in the UI only: open the HW STATUS screen */
+#define ACT_FILTER 1003                  /* T_ACTION in the UI only: open the FILTER BANDWIDTH screen */
 static const char *const HAPN[] = { "Off", "Audio", "Flash", "Both" };
 static const tile_t T_HARD[] = {
     { "EN1 reverse", T_TOGGLE, 1, F(enc1_rev), 0, 1, 1, ONOFF, NULL, 0 },
@@ -160,7 +161,7 @@ static const tile_t T_AUDIO[] = {
     { "AGC GAIN",    T_INT,    1, F(agc_gain), 0, 100, 1, NULL, "dB", 0 },
     { "EQ TYPE",     T_ENUM,   1, F(eq_type), 0, 8, 1, EQN, NULL, 0 },
     { "WFM stereo",  T_TOGGLE, 1, F(wfm_stereo), 0, 1, 1, ONOFF, NULL, 0 },
-    { "NR",          T_TOGGLE, 1, F(nr_on), 0, 1, 1, ONOFF, NULL, 0 },
+    { "Filter BW",   T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, ACT_FILTER },   /* NR: the main screen's button */
     { "NR Threshold", T_INT,   1, F(nr_thresh), 1, 10, 1, NULL, "", 0 },
     { "SQL",         T_TOGGLE, 1, F(sql_on), 0, 1, 1, ONOFF, NULL, 0 },
     { "SQL Threshold", T_INT,  1, F(sql_thresh), 0, 100, 1, NULL, "", 0 },
@@ -290,6 +291,14 @@ static void draw_tile(view_t v, int i)
             const char *q = S->qth[0] ? S->qth : "not set";
             gfx_text(x + (TILE_W - w) / 2, y + 7, fn, lb, FG, TILE_BG);
             gfx_text(x + (TILE_W - tiny_w(q)) / 2, y + 30, &font_tiny, q, S->qth[0] ? TILE_LBL : RGB(170, 170, 170), TILE_BG);
+            return;
+        }
+        if (ti->kind == T_ACTION && ti->act == ACT_FILTER) {        /* drawn as a setting: the label, the passband */
+            char q[24]; snprintf(q, sizeof q, "%d-%d", S->bw_lo[S->mode], S->bw_hi[S->mode]);
+            gfx_text(x + (TILE_W - tiny_w(lb)) / 2, y + 6, &font_tiny, lb, TILE_LBL, TILE_BG);
+            int qw = gfx_text_width(&font_small, q);
+            if (qw > TILE_W - 4) gfx_text(x + (TILE_W - tiny_w(q)) / 2, y + 28, &font_tiny, q, FG, TILE_BG);
+            else gfx_text(x + (TILE_W - qw) / 2, y + 24, &font_small, q, FG, TILE_BG);
             return;
         }
         gfx_text(x + (TILE_W - w) / 2, y + (fn == &font_med ? 8 : 14), fn, lb, FG, TILE_BG);
@@ -511,6 +520,82 @@ static ui_action_t tap_clock(int x, int y)
         if (d) clock_step(f, d);
         if (old != f) draw_clock_field(old);
         draw_clock_field(f);
+        return a;
+    }
+    return a;
+}
+
+/* ---------------------------------------------------------------- FILTER BANDWIDTH screen
+ * AUDIO > Filter BW: the low and high audio edges of the current mode's filter (Hz), each
+ * with an up arrow above and a down arrow below (50 Hz a tap). The knobs change them as
+ * the FLT box does on the main screen: Frequency the low edge, Volume the high edge.
+ * Back returns to AUDIO. */
+#define FB_X(f)   (24 + (f) * 164)
+#define FB_W      130
+#define FB_LBL_Y  (CONT_Y + 26)
+#define FB_UP_Y   (FB_LBL_Y + 20)
+#define FB_AR_H   38
+#define FB_V_Y    (FB_UP_Y + FB_AR_H + 4)
+#define FB_V_H    50
+#define FB_DN_Y   (FB_V_Y + FB_V_H + 4)
+#define FB_STEP   50
+static int s_fb_shown[2] = { -1, -1 };          /* the edges on screen, to redraw on a change */
+
+static int16_t *fb_edge(int f) { return f ? &S->bw_hi[S->mode] : &S->bw_lo[S->mode]; }
+static void draw_fb_value(int f)
+{
+    int x = FB_X(f), v = *fb_edge(f);
+    s_fb_shown[f] = v;
+    gfx_fill(x, FB_V_Y, FB_W, FB_V_H, BG);
+    gfx_rect(x, FB_V_Y, FB_W, FB_V_H, GRID);
+    char t[8]; snprintf(t, sizeof t, "%d", v);
+    int tw = gfx_text_width(&font_big, t), uw = gfx_text_width(&font_small, "Hz");
+    int tx = x + (FB_W - tw - 4 - uw) / 2;
+    gfx_text(tx, FB_V_Y + (FB_V_H - font_big.h) / 2, &font_big, t, FREQ_C, BG);
+    gfx_text(tx + tw + 4, FB_V_Y + FB_V_H - 8 - font_small.h, &font_small, "Hz", FG, BG);
+}
+static void draw_filter(void)
+{
+    title("FILTER BANDWIDTH");
+    static const char *const LB[2] = { "Low", "High" };
+    for (int f = 0; f < 2; ++f) {
+        int x = FB_X(f);
+        gfx_text(x + (FB_W - gfx_text_width(&font_small, LB[f])) / 2, FB_LBL_Y, &font_small, LB[f], TILE_LBL, BG);
+        gfx_fill(x, FB_UP_Y, FB_W, FB_AR_H, TILE_BG); gfx_rect(x, FB_UP_Y, FB_W, FB_AR_H, GRID);
+        tri(x + FB_W / 2, FB_UP_Y + 9, 20, true, FG);
+        gfx_fill(x, FB_DN_Y, FB_W, FB_AR_H, TILE_BG); gfx_rect(x, FB_DN_Y, FB_W, FB_AR_H, GRID);
+        tri(x + FB_W / 2, FB_DN_Y + 9, 20, false, FG);
+        draw_fb_value(f);
+    }
+    gfx_fill(CLK_BX, FB_UP_Y, CLK_BW, CLK_BH, TILE_BG); gfx_rect(CLK_BX, FB_UP_Y, CLK_BW, CLK_BH, GRID);
+    gfx_text(CLK_BX + (CLK_BW - gfx_text_width(&font_med, "Back")) / 2, FB_UP_Y + (CLK_BH - font_med.h) / 2, &font_med, "Back", FG, TILE_BG);
+    char m[16]; snprintf(m, sizeof m, "%s filter", S->mode == DM_AM ? ui_am_name() : ui_mode_name(S->mode));
+    static const char *const K[] = { "Knobs:", "Freq: Low", "Vol: High" };
+    int ty = FB_UP_Y + CLK_BH + 8;
+    gfx_text(CLK_BX, ty, &font_small, m, FG, BG);
+    for (int i = 0; i < 3; ++i) gfx_text(CLK_BX, ty + (i + 1) * font_small.h + 6, &font_small, K[i], GRID, BG);
+}
+static void filter_changed(void)                 /* from the knobs: redraw the edges that moved */
+{
+    for (int f = 0; f < 2; ++f) if (*fb_edge(f) != s_fb_shown[f]) draw_fb_value(f);
+}
+static ui_action_t tap_filter(int x, int y)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (x >= CLK_BX && x < CLK_BX + CLK_BW && y >= FB_UP_Y && y < FB_UP_Y + CLK_BH) {   /* Back */
+        s_haptic = true;
+        s_view = V_AUDIO; s_sel = -1; s_content_dirty = true;
+        return a;
+    }
+    for (int f = 0; f < 2; ++f) {
+        if (x < FB_X(f) || x >= FB_X(f) + FB_W) continue;
+        int d = (y >= FB_UP_Y && y < FB_UP_Y + FB_AR_H) ? 1 : (y >= FB_DN_Y && y < FB_DN_Y + FB_AR_H) ? -1 : 0;
+        if (!d) return a;
+        s_haptic = true;
+        int16_t *e = fb_edge(f);
+        *e = (int16_t)(*e + d * FB_STEP);
+        settings_sanitize(S);                       /* limits; the high edge stays 50 Hz above the low */
+        filter_changed();
         return a;
     }
     return a;
@@ -938,12 +1023,8 @@ static void draw_info(void)
         if (S->mode == DM_WFM && ST->rds_ps[0]) gfx_text(300, CONT_Y + 1, &font_small, ST->rds_ps, YELLOW, BG);
     }
     int64_t t = ST->utc_ms / 1000;
-    snprintf(b, sizeof b, "%02d:%02d:%02d%d", (int)((t / 3600) % 24), (int)((t / 60) % 60), (int)(t % 60), ST->sync_state);
-    if (changed(E_CLOCK, b)) {
-        b[8] = 0;
-        gfx_color_t c = ST->sync_state == 2 ? RGB(110, 170, 255) : ST->sync_state == 1 ? YELLOW : RED;
-        gfx_text_field(400, CONT_Y + 1, &font_small, b, 8, c, BG);
-    }
+    snprintf(b, sizeof b, "%02d:%02d:%02d", (int)((t / 3600) % 24), (int)((t / 60) % 60), (int)(t % 60));
+    if (changed(E_CLOCK, b)) gfx_text_field(400, CONT_Y + 1, &font_small, b, 8, RGB(255, 255, 255), BG);   /* UTC, white */
 }
 
 static void draw_main_content(bool all)
@@ -1110,7 +1191,7 @@ static void draw_buttons(void)
     snprintf(b, sizeof b, "%d%d", (int)s_view, S->nr_on);
     if (!changed(E_BTNS, b)) return;
     for (int i = 0; i < 6; ++i) {
-        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK || s_view == V_GRID || s_view == V_HW)) || (i == 1 && s_view == V_AUDIO) ||
+        bool on = (i == 0 && (s_view == V_HARD || s_view == V_CLOCK || s_view == V_GRID || s_view == V_HW)) || (i == 1 && (s_view == V_AUDIO || s_view == V_FILTER)) ||
                   (i == 2 && s_view == V_VISUAL) || (i == 3 && S->nr_on) || (i == 4 && (s_view == V_MODE || s_view == V_DECODER || s_view == V_SONDE)) || (i == 5 && s_view == V_BAND);
         int x = i * BTN_W;
         gfx_fill(x + 1, BTN_Y, BTN_W - 2, BTN_H, on ? BTN_ON : BTN_BG);
@@ -1125,6 +1206,7 @@ static void draw_content(void)
 {
     if (s_view == V_MAIN) { draw_main_content(s_content_dirty); s_content_dirty = false; return; }
     if (s_view == V_HW && s_hw_dirty && !s_content_dirty) { draw_hw_lines(); return; }
+    if (s_view == V_FILTER && !s_content_dirty) { filter_changed(); return; }
     if (!s_content_dirty) return;
     s_content_dirty = false;
     switch (s_view) {
@@ -1135,6 +1217,7 @@ static void draw_content(void)
     case V_CLOCK:  draw_clock(); return;
     case V_GRID:   draw_grid(); return;
     case V_HW:     draw_hw(); return;
+    case V_FILTER: draw_filter(); return;
     case V_BAND: {
         char t[32]; snprintf(t, sizeof t, "BAND PAGE %d OF %d", s_band_page + 1, (int)(SET_NMEM / 10));
         title(t);
@@ -1292,6 +1375,7 @@ static ui_action_t tap_menu(int x, int y)
         if (ti->act == ACT_CLOCK) { go(V_CLOCK); return a; }
         if (ti->act == ACT_GRID) { go(V_GRID); return a; }
         if (ti->act == ACT_HW) { go(V_HW); return a; }
+        if (ti->act == ACT_FILTER) { go(V_FILTER); return a; }
         break;
     default: break;
     }
@@ -1389,6 +1473,7 @@ static ui_action_t tap(int x, int y)
     case V_KEYPAD: return tap_keypad(x, y);
     case V_CLOCK: return tap_clock(x, y);
     case V_GRID:  return tap_grid(x, y);
+    case V_FILTER: return tap_filter(x, y);
     case V_HW:    if (y >= CONT_Y && y < BTN_Y) { s_haptic = true; s_view = V_HARD; s_sel = -1; s_content_dirty = true; } return a;
     case V_DECODER:
         for (int k = 0; k < NSLOT; ++k) {
@@ -1432,6 +1517,10 @@ static bool in_spectrum(int x, int y)            /* main view, spectrum + scale 
 static ui_action_t long_press(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (y >= BTN_Y && x / BTN_W == 2) {                                         /* VISUAL held: inverted colours */
+        S->invert ^= 1; s_haptic = true;
+        return a;
+    }
     if (s_view == V_BAND && y >= CONT_Y && y < BTN_Y) {
         int i = hit_tile(x, y, 10);
         if (i >= 0) { a.kind = UIA_SAVE_MEM; a.arg = s_band_page * 10 + i; s_content_dirty = true; s_haptic = true; }
@@ -1474,7 +1563,7 @@ ui_action_t ui_encoders(int dt, int dv)
 {
     ui_action_t a = { UIA_NONE, 0 };
     if (s_view == V_KEYPAD) return a;
-    if (s_flt_focus) {
+    if (s_flt_focus || s_view == V_FILTER) {        /* FLT box, or the FILTER BANDWIDTH screen */
         int m = S->mode;
         int stepw = m == DM_WFM ? 500 : 50;
         S->bw_hi[m] = (int16_t)(S->bw_hi[m] + dv * stepw);

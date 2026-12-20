@@ -23,7 +23,8 @@ on air. `docs/ROADMAP.md` has the full status.
 - 160 kHz I/Q sample rate, as stock, which gives a 160 kHz span and WFM stereo.
 - Modes: AM, SAM (synchronous AM), LSB, USB, CW, NFM, WFM mono/stereo with RDS
   (station name on screen).
-- Variable filters. Tap the FLT box, then set the low and high edges with the knobs.
+- Variable filters. Tap the FLT box, then set the low and high edges with the knobs, or
+  use AUDIO > Filter BW: the edges with arrows (50 Hz a tap) and the same knobs.
 - AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction,
   squelch and adaptive squelch, EQ presets, manual notch.
 - Gain controls: RF/IF gain, LNA and mixer gain reduction, preamplifier, attenuator,
@@ -63,7 +64,8 @@ on air. `docs/ROADMAP.md` has the full status.
   signal would clip (console `gain 60`).
 - Touch and knob controls follow the stock manual, except on the spectrum: tap the
   spectrum or waterfall to tune there (to the nearest kHz), and hold it for 2 s to step
-  the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings.
+  the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings. Hold the VISUAL
+  button (0.8 s) to invert the screen's colours; hold it again for normal.
 - Backlight brightness, dimming and sleep timers. Battery percentage; tap the battery
   icon to see the voltage for 2 s.
 - Power button: a short press turns the display off and on; hold it to save the

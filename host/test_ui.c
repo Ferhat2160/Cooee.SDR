@@ -97,7 +97,28 @@ int main(void)
     ui_encoders(0, 40); CHECK(S.att_db == 30, "ATT clamps at 30");
     ppm("hard2");
     tapxy(40, 290); CHECK(!ui_in_menu(), "HARD closes");
-    tapxy(120, 290); ppm("audio"); tapxy(120, 290);
+    tapxy(120, 290); ppm("audio");
+    {   /* AUDIO > Filter BW: arrows step the edges 50 Hz, the knobs as the FLT box; Back to AUDIO */
+        const int lx = 24 + 65, hx = 24 + 164 + 65, up = 116 + 19, dn = 116 + 38 + 4 + 50 + 4 + 19;
+        int m = S.mode; int16_t lo0 = S.bw_lo[m], hi0 = S.bw_hi[m];
+        tapxy(8 + 3 * 94 + 45, 70 + 22 + 56 + 25);               /* tile 9: row 2, column 4 */
+        CHECK(ui_in_menu(), "Filter BW opens the FILTER BANDWIDTH screen"); ui_draw(); ppm("filter");
+        tapxy(lx, up); CHECK(S.bw_lo[m] == lo0 + 50 && S.bw_hi[m] == hi0, "low up 50 (%d)", S.bw_lo[m]);
+        tapxy(lx, dn); tapxy(lx, dn); CHECK(S.bw_lo[m] == lo0 - 50, "low down 50 x2 (%d)", S.bw_lo[m]);
+        tapxy(hx, up); CHECK(S.bw_hi[m] == hi0 + 50, "high up 50 (%d)", S.bw_hi[m]);
+        tapxy(hx, dn); CHECK(S.bw_hi[m] == hi0, "high down 50 (%d)", S.bw_hi[m]);
+        ui_encoders(2, 0); CHECK(S.bw_lo[m] == lo0 + 50 && ui_in_menu(), "Frequency knob: low edge (%d)", S.bw_lo[m]);
+        ui_encoders(0, -3); CHECK(S.bw_hi[m] == hi0 - 150 && S.freq_hz == 7107300, "Volume knob: high edge (%d), no retune", S.bw_hi[m]);
+        ui_draw(); ppm("filter2");
+        for (int i = 0; i < 400; ++i) tapxy(lx, dn);
+        CHECK(S.bw_lo[m] == 0, "low stops at 0 (%d)", S.bw_lo[m]);
+        for (int i = 0; i < 400; ++i) tapxy(lx, up);
+        CHECK(S.bw_hi[m] > S.bw_lo[m], "high stays above low (%d %d)", S.bw_lo[m], S.bw_hi[m]);
+        S.bw_lo[m] = lo0; S.bw_hi[m] = hi0;
+        tapxy(24 * 0 + 410, 116 + 25); CHECK(ui_in_menu(), "Back: AUDIO");
+        ui_draw(); ppm("audio_back");
+    }
+    tapxy(120, 290);
     tapxy(200, 290); ppm("visual");
     {   /* FFT color: a tap steps Rainbow -> Turbo -> Inferno -> Magma -> Okabe-Ito -> Rainbow */
         uint8_t c0 = S.fft_color;
@@ -228,6 +249,12 @@ int main(void)
         S.mem[2].used = u;
     }
     a = holdxy(40, 290); CHECK(a.kind == UIA_NONE && !ui_in_menu(), "long HARD does nothing now");
+    {   /* a long press on VISUAL toggles inverted colours, and opens no menu */
+        uint8_t i0 = S.invert; ui_take_haptic();
+        holdxy(200, 290); CHECK(S.invert == !i0 && !ui_in_menu() && ui_take_haptic(), "long VISUAL: inverted (%d)", S.invert);
+        holdxy(200, 290); CHECK(S.invert == i0 && !ui_in_menu(), "long VISUAL again: normal (%d)", S.invert);
+        tapxy(200, 290); CHECK(S.invert == i0 && ui_in_menu(), "a tap still opens VISUAL"); tapxy(200, 290);
+    }
     /* HARD > Set Clock: the CLOCK screen; arrows above / below each field */
     tapxy(40, 290);
     tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25); CHECK(ui_in_menu(), "Set Clock opens the CLOCK screen"); ppm("clock");
