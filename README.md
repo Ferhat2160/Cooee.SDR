@@ -31,8 +31,7 @@ on air. `docs/ROADMAP.md` has the full status.
   frequency correction. LNA/MIX1 GR has an **Auto** setting: on from 1.8 to 4.5 MHz
   (160 and 80 m). Without the optional HF board's band filters, strong medium-wave
   stations mix in the tuner at night into false AM "stations" on 80 m; the gain
-  reduction removes them. On the bench. From 30 MHz up (VHF and higher) a manual
-  RF GAIN gets 20 dB more IF gain (up to the tuner's 59 dB); RF AGC sets its own.
+  reduction removes them. On the bench.
 - Overload protection: if the codec clips on strong signals (for example a local AM
   broadcast station), the IF gain backs off by itself and recovers when the signal
   allows. On the bench.

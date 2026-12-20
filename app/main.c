@@ -139,17 +139,10 @@ static volatile float s_pk250;
 #define RF_GAIN_AGC 60
 __attribute__((section(".axisram"))) static rf_agc_t s_rfagc;   /* NOLOAD: rf_agc_init() at boot */
 static bool rf_agc_on(void) { return s_set.rf_gain >= RF_GAIN_AGC; }
-/* VHF and up (30 MHz+): manual IF gain +20 dB. Signals there are weaker than on HF and
- * the HF default (30 dB) left them near the codec's own noise. The overload back-off
- * still takes it down on a strong signal; RF AGC finds its own gain and gets no boost. */
-#define VHF_HZ       30000000u
-#define VHF_BOOST_DB 20
-static int vhf_boost(uint32_t hz) { return hz >= VHF_HZ ? VHF_BOOST_DB : 0; }
 static int eff_gain(void)
 {
     if (rf_agc_on()) return s_rfagc.gain;
-    int g = (int)s_set.rf_gain + vhf_boost(s_set.freq_hz) - s_backoff_db;
-    return g < 0 ? 0 : g > 59 ? 59 : g;
+    int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g;
 }
 static char s_boot_fram[120], s_boot_clock[80];
 static char s_boot_touch[112];            /* the touch-controller boot line, for status */
@@ -1328,7 +1321,6 @@ static void apply_settings(void)
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();
     else if (CH(freq_hz) && (lna_on(&s_set, s_set.freq_hz) != lna_on(&s_hw, s_hw.freq_hz) ||
-             vhf_boost(s_set.freq_hz) != vhf_boost(s_hw.freq_hz) ||
              (lna_on(&s_set, s_set.freq_hz) && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))))
         apply_audio();                                /* squelch threshold follows the S-meter band */
     if (s_hw_valid && CH(usb_audio)) rtt_printf("USB audio %s: takes effect at the next power-on\n", s_set.usb_audio ? "on" : "off");
@@ -1925,10 +1917,14 @@ int main(void)
             __disable_irq(); float lvl = rx_take_level_db(&s_rx); __enable_irq();
             s_st.smeter_dbm = smeter_dbm(lvl);
             s_level_dbfs = lvl;
-            /* overload protection: >0.05 % clipped samples in 250 ms -> -3 dB; recover +3 dB
-             * after 3 s with the peak below -9 dBFS (IQ peak tracked by the 5 s report) */
+            /* overload protection: >0.05 % clipped samples in 250 ms, or 5 or more in the
+             * last 2 s, -> -3 dB; recover +3 dB after 3 s with no clipping and the peak below
+             * -12 dBFS (IQ peak tracked by the 5 s report). The 2 s count catches sparse
+             * clipping: a field report (issue #7, 17.650 MHz, preamp on) clipped 13-135
+             * samples per 5 s, never 40 in one 250 ms, and sat at full scale at IF gain 21. */
             {
                 static uint32_t calm_since, clip_prev;
+                static uint8_t clip_win[8], clip_wi;          /* clips per 250 ms, last 2 s */
                 uint32_t clips = s_clip_count - clip_prev; clip_prev = s_clip_count;
                 float pk = s_pk250; s_pk250 = 0.0f;
                 if (rf_agc_on()) {
@@ -1938,7 +1934,13 @@ int main(void)
                     goto overload_done;
                 }
                 int old = s_backoff_db;
-                if (clips > 40u && eff_gain() > 0) { s_backoff_db += 3; calm_since = now_ms; }
+                clip_win[clip_wi] = (uint8_t)(clips > 255u ? 255u : clips); clip_wi = (clip_wi + 1u) & 7u;
+                uint32_t win = 0;
+                for (int k = 0; k < 8; k++) win += clip_win[k];
+                if ((clips > 40u || win >= 5u) && eff_gain() > 0) {
+                    s_backoff_db += 3; calm_since = now_ms;
+                    memset(clip_win, 0, sizeof clip_win);     /* the next step needs new clipping */
+                }
                 else if (clips == 0 && pk <= 0.25f && s_backoff_db > 0) {
                     if (now_ms - calm_since > 3000u) { s_backoff_db -= 3; if (s_backoff_db < 0) s_backoff_db = 0; calm_since = now_ms; }
                 } else if (clips || pk > 0.25f) calm_since = now_ms;   /* recover only with 12 dB headroom */
