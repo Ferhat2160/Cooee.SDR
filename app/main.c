@@ -139,10 +139,17 @@ static volatile float s_pk250;
 #define RF_GAIN_AGC 60
 __attribute__((section(".axisram"))) static rf_agc_t s_rfagc;   /* NOLOAD: rf_agc_init() at boot */
 static bool rf_agc_on(void) { return s_set.rf_gain >= RF_GAIN_AGC; }
+/* VHF and up (30 MHz+): manual IF gain +20 dB. Signals there are weaker than on HF and
+ * the HF default (30 dB) left them near the codec's own noise. The overload back-off
+ * still takes it down on a strong signal; RF AGC finds its own gain and gets no boost. */
+#define VHF_HZ       30000000u
+#define VHF_BOOST_DB 20
+static int vhf_boost(uint32_t hz) { return hz >= VHF_HZ ? VHF_BOOST_DB : 0; }
 static int eff_gain(void)
 {
     if (rf_agc_on()) return s_rfagc.gain;
-    int g = (int)s_set.rf_gain - s_backoff_db; return g < 0 ? 0 : g;
+    int g = (int)s_set.rf_gain + vhf_boost(s_set.freq_hz) - s_backoff_db;
+    return g < 0 ? 0 : g > 59 ? 59 : g;
 }
 static char s_boot_fram[120], s_boot_clock[80];
 static char s_boot_touch[112];            /* the touch-controller boot line, for status */
@@ -1321,6 +1328,7 @@ static void apply_settings(void)
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();
     else if (CH(freq_hz) && (lna_on(&s_set, s_set.freq_hz) != lna_on(&s_hw, s_hw.freq_hz) ||
+             vhf_boost(s_set.freq_hz) != vhf_boost(s_hw.freq_hz) ||
              (lna_on(&s_set, s_set.freq_hz) && lna_gr_db(s_set.freq_hz) != lna_gr_db(s_hw.freq_hz))))
         apply_audio();                                /* squelch threshold follows the S-meter band */
     if (s_hw_valid && CH(usb_audio)) rtt_printf("USB audio %s: takes effect at the next power-on\n", s_set.usb_audio ? "on" : "off");
