@@ -4,15 +4,17 @@
  *
  * World view: an equirectangular map centred on the Pacific (180 deg in the middle,
  * 0 deg at both edges), 60 S to 80 N, with the 2-character Maidenhead fields
- * (20 x 10 deg) as grid lines and labels. The home locator (settings "QTH") is a red
- * square; each spot is a cyan dot at its locator's centre, joined to home by its
+ * (20 x 10 deg) as grid lines and labels. The home locator (settings "QTH") is an amber
+ * square; each spot is a teal dot at its locator's centre, joined to home by its
  * great-circle path. A tap zooms to the field under the finger: its 100
  * 4-character squares (2 x 1 deg), the spots inside with their call signs, and the
  * paths that cross it. A tap there goes back to the world.
  *
  * A strip at the bottom (WM_STRIP_H) says what is shown. Spots are kept per call sign
- * (the newest decode wins), at most WM_MAX_SPOTS, and drop off WM_KEEP_MS after their
- * last decode. Land: Natural Earth 1:110m (ui/world_map_gen.c).
+ * (the newest decode wins), at most WM_MAX_SPOTS (the oldest goes), and drop off
+ * WM_KEEP_MS after their last decode; the map shows the WM_MAP_SPOTS newest. The store
+ * (17 KB: 17-byte packed records) is a heap block, taken by wm_open() while a spot decoder runs and given back
+ * by wm_close(); closed, spots are not kept. Land: Natural Earth 1:110m (ui/world_map_gen.c).
  *
  * Drawing renders 16-row strips into a small 8-bit buffer (palette indices) and sends
  * each; nothing of the picture is kept (the decoders' heap needs the RAM). */
@@ -22,15 +24,16 @@
 #include <stdint.h>
 
 #define WM_W          480
-#define WM_MAX_H      176
+#define WM_MAX_H      240
 #define WM_STRIP_H    14
-#define WM_MAX_SPOTS  64
+#define WM_MAX_SPOTS  1024                   /* kept */
+#define WM_MAP_SPOTS  64                     /* drawn: the newest */
 #define WM_KEEP_MS    (60LL * 60 * 1000)     /* one hour (30 WSPR slots) */
 #define WM_LAT_TOP    80                     /* world view: field rows Q .. D */
 #define WM_LAT_BOT    (-60)
 
 /* palette indices in the buffer */
-enum { WMC_SEA, WMC_LAND, WMC_GRID, WMC_LABEL, WMC_PATH, WMC_SPOT, WMC_HOME, WMC_TEXT, WMC_EDGE, WMC_STRIP, WMC_DIM, WMC_N };
+enum { WMC_SEA, WMC_LAND, WMC_GRID, WMC_LABEL, WMC_PATH, WMC_SPOT, WMC_HOME, WMC_TEXT, WMC_EDGE, WMC_STRIP, WMC_DIM, WMC_SEL, WMC_N };
 
 /* A WSPR decode's text ("K1ABC FN42 37", "<PJ4/K1ABC> FK52UD 37"; type 2 "PJ4/K1ABC 37"
  * has no locator and places a call only if it was seen with one). snr in dB, t: UTC ms.
@@ -40,12 +43,27 @@ bool wm_add_wspr(const char *text, float snr_db, int64_t t_ms);
  * placed; other messages refresh the second call if it is placed. */
 bool wm_add_ft8(const char *text, float snr_db, int64_t t_ms);
 void wm_clear(void);
+bool wm_open(void);                          /* the store from the heap (keeps it if open); false: no memory */
+void wm_close(void);                         /* give the store back; no spots */
+bool wm_is_open(void);
+int  wm_shown(void);                         /* spots drawn at the last wm_draw */
 int  wm_spots(void);
 /* home locator ("" or invalid: none) and the label for it in the zoomed view */
 bool wm_set_home(const char *locator, const char *mycall);   /* true if either changed */
 /* drop spots older than WM_KEEP_MS; true if any went */
 bool wm_expire(int64_t now_ms);
-/* tap at (x, y) within a map of w x h: world -> that field, field -> world */
+/* Azimuth view (in place of the world map when on): an azimuthal equidistant map
+ * centred on the home locator, the whole Earth in a disc (the rim is the antipode),
+ * north up, range rings every 5000 km and bearing lines every 30 deg. A great-circle
+ * path from home is a straight line from the centre, so each spot's line shows its
+ * beam heading. A tap selects the nearest spot (its call, locator, SNR, distance and
+ * bearing in the strip); a tap away from the spots clears it. Needs a home locator. */
+void wm_set_azimuth(bool on);
+bool wm_azimuth(void);
+const char *wm_selected(void);               /* azimuth view: the selected call, "" if none */
+bool wm_az_project(double lat, double lon, int w, int h, int *x, int *y);   /* for tests */
+/* tap at (x, y) within a map of w x h: world -> that field, field -> world; azimuth:
+ * select a spot */
 void wm_tap(int x, int y, int w, int h);
 void wm_world(void);
 bool wm_zoomed(void);

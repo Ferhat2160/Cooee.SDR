@@ -14,9 +14,10 @@
 #define SET_FRAM_SIZE   0x0400u
 #define SET_MAGIC       0x4D4C4831u          /* "MLH1" */
 #define SET_VERSION     1u
-#define SET_NMEM        50u                  /* BAND memory cells: 5 pages of 10 (manual §5.6) */
-#define SET_MEM_NAVTEX  30u                  /* page 4: NAVTEX / HF MSI (defaults) */
-#define SET_MEM_WEFAX   40u                  /* page 5: BoM radiofax VMC, VMW (defaults) */
+#define SET_NMEM        64u                  /* BAND memory cells: 4 pages of 16 (BAND > MEMORIES) */
+#define SET_NMEM_A      50u                  /* the first 50 in mem[] (the first records' layout), the rest in mem_b[] */
+#define SET_MEM_NAVTEX  32u                  /* page 3: NAVTEX / HF MSI (defaults) */
+#define SET_MEM_WEFAX   48u                  /* page 4: BoM radiofax VMC, VMW (defaults) */
 
 /* demodulators, in MODE-menu order */
 enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
@@ -77,7 +78,7 @@ typedef struct {
     uint8_t  rtty_baud_i, rtty_shift_i, rtty_rev;   /* 45.45/50/75/Auto, 85/170/425/450/850/Auto, off/on/Auto */
     char     mycall[12];
     /* BAND memories */
-    mem_cell_t mem[SET_NMEM];
+    mem_cell_t mem[SET_NMEM_A];             /* cells 0..49: use settings_mem() */
     /* added after the first records were written: keep new fields at the end */
     uint8_t  usb_audio;            /* 1: USB audio streams at every boot (HARD menu) */
     char     qth[10];              /* home Maidenhead locator (balloon distance/bearing), "" = unset */
@@ -93,8 +94,13 @@ typedef struct {
     uint8_t  dc_show;              /* VISUAL "DC reject": 0 = On (the default; older records hold 0 in this
                                     * byte, which was trailing padding), 1 = Off (the LO hump shown raw) */
     uint8_t  font;                 /* VISUAL "Font": GFX_FONT_* (0 Default, older records; 1 Cooee) */
-    uint8_t  invert;               /* 1: the panel shows inverted colours (a long press on VISUAL toggles) */
+    uint8_t  invert;               /* 1: the panel shows inverted colours (a long press on MENU toggles) */
+    mem_cell_t mem_b[SET_NMEM - SET_NMEM_A];   /* BAND memories 51..64 (older records: unused) */
 } settings_t;
+
+/* BAND memory cell i (0..SET_NMEM-1), NULL past the end */
+mem_cell_t *settings_mem(settings_t *s, unsigned i);
+const mem_cell_t *settings_mem_c(const settings_t *s, unsigned i);
 
 #define AM_BC_LO   0                /* broadcast: 6 kHz audio, the widest the 16 kHz chain passes flat */
 #define AM_BC_HI   6000
@@ -108,7 +114,7 @@ void     settings_am_recall(settings_t *s, int lo, int hi);
 
 void     settings_defaults(settings_t *s);
 /* Fill memory cells first.. with decoder dec's frequency list (app/band_plan.c), USB,
- * the current USB passband; at most 10 (one page). Returns the cells written. */
+ * the current USB passband; at most 10. Returns the cells written. */
 int      settings_mem_page(settings_t *s, unsigned first, int dec);
 /* clamp every field to its legal range (after load, and after UI edits) */
 void     settings_sanitize(settings_t *s);

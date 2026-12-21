@@ -1,5 +1,5 @@
-/* spec_fft.h — panorama FFT: 2048 complex IQ frames @160 kHz (78 Hz/bin) -> 480
- * columns (dB), peak-hold within a column. Column 240 = LO + centre_hz. The firmware
+/* spec_fft.h — panorama FFT: 2048 complex IQ frames @160 kHz (78 Hz/bin) -> SPEC_COLS
+ * columns (dB), peak-hold within a column. Column SPEC_COLS/2 = LO + centre_hz. The firmware
  * passes 0 at x1 (the whole I/Q band fills the screen, the dial marker sits off centre
  * by the IF shift) and dial - LO at x2/x4 (the tuned frequency in the middle).
  * Zoom 1/2/4 = 160/80/40 kHz span (stock "spectrum magnification 1x/2x/4x").
@@ -8,7 +8,7 @@
 #define SPEC_FFT_H
 #include <stdint.h>
 #define SPEC_FFT_N    2048
-#define SPEC_COLS     480
+#define SPEC_COLS     380
 #define SPEC_NO_DATA_DB (-140.0f)
 void  spec_fft_init(void);
 /* iq: SPEC_FFT_N stereo int16 frames as delivered by the SAI (L=Q, R=I). */
@@ -25,7 +25,7 @@ float spec_fft_hz_per_col(int zoom);
 void  spec_fft_dc_reject(int on);
 /* Audio scope (FT8/FT4, as WSJT-X's wide graph): SPEC_AUD_N real audio samples at
  * fs_hz (16 kHz: 256 ms, 3.9 Hz bins) -> SPEC_COLS columns from 0 to SPEC_AUD_SPAN_HZ
- * (6.25 Hz per column, one FT8 tone spacing), dBFS, peak within a column. The samples
+ * (7.9 Hz per column, about one FT8 tone spacing), dBFS, peak within a column. The samples
  * are ring[(start + i) & (ring_n - 1)]; ring_n is a power of two. One real FFT of
  * SPEC_AUD_N as a SPEC_FFT_N complex FFT (shares the panorama's buffers). */
 #define SPEC_AUD_N       (2 * SPEC_FFT_N)

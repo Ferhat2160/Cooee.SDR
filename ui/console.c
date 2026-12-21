@@ -22,7 +22,7 @@ const char CONSOLE_HELP[] =
     "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|m17\r\n"
     "      (sonde types: dec rs41|imet|c50; neural CW / RTTY: dec cwdeep|rttydeep)\r\n"
     "                decoder\r\n"
-    "  mem N HZ MODE BAND memory N (1..50) = HZ in MODE (am|usb|lsb|nfm|wfm|cw|sam);\r\n"
+    "  mem N HZ MODE BAND memory N (1..64) = HZ in MODE (am|usb|lsb|nfm|wfm|cw|sam);\r\n"
     "  mem N off     clear memory N\r\n"
     "  mycall CALL   your call sign (FT8/FT4 a-priori decoding), up to 8 characters\r\n"
     "  qth LOCATOR   your Maidenhead locator (balloon distance/bearing), e.g. PF95hb\r\n"

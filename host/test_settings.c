@@ -22,7 +22,7 @@ int main(void)
     settings_t d; settings_defaults(&d); t = d; settings_sanitize(&t);
     CHECK(memcmp(&d, &t, sizeof d) == 0, "defaults survive sanitize");
 
-    s.freq_hz = 14074000u; s.mode = DM_USB; s.mem[3].used = 1; s.mem[3].freq_hz = 7074000u;
+    s.freq_hz = 14074000u; s.mode = DM_USB; settings_mem(&s, 3)->used = 1; settings_mem(&s, 3)->freq_hz = 7074000u;
     strcpy(s.mycall, "VK3TR");
     CHECK(settings_save(&s, wr, rd), "save");
     CHECK(settings_load(&t, rd) == SET_LOADED && memcmp(&s, &t, sizeof s) == 0, "round trip");
@@ -39,15 +39,15 @@ int main(void)
     CHECK(s.mode == DM_AM && s.volume == 63 && s.zoom == 1 && s.bw_hi[DM_USB] > s.bw_lo[DM_USB], "sanitize");
     CHECK(settings_crc32("123456789", 9) == 0xCBF43926u, "crc32 check value");
 
-    /* BAND pages 4 and 5: NAVTEX and BoM radiofax by default, USB */
+    /* BAND memory pages 3 and 4: NAVTEX and BoM radiofax by default, USB */
     {
         settings_t m; settings_defaults(&m);
-        CHECK(m.mem[29].used == 0 && m.mem[30].used && m.mem[31].freq_hz == 517000u && m.mem[39].freq_hz == 22375000u,
-              "page 4: NAVTEX");
-        CHECK(m.mem[40].freq_hz == 2626100u && m.mem[44].freq_hz == 20467100u && m.mem[45].freq_hz == 5753100u &&
-              m.mem[49].freq_hz == 18058100u && m.mem[49].mode == DM_USB, "page 5: VMC then VMW");
-        CHECK(settings_mem_page(&m, 45, DEC_NAVTEX) == 5 && m.mem[49].freq_hz == 6313000u, "a page fill stops at the last cell");
-        CHECK(settings_mem_page(&m, 0, DEC_FT8) == 0 && !m.mem[0].used, "no list: nothing written");
+        CHECK(settings_mem(&m, 31)->used == 0 && settings_mem(&m, 32)->used && settings_mem(&m, 33)->freq_hz == 517000u && settings_mem(&m, 41)->freq_hz == 22375000u &&
+              !settings_mem(&m, 42)->used, "page 3: NAVTEX");
+        CHECK(settings_mem(&m, 48)->freq_hz == 2626100u && settings_mem(&m, 52)->freq_hz == 20467100u && settings_mem(&m, 53)->freq_hz == 5753100u &&
+              settings_mem(&m, 57)->freq_hz == 18058100u && settings_mem(&m, 57)->mode == DM_USB && !settings_mem(&m, 58)->used, "page 4: VMC then VMW");
+        CHECK(settings_mem_page(&m, 59, DEC_NAVTEX) == 5 && settings_mem(&m, 63)->freq_hz == 6313000u, "a page fill stops at the last cell");
+        CHECK(settings_mem_page(&m, 0, DEC_FT8) == 0 && !settings_mem(&m, 0)->used, "no list: nothing written");
     }
 
     /* AM presets: broadcast by default, the AM tile swaps them and keeps each one's edges */
@@ -76,7 +76,7 @@ int main(void)
         typedef struct { uint32_t magic, version, len, crc; } hdr_t;
         settings_t o; settings_defaults(&o);
         o.am_bc = 1; o.bw_lo[DM_AM] = 0; o.bw_hi[DM_AM] = 4500; o.am_alt_lo = 0; o.am_alt_hi = 4500;
-        o.mem[10] = (mem_cell_t){ .freq_hz = 774000u, .mode = DM_AM, .used = 1, .bw_lo = 0, .bw_hi = 4500 };
+        *settings_mem(&o, 10) = (mem_cell_t){ .freq_hz = 774000u, .mode = DM_AM, .used = 1, .bw_lo = 0, .bw_hi = 4500 };
         uint32_t old_len = (uint32_t)offsetof(settings_t, am_fixed);
         memset(fram, 0xA5, sizeof fram);
         memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
@@ -86,13 +86,13 @@ int main(void)
         CHECK(settings_load(&l, rd) == SET_LOADED, "bench record loads");
         CHECK(l.am_bc == 1 && l.bw_lo[DM_AM] == AM_BC_LO && l.bw_hi[DM_AM] == AM_BC_HI &&
               l.am_alt_lo == AM_HAM_LO && l.am_alt_hi == AM_HAM_HI && l.am_fixed == 1, "both AM presets repaired");
-        CHECK(l.mem[10].bw_lo == 0 && l.mem[10].bw_hi == AM_BC_HI && l.mem[31].bw_hi == 2800, "AM memory 0..4500 -> 0..6000, others kept");
+        CHECK(settings_mem(&l, 10)->bw_lo == 0 && settings_mem(&l, 10)->bw_hi == AM_BC_HI && settings_mem(&l, 33)->bw_hi == 2800, "AM memory 0..4500 -> 0..6000, others kept");
         /* once repaired and saved, a deliberate 0..4500 stays */
-        l.bw_hi[DM_AM] = 4500; l.mem[10].bw_hi = 4500;
+        l.bw_hi[DM_AM] = 4500; settings_mem(&l, 10)->bw_hi = 4500;
         hdr_t h2 = { SET_MAGIC, SET_VERSION, sizeof l, settings_crc32(&l, sizeof l) };
         memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &l, sizeof l); memcpy(fram + SET_FRAM_ADDR, &h2, sizeof h2);
         settings_t l2;
-        CHECK(settings_load(&l2, rd) == SET_LOADED && l2.bw_hi[DM_AM] == 4500 && l2.mem[10].bw_hi == 4500, "repair runs once");
+        CHECK(settings_load(&l2, rd) == SET_LOADED && l2.bw_hi[DM_AM] == 4500 && settings_mem(&l2, 10)->bw_hi == 4500, "repair runs once");
     }
 
     /* a record saved before the AM presets: shorter, AM at the old default 0..4500 */
@@ -113,6 +113,29 @@ int main(void)
         memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
         h.crc = settings_crc32(&o, old_len); memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
         CHECK(settings_load(&t, rd) == SET_LOADED && t.bw_hi[DM_AM] == 3800, "old record: a chosen AM width is kept");
+    }
+    /* a record saved before 64 memories (50 cells): its cells load, the 14 new ones are empty */
+    {
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        settings_t o; settings_defaults(&o);
+        for (unsigned i = 50; i < SET_NMEM; ++i) memset(settings_mem(&o, i), 0, sizeof(mem_cell_t));
+        *settings_mem(&o, 49) = (mem_cell_t){ .freq_hz = 18058100u, .mode = DM_USB, .used = 1, .bw_lo = 100, .bw_hi = 2800 };
+        o.am_fixed = 1; o.invert = 1;
+        uint32_t old_len = (uint32_t)offsetof(settings_t, mem_b);
+        CHECK(old_len >= offsetof(settings_t, invert) + 1, "mem_b after every older field");
+        memset(fram, 0xA5, sizeof fram);
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, old_len);
+        hdr_t h = { SET_MAGIC, SET_VERSION, old_len, settings_crc32(&o, old_len) };
+        memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
+        CHECK(settings_load(&t, rd) == SET_LOADED, "50-memory record loads");
+        int used_b = 0; for (unsigned i = 50; i < SET_NMEM; ++i) used_b += settings_mem(&t, i)->used;
+        CHECK(settings_mem(&t, 49)->used && settings_mem(&t, 49)->freq_hz == 18058100u && t.invert == 1 && used_b == 0,
+              "50-memory record: M50 and later fields kept, M51..M64 empty (%d used)", used_b);
+        settings_mem(&t, 63)->used = 1; settings_mem(&t, 63)->freq_hz = 145000000u;
+        CHECK(settings_save(&t, wr, rd), "save with 64 memories");
+        settings_t u; CHECK(settings_load(&u, rd) == SET_LOADED && settings_mem(&u, 63)->used && settings_mem(&u, 63)->freq_hz == 145000000u,
+                            "M64 round trip");
+        CHECK(settings_mem(&u, 64) == NULL, "no cell 65");
     }
     printf(fails ? "settings: FAILED\n" : "settings: OK\n");
     return fails;

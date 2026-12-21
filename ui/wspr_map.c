@@ -5,6 +5,7 @@
 #include "geo.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef M_PI
@@ -13,7 +14,7 @@
 #define DEG (M_PI / 180.0)
 
 typedef struct {
-    char    call[12], loc[7];
+    char    call[13], loc[7];
     float   lat, lon, snr;
     int64_t t_ms;
 } spot_t;
@@ -24,7 +25,14 @@ typedef struct {
 #define MAP_RAM __attribute__((section(".d3_ram")))
 #define STRIP 16
 MAP_RAM static uint8_t s_fb[STRIP][WM_W];
-MAP_RAM static spot_t  s_spot[WM_MAX_SPOTS];
+/* The store: WM_MAX_SPOTS packed records, a heap block while open (wm_open), 17 KB
+ * (FT8 takes 320 of the 355 KB heap). call: up to 12 characters, 6 bits each (0 end,
+ * 1-10 digits, 11-36 letters, 37 '/', 38 other); loc: the locator's indexes in 25 bits
+ * and the SNR + 64 in the top 7; t: UTC seconds. All bytes: no padding. */
+typedef struct { uint8_t call[9], loc[4], t[4]; } rec_t;
+static rec_t *s_rec;
+MAP_RAM static spot_t s_vis[WM_MAP_SPOTS];      /* the newest spots, unpacked, newest first (wm_draw) */
+static int s_nshow;
 static int s_y0, s_rows;                        /* the strip being rendered: map rows */
 static uint8_t *row(int y) { return y >= s_y0 && y < s_y0 + s_rows ? s_fb[y - s_y0] : NULL; }
 static int  s_n;
@@ -34,16 +42,26 @@ static char s_home_loc[10], s_mycall[12];
 static int  s_fi, s_fj;                         /* zoomed field: lon index 0..17 (A..R), lat 0..17 */
 static char s_field[3];
 
-static const uint32_t PAL[WMC_N] = {
-    [WMC_SEA] = 0x0a1630, [WMC_LAND] = 0x2c5a34, [WMC_GRID] = 0x2a3a5c, [WMC_LABEL] = 0x6a7898,
-    [WMC_PATH] = 0xffaa28, [WMC_SPOT] = 0x50e6ff, [WMC_HOME] = 0xff3c3c, [WMC_TEXT] = 0xf0f0f0,
-    [WMC_EDGE] = 0x000000, [WMC_STRIP] = 0x0a0a12, [WMC_DIM] = 0x9098a8,
+static const uint32_t PAL[WMC_N] = {             /* the Cooee look (ui/ui.c colours) */
+    [WMC_SEA] = 0x0d1724, [WMC_LAND] = 0x2c5650, [WMC_GRID] = 0x222c38, [WMC_LABEL] = 0x6b7a8a,
+    [WMC_PATH] = 0x2a8c82, [WMC_SPOT] = 0x35d6c0, [WMC_HOME] = 0xf2b33d, [WMC_TEXT] = 0xe8eef4,
+    [WMC_EDGE] = 0x0a0e13, [WMC_STRIP] = 0x0a0e13, [WMC_DIM] = 0x93a1b0, [WMC_SEL] = 0xf2b33d,
 };
+static bool s_az;                               /* azimuth view */
+static char s_az_sel[13];                       /* its selected call, "" none */
 uint32_t wm_color(int idx) { return idx >= 0 && idx < WMC_N ? PAL[idx] : 0; }
 bool wm_zoomed(void) { return s_zoom; }
 const char *wm_field(void) { return s_zoom ? s_field : ""; }
 int  wm_spots(void) { return s_n; }
 void wm_clear(void) { s_n = 0; }
+bool wm_open(void)
+{
+    if (!s_rec) { s_rec = malloc(WM_MAX_SPOTS * sizeof *s_rec); s_n = 0; }
+    return s_rec != NULL;
+}
+void wm_close(void) { free(s_rec); s_rec = NULL; s_n = 0; s_nshow = 0; }
+bool wm_is_open(void) { return s_rec != NULL; }
+int  wm_shown(void) { return s_nshow; }
 
 /* ------------------------------------------------------------------ spots */
 static bool valid_loc(const char *s)
@@ -116,35 +134,88 @@ bool wm_add_ft8(const char *text, float snr_db, int64_t t_ms)
     return call_of(tok[1], call) && add_spot(call, NULL, snr_db, t_ms);
 }
 
+/* ---- packed records */
+static void pack_call(const char *c, uint8_t out[9])
+{
+    memset(out, 0, 9);
+    for (int i = 0; i < 12 && c[i]; ++i) {
+        int ch = (unsigned char)c[i], v = ch >= '0' && ch <= '9' ? 1 + ch - '0' : ch >= 'A' && ch <= 'Z' ? 11 + ch - 'A' : ch == '/' ? 37 : 38;
+        int bit = i * 6;
+        out[bit >> 3] |= (uint8_t)(v << (bit & 7));
+        if ((bit & 7) > 2) out[(bit >> 3) + 1] |= (uint8_t)(v >> (8 - (bit & 7)));
+    }
+}
+static void unpack_call(const uint8_t in[9], char *c)   /* 13 bytes */
+{
+    int i = 0;
+    for (; i < 12; ++i) {
+        int bit = i * 6, v = in[bit >> 3] >> (bit & 7);
+        if ((bit & 7) > 2) v |= in[(bit >> 3) + 1] << (8 - (bit & 7));
+        v &= 63;
+        if (!v) break;
+        c[i] = (char)(v <= 10 ? '0' + v - 1 : v <= 36 ? 'A' + v - 11 : v == 37 ? '/' : '?');
+    }
+    c[i] = 0;
+}
+static uint32_t pack_loc(const char *l)                  /* a valid 4- or 6-character locator */
+{
+    uint32_t f = (uint32_t)((l[0] & ~0x20) - 'A') * 18u + (uint32_t)((l[1] & ~0x20) - 'A');
+    uint32_t q = (uint32_t)(l[2] - '0') * 10u + (uint32_t)(l[3] - '0');
+    uint32_t s = l[4] && l[5] ? (uint32_t)((l[4] | 0x20) - 'a') * 24u + (uint32_t)((l[5] | 0x20) - 'a') : 576u;
+    return (f * 100u + q) * 577u + s;
+}
+static void unpack_loc(uint32_t v, char *l)              /* 7 bytes */
+{
+    uint32_t s = v % 577u, q = v / 577u % 100u, f = v / 577u / 100u;
+    l[0] = (char)('A' + f / 18u); l[1] = (char)('A' + f % 18u); l[2] = (char)('0' + q / 10u); l[3] = (char)('0' + q % 10u);
+    if (s < 576u) { l[4] = (char)('a' + s / 24u); l[5] = (char)('a' + s % 24u); l[6] = 0; } else l[4] = 0;
+}
+static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static void wr32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static uint32_t rec_t_s(int i) { return rd32(s_rec[i].t); }
+static void unpack(const rec_t *r, spot_t *s)
+{
+    uint32_t lv = rd32(r->loc);
+    unpack_call(r->call, s->call);
+    unpack_loc(lv & 0x1FFFFFFu, s->loc);
+    double la = 0, lo = 0;
+    geo_locator_to_latlon(s->loc, &la, &lo);
+    s->lat = (float)la; s->lon = (float)lo;
+    s->snr = (float)((int)(lv >> 25) - 64);
+    s->t_ms = (int64_t)rd32(r->t) * 1000;
+}
+
 static bool add_spot(const char *call, const char *loc, float snr_db, int64_t t_ms)
 {
-    double lat = 0, lon = 0;
-    if (loc && !geo_locator_to_latlon(loc, &lat, &lon)) loc = NULL;
+    if (!s_rec) return false;                           /* not open: no store */
+    if (loc && !valid_loc(loc)) loc = NULL;
+    uint8_t pc[9]; pack_call(call, pc);
     int i = 0;
     bool added = false;
-    while (i < s_n && strcmp(s_spot[i].call, call)) ++i;
+    while (i < s_n && memcmp(s_rec[i].call, pc, 9)) ++i;
     if (i == s_n) {
         if (!loc) return false;                         /* a call not yet placed, no locator */
         if (s_n < WM_MAX_SPOTS) i = s_n++;
-        else { i = 0; for (int k = 1; k < s_n; ++k) if (s_spot[k].t_ms < s_spot[i].t_ms) i = k; }   /* the oldest goes */
-        memset(&s_spot[i], 0, sizeof s_spot[i]);
-        snprintf(s_spot[i].call, sizeof s_spot[i].call, "%s", call);
+        else { i = 0; for (int k = 1; k < s_n; ++k) if (rec_t_s(k) < rec_t_s(i)) i = k; }   /* the oldest goes */
+        memset(&s_rec[i], 0, sizeof s_rec[i]);
+        memcpy(s_rec[i].call, pc, 9);
         added = true;
     }
-    spot_t *s = &s_spot[i];
+    rec_t *r = &s_rec[i];
+    uint32_t lv = rd32(r->loc) & 0x1FFFFFFu;
     bool moved = false;
-    if (loc && strcmp(s->loc, loc)) {
-        snprintf(s->loc, sizeof s->loc, "%s", loc);
-        s->lat = (float)lat; s->lon = (float)lon; moved = true;
-    }
-    s->snr = snr_db; s->t_ms = t_ms;
+    if (loc && (added || pack_loc(loc) != lv)) { lv = pack_loc(loc); moved = true; }
+    int sn = (int)lroundf(snr_db) + 64;
+    sn = sn < 0 ? 0 : sn > 127 ? 127 : sn;
+    wr32(r->loc, lv | (uint32_t)sn << 25);
+    wr32(r->t, (uint32_t)(t_ms / 1000));
     return added || moved;
 }
 
 bool wm_expire(int64_t now_ms)
 {
     int k = 0;
-    for (int i = 0; i < s_n; ++i) if (now_ms - s_spot[i].t_ms <= WM_KEEP_MS) s_spot[k++] = s_spot[i];
+    for (int i = 0; i < s_n; ++i) if (now_ms - (int64_t)rec_t_s(i) * 1000 <= WM_KEEP_MS) s_rec[k++] = s_rec[i];
     bool changed = k != s_n;
     s_n = k;
     return changed;
@@ -369,19 +440,28 @@ static void label(const view_t *v, float x, float y, const char *s, uint8_t c, b
         if (!hit) break;
     }
     text(v, lx, ly, s, c, true);
-    if (*nu < WM_MAX_SPOTS + 1) used[(*nu)++] = (box_t){ lx, ly, lx + w, ly + h + 1 };
+    if (*nu < WM_MAP_SPOTS + 1) used[(*nu)++] = (box_t){ lx, ly, lx + w, ly + h + 1 };
 }
 
+static const spot_t *az_selected(void);
 static void draw_strip(int w, int h)
 {
     view_t sv = { w, h, 0, 360, 0, 1, true };
     for (int y = h - WM_STRIP_H; y < h; ++y) { uint8_t *r = row(y); if (r) memset(r, WMC_STRIP, (size_t)w); }
     char b[80];
-    if (s_zoom) {
+    const spot_t *sel = s_az ? az_selected() : NULL;
+    if (sel) {
+        geo_look_t g = geo_look(s_home_lat, s_home_lon, 0, sel->lat, sel->lon, 0);
+        snprintf(b, sizeof b, "%s %.4s  %+.0f dB  %.0f km  %.0f deg", sel->call, sel->loc, (double)sel->snr, g.dist_km, g.bearing_deg);
+    } else if (s_az)
+        snprintf(b, sizeof b, "Spots, last hour: %d%s   rings 5000 km   tap: a spot", s_n, s_n > s_nshow ? " (newest 64)" : "");
+    else if (s_zoom) {
         int n = 0;
-        for (int i = 0; i < s_n; ++i) if (!strncmp(s_spot[i].loc, s_field, 2)) ++n;
-        snprintf(b, sizeof b, "%s: %d spot%s here, %d in all   tap: world   hold: spectrum", s_field, n, n == 1 ? "" : "s", s_n);
-    } else
+        for (int k = 0; k < s_nshow; ++k) if (!strncmp(s_vis[k].loc, s_field, 2)) ++n;
+        snprintf(b, sizeof b, "%s: %d spot%s here   tap: world   hold: spectrum", s_field, n, n == 1 ? "" : "s");
+    } else if (s_n > s_nshow)
+        snprintf(b, sizeof b, "Spots, last hour: %d, newest %d shown   tap: zoom", s_n, s_nshow);
+    else
         snprintf(b, sizeof b, "Spots, last hour: %d%s   tap: zoom   hold: spectrum", s_n, s_home_ok ? "" : " (set Grid for paths)");
     text(&sv, 4, h - WM_STRIP_H + (WM_STRIP_H - TEXT_H) / 2, b, WMC_DIM, false);
 }
@@ -394,9 +474,9 @@ static void render(int w, int h)
     for (int y = s_y0; y < s_y0 + s_rows && y < v.h; ++y) memset(row(y), WMC_SEA, (size_t)w);
     draw_land(&v);
     draw_grid(&v);
-    if (s_home_ok) for (int i = 0; i < s_n; ++i) path(&v, s_spot[i].lat, s_spot[i].lon);
+    if (s_home_ok) for (int k = 0; k < s_nshow; ++k) path(&v, s_vis[k].lat, s_vis[k].lon);
     const int r = v.world ? 1 : 2;
-    MAP_RAM static box_t used[WM_MAX_SPOTS + 1];
+    MAP_RAM static box_t used[WM_MAP_SPOTS + 1];
     int nu = 0;
     float x, y;
     if (s_home_ok) {
@@ -404,22 +484,217 @@ static void render(int w, int h)
         marker(&v, x, y, r + 1, WMC_HOME);
         if (!v.world) label(&v, x, y, s_mycall[0] ? s_mycall : "home", WMC_TEXT, used, &nu);
     }
-    for (int i = 0; i < s_n; ++i) {
-        proj(&v, s_spot[i].lat, s_spot[i].lon, &x, &y);
+    for (int k = 0; k < s_nshow; ++k) {
+        const spot_t *s = &s_vis[k];
+        proj(&v, s->lat, s->lon, &x, &y);
         marker(&v, x, y, r, WMC_SPOT);
     }
     if (!v.world)
-        for (int i = 0; i < s_n; ++i) {
-            proj(&v, s_spot[i].lat, s_spot[i].lon, &x, &y);
-            if (x >= 0 && x < v.w && y >= 0 && y < v.h) label(&v, x, y, s_spot[i].call, WMC_TEXT, used, &nu);
+        for (int k = 0; k < s_nshow; ++k) {                    /* newest first: their labels win */
+            const spot_t *s = &s_vis[k];
+            proj(&v, s->lat, s->lon, &x, &y);
+            if (x >= 0 && x < v.w && y >= 0 && y < v.h) label(&v, x, y, s->call, WMC_TEXT, used, &nu);
         }
     draw_strip(w, h);
 }
 
 void wm_world(void) { s_zoom = false; }
 
+/* ------------------------------------------------------------------ azimuth view */
+#define AZ_RING_KM 5000.0f
+#define EARTH_KM   6371.0f
+MAP_RAM static uint8_t s_land[180][45];         /* 1 deg land bits: row 0 = 89..90 N, bit = lon -180 + col */
+static bool s_land_ok;
+
+static void build_land(void)
+{
+    MAP_RAM static float xs[256];
+    memset(s_land, 0, sizeof s_land);
+    for (int row = 0; row < 180; ++row) {
+        const float L = (89.5f - row) * 100.0f;
+        for (int r = 0; r < wm_nrings;) {
+            int nc = 0, pid = wm_rings[r].poly;
+            for (; r < wm_nrings && wm_rings[r].poly == pid; ++r) {
+                const int16_t (*p)[2] = &wm_pts[wm_rings[r].start];
+                const int n = wm_rings[r].n;
+                for (int i = 0, j = n - 1; i < n; j = i++) {
+                    float la = p[i][1], lb = p[j][1];
+                    if ((la > L) == (lb > L)) continue;
+                    if (nc < (int)(sizeof xs / sizeof xs[0]))
+                        xs[nc++] = (p[i][0] + (L - la) * (float)(p[j][0] - p[i][0]) / (lb - la)) / 100.0f;
+                }
+            }
+            for (int i = 1; i < nc; ++i) { float t = xs[i]; int j = i - 1; while (j >= 0 && xs[j] > t) { xs[j + 1] = xs[j]; --j; } xs[j + 1] = t; }
+            for (int i = 0; i + 1 < nc; i += 2)
+                for (int c = (int)ceilf(xs[i] + 179.5f); c < 360 && c - 179.5f < xs[i + 1]; ++c)   /* cell centres inside */
+                    if (c >= 0) s_land[row][c >> 3] |= (uint8_t)(1u << (c & 7));
+        }
+    }
+    s_land_ok = true;
+}
+static bool land_at(float lat, float lon)
+{
+    int row = (int)(90.0f - lat), col = (int)floorf(lon + 180.0f);
+    row = row < 0 ? 0 : row > 179 ? 179 : row;
+    col = ((col % 360) + 360) % 360;
+    return (s_land[row][col >> 3] >> (col & 7)) & 1;
+}
+
+typedef struct { int w, h; float cx, cy, R; } az_t;     /* h: map rows (without the strip) */
+
+/* The disc's land, one bit a pixel of its bounding square, for the home and size it
+ * was made for: the per-pixel inverse projection (~180 ms on the radio) runs once, a
+ * redraw only reads bits. D2 SRAM (D3 is full). */
+#define AZ_DMAX (WM_MAX_H - WM_STRIP_H)
+__attribute__((section(".d2_ram"))) static uint8_t s_disc[AZ_DMAX * ((AZ_DMAX + 7) / 8)];
+static struct { float lat, lon; int w, h; bool ok; } s_disc_for;
+static az_t az_view(int w, int h)
+{
+    az_t a = { w, h - WM_STRIP_H, 0, 0, 0 };
+    a.cx = w * 0.5f; a.cy = a.h * 0.5f;
+    a.R = (a.h < w ? a.h : w) * 0.5f - 2.0f;
+    return a;
+}
+/* (lat, lon) -> screen; false if it is the antipode (no direction) */
+static bool az_proj(const az_t *a, float lat, float lon, float *x, float *y)
+{
+    const float p0 = s_home_lat * (float)DEG, p = lat * (float)DEG, dl = (lon - s_home_lon) * (float)DEG;
+    float cc = sinf(p0) * sinf(p) + cosf(p0) * cosf(p) * cosf(dl);
+    cc = cc > 1 ? 1 : cc < -1 ? -1 : cc;
+    const float c = acosf(cc);
+    const float th = atan2f(sinf(dl) * cosf(p), cosf(p0) * sinf(p) - sinf(p0) * cosf(p) * cosf(dl));
+    const float r = a->R * c / (float)M_PI;
+    *x = a->cx + r * sinf(th); *y = a->cy - r * cosf(th);
+    return c < (float)M_PI - 1e-4f;
+}
+bool wm_az_project(double lat, double lon, int w, int h, int *x, int *y)
+{
+    az_t a = az_view(w, h);
+    float fx, fy;
+    if (!s_home_ok || !az_proj(&a, (float)lat, (float)lon, &fx, &fy)) return false;
+    *x = (int)floorf(fx); *y = (int)floorf(fy);
+    return true;
+}
+void wm_set_azimuth(bool on) { s_az = on; if (!on) s_az_sel[0] = 0; }
+bool wm_azimuth(void) { return s_az; }
+const char *wm_selected(void) { return s_az ? s_az_sel : ""; }
+static const spot_t *az_selected(void)
+{
+    if (!s_az_sel[0]) return NULL;
+    for (int k = 0; k < s_nshow; ++k) if (!strcmp(s_vis[k].call, s_az_sel)) return &s_vis[k];
+    return NULL;
+}
+
+static void build_disc(const az_t *a, int w, int h)
+{
+    if (!s_land_ok) build_land();
+    const int x0 = (int)floorf(a->cx - a->R), y0 = (int)floorf(a->cy - a->R), stride = (AZ_DMAX + 7) / 8;
+    const float sp0 = sinf(s_home_lat * (float)DEG), cp0 = cosf(s_home_lat * (float)DEG);
+    memset(s_disc, 0, sizeof s_disc);
+    for (int j = 0; j < AZ_DMAX && y0 + j < a->h; ++j) {
+        const float dy = (float)(y0 + j) + 0.5f - a->cy;
+        for (int i = 0; i < AZ_DMAX && x0 + i < w; ++i) {
+            const float dx = (float)(x0 + i) + 0.5f - a->cx, r = sqrtf(dx * dx + dy * dy);
+            if (r > a->R) continue;
+            bool land;
+            if (r > 0.01f) {
+                const float cang = r / a->R * (float)M_PI, sc = sinf(cang), cc = cosf(cang);
+                const float st = dx / r, ct = -dy / r;                        /* bearing: north up */
+                float z = sp0 * cc + cp0 * sc * ct;
+                z = z > 1 ? 1 : z < -1 ? -1 : z;
+                land = land_at(asinf(z) / (float)DEG, s_home_lon + atan2f(st * sc * cp0, cc - sp0 * z) / (float)DEG);
+            } else land = land_at(s_home_lat, s_home_lon);
+            if (land) s_disc[j * stride + (i >> 3)] |= (uint8_t)(1u << (i & 7));
+        }
+    }
+    s_disc_for.lat = s_home_lat; s_disc_for.lon = s_home_lon; s_disc_for.w = w; s_disc_for.h = h; s_disc_for.ok = true;
+}
+
+static void render_az(int w, int h)
+{
+    if (s_ink0 < 0) find_ink();
+    const az_t a = az_view(w, h);
+    view_t v = { w, a.h, 0, 360, 0, 1, true };            /* bounds for px() / text() */
+    for (int y = s_y0; y < s_y0 + s_rows && y < a.h; ++y) memset(row(y), WMC_STRIP, (size_t)w);
+    if (!s_home_ok) {
+        if (a.h / 2 >= s_y0 && a.h / 2 < s_y0 + s_rows + TEXT_H)
+            text(&v, 8, a.h / 2, "Set My locator (MENU > Decoders)", WMC_DIM, false);
+        draw_strip(w, h);
+        return;
+    }
+    if (!s_disc_for.ok || s_disc_for.lat != s_home_lat || s_disc_for.lon != s_home_lon || s_disc_for.w != w || s_disc_for.h != h)
+        build_disc(&a, w, h);
+    const int x0 = (int)floorf(a.cx - a.R), y0 = (int)floorf(a.cy - a.R), stride = (AZ_DMAX + 7) / 8;
+    const float ring_px = a.R * AZ_RING_KM / ((float)M_PI * EARTH_KM);
+    float ring2[8][2]; int nring = 0;                                /* (r - 0.5)^2, (r + 0.5)^2 per ring */
+    for (int k = 1; k * ring_px < a.R - 0.5f && nring < 8; ++k, ++nring) {
+        ring2[nring][0] = (k * ring_px - 0.5f) * (k * ring_px - 0.5f); ring2[nring][1] = (k * ring_px + 0.5f) * (k * ring_px + 0.5f);
+    }
+    const float rim0 = (a.R - 0.5f) * (a.R - 0.5f), rim1 = (a.R + 0.5f) * (a.R + 0.5f);
+    static const float SPOKE[6][2] = { {0, 1}, {0.5f, 0.8660254f}, {0.8660254f, 0.5f}, {1, 0}, {0.8660254f, -0.5f}, {0.5f, -0.8660254f} };
+    for (int y = s_y0; y < s_y0 + s_rows && y < a.h; ++y) {
+        uint8_t *rp = row(y);
+        const float dy = (float)y + 0.5f - a.cy;
+        for (int x = 0; x < w; ++x) {
+            const float dx = (float)x + 0.5f - a.cx, r2 = dx * dx + dy * dy;
+            if (r2 > rim1) continue;
+            if (r2 > rim0) { rp[x] = WMC_GRID; continue; }                  /* the rim: the antipode */
+            const int i = x - x0, j = y - y0;
+            uint8_t c = i >= 0 && j >= 0 && i < AZ_DMAX && j < AZ_DMAX && (s_disc[j * stride + (i >> 3)] >> (i & 7) & 1) ? WMC_LAND : WMC_SEA;
+            for (int k = 0; k < nring; ++k)                                  /* range rings */
+                if (r2 > ring2[k][0] && r2 < ring2[k][1]) { c = WMC_GRID; break; }
+            for (int k = 0; k < 6; ++k)                                       /* bearing lines */
+                if (fabsf(dx * SPOKE[k][1] + dy * SPOKE[k][0]) < 0.5f) c = WMC_GRID;
+            rp[x] = c;
+        }
+    }
+    /* compass points and ring distances */
+    text(&v, (int)a.cx + 3, (int)(a.cy - a.R) + 2, "N", WMC_LABEL, false);
+    text(&v, (int)(a.cx + a.R) - 9, (int)a.cy + 2, "E", WMC_LABEL, false);
+    text(&v, (int)a.cx + 3, (int)(a.cy + a.R) - TEXT_H - 2, "S", WMC_LABEL, false);
+    text(&v, (int)(a.cx - a.R) + 3, (int)a.cy + 2, "W", WMC_LABEL, false);
+    for (int k = 1; k * ring_px < a.R - 4; ++k) {
+        char b[16]; snprintf(b, sizeof b, "%dk", k * (int)(AZ_RING_KM / 1000));
+        text(&v, (int)(a.cx + k * ring_px * 0.7071f) + 2, (int)(a.cy - k * ring_px * 0.7071f) + 1, b, WMC_LABEL, false);
+    }
+    /* paths: straight from home; then the dots, the newest on top; the selection last */
+    float x, y;
+    for (int k = s_nshow - 1; k >= 0; --k) {
+        const spot_t *s = &s_vis[k];
+        if (az_proj(&a, s->lat, s->lon, &x, &y)) line(&v, (int)a.cx, (int)a.cy, (int)floorf(x), (int)floorf(y), WMC_PATH);
+    }
+    for (int k = s_nshow - 1; k >= 0; --k) {
+        const spot_t *s = &s_vis[k];
+        az_proj(&a, s->lat, s->lon, &x, &y);
+        marker(&v, x, y, 1, WMC_SPOT);
+    }
+    marker(&v, a.cx, a.cy, 2, WMC_HOME);
+    const spot_t *sel = az_selected();
+    if (sel) {
+        az_proj(&a, sel->lat, sel->lon, &x, &y);
+        line(&v, (int)a.cx, (int)a.cy, (int)floorf(x), (int)floorf(y), WMC_SEL);
+        marker(&v, x, y, 2, WMC_SEL);
+        MAP_RAM static box_t used1[1];
+        int nu = 0;
+        label(&v, x, y, sel->call, WMC_TEXT, used1, &nu);
+    }
+    draw_strip(w, h);
+}
+
 void wm_tap(int x, int y, int w, int h)
 {
+    if (s_az) {                                       /* the nearest drawn spot within 10 px */
+        az_t a = az_view(w, h);
+        int best = -1; float bd = 100.0f;
+        for (int k = 0; s_home_ok && k < s_nshow; ++k) {
+            float sx, sy;
+            if (!az_proj(&a, s_vis[k].lat, s_vis[k].lon, &sx, &sy)) continue;
+            float d = (sx - x) * (sx - x) + (sy - y) * (sy - y);
+            if (d < bd) { bd = d; best = k; }
+        }
+        if (best >= 0) snprintf(s_az_sel, sizeof s_az_sel, "%s", s_vis[best].call); else s_az_sel[0] = 0;
+        return;
+    }
     view_t v = view(w, h);
     if (s_zoom) { s_zoom = false; return; }
     if (x < 0 || x >= v.w || y < 0 || y >= v.h) return;
@@ -439,15 +714,34 @@ static void row_map(int r, uint8_t *p, int w, void *vctx)
     for (int x = 0; x < w; ++x, p += 3) memcpy(p, b->lut[s_fb[r][x]], 3);
 }
 
+/* s_vis = the WM_MAP_SPOTS newest spots, newest first (insertion into a short list of
+ * indexes, then unpacked) */
+static void pick_shown(void)
+{
+    static int16_t idx[WM_MAP_SPOTS];
+    int n = 0;
+    for (int i = 0; s_rec && i < s_n; ++i) {
+        uint32_t t = rec_t_s(i);
+        int k = n < WM_MAP_SPOTS ? n++ : WM_MAP_SPOTS;
+        if (k == WM_MAP_SPOTS && t <= rec_t_s(idx[k - 1])) continue;   /* older than all shown */
+        if (k == WM_MAP_SPOTS) --k;                       /* the oldest shown drops out */
+        while (k > 0 && rec_t_s(idx[k - 1]) < t) { idx[k] = idx[k - 1]; --k; }
+        idx[k] = (int16_t)i;
+    }
+    for (int k = 0; k < n; ++k) unpack(&s_rec[idx[k]], &s_vis[k]);
+    s_nshow = n;
+}
+
 void wm_draw(int x, int y, int w, int h)
 {
     if (w > WM_W) w = WM_W;
     if (h > WM_MAX_H) h = WM_MAX_H;
     MAP_RAM static blit_t b;
     for (int i = 0; i < WMC_N; ++i) gfx_put(b.lut[i], PAL[i]);
+    pick_shown();
     for (s_y0 = 0; s_y0 < h; s_y0 += STRIP) {
         s_rows = h - s_y0 < STRIP ? h - s_y0 : STRIP;
-        render(w, h);
+        if (s_az) render_az(w, h); else render(w, h);
         gfx_rows(x, y + s_y0, w, s_rows, row_map, &b);
     }
 }

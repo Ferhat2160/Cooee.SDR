@@ -395,7 +395,7 @@ static void retune(void)
      * the dial marker sits right of centre by the IF shift; at 2x/4x it is centred on the dial. */
     uint32_t centre = s_set.zoom == 2 || s_set.zoom == 4 ? dial : real;
     s_spec_off_hz = (float)((int64_t)centre - (int64_t)real);
-    s_spec.marker_x = 240 + (int)lroundf((float)((int64_t)dial - (int64_t)centre) / hpc);
+    s_spec.marker_x = SPEC_COLS / 2 + (int)lroundf((float)((int64_t)dial - (int64_t)centre) / hpc);
     /* passband shading */
     int lo_e = s_set.bw_lo[s_set.mode], hi_e = s_set.bw_hi[s_set.mode];
     float a, b;
@@ -1192,6 +1192,7 @@ static void start_decoder(int dec)
     deepcw_stop();
     rttynn_stop();
     free(s_rtty); s_rtty = NULL;
+    ui_spot_store(dec == DEC_FT8 || dec == DEC_FT4 || dec == DEC_WSPR);   /* the map's spots: heap, only while they decode */
     s_st.decoder_busy = false;
     s_st.dec_info[0] = 0;
     {   /* FT8/FT4 time budget: the decoder ring holds 2.05 s of audio (agent measurement:
@@ -1386,13 +1387,13 @@ static void do_action(ui_action_t a)
 {
     switch (a.kind) {
     case UIA_SAVE_MEM: {
-        mem_cell_t *c = &s_set.mem[a.arg];
+        mem_cell_t *c = settings_mem(&s_set, (unsigned)a.arg);
         c->used = 1; c->freq_hz = s_set.freq_hz; c->mode = s_set.mode;
         c->bw_lo = s_set.bw_lo[s_set.mode]; c->bw_hi = s_set.bw_hi[s_set.mode];
         rtt_printf("memory M%ld = %lu Hz %s\n", (long)a.arg + 1, (unsigned long)c->freq_hz, ui_mode_name(c->mode));
         break; }
     case UIA_RECALL_MEM: {
-        const mem_cell_t *c = &s_set.mem[a.arg];
+        const mem_cell_t *c = settings_mem(&s_set, (unsigned)a.arg);
         s_set.freq_hz = c->freq_hz; s_set.mode = c->mode;
         if (c->mode == DM_AM) settings_am_recall(&s_set, c->bw_lo, c->bw_hi);   /* AM BC or AM by width */
         else { s_set.bw_lo[c->mode] = c->bw_lo; s_set.bw_hi[c->mode] = c->bw_hi; }
@@ -1430,7 +1431,7 @@ static float snr_from_columns(const float *cols)
 {
     __attribute__((section(".d3_ram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM full; AXI is the decoders' heap) */
     memcpy(tmp, cols, sizeof tmp);
-    for (int i = 1; i < SPEC_COLS; ++i) {           /* insertion sort is fine for 480 once per frame */
+    for (int i = 1; i < SPEC_COLS; ++i) {           /* insertion sort is fine for SPEC_COLS once per frame */
         float v = tmp[i]; int j = i - 1;
         while (j >= 0 && tmp[j] > v) { tmp[j + 1] = tmp[j]; --j; }
         tmp[j + 1] = v;
@@ -1597,12 +1598,12 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
         static const uint8_t M[7] = { DM_AM, DM_USB, DM_LSB, DM_NFM, DM_WFM, DM_CW, DM_SAM };
         int n = (int)(ra & 0xff) - 1, m = (int)((ra >> 8) & 0xff) - 1;
         if (n < 0 || n >= (int)SET_NMEM || m >= 7) break;
-        mem_cell_t *c = &s_set.mem[n];
+        mem_cell_t *c = settings_mem(&s_set, (unsigned)n);
         if (m < 0) { memset(c, 0, sizeof *c); rtt_printf("memory M%d cleared\n", n + 1); }
         else {
             c->used = 1; c->freq_hz = (uint32_t)ra2; c->mode = M[m];
             c->bw_lo = s_set.bw_lo[c->mode]; c->bw_hi = s_set.bw_hi[c->mode];
-            rtt_printf("memory M%d (page %d) = %lu Hz %s\n", n + 1, n / 10 + 1, (unsigned long)c->freq_hz, ui_mode_name(c->mode));
+            rtt_printf("memory M%d (page %d) = %lu Hz %s\n", n + 1, n / 16 + 1, (unsigned long)c->freq_hz, ui_mode_name(c->mode));
         }
         ui_full_redraw();
         apply_settings();                     /* marks the settings changed: autosave */

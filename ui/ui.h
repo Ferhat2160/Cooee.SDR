@@ -85,6 +85,9 @@ void ui_spectrum_updated(void);                         /* new spectrum row push
 void ui_decode_line(const char *line);
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);
+/* the spot store (17 KB of heap) for WSPR, FT8 and FT4: on when one of them starts, off
+ * before another decoder takes the heap */
+void ui_spot_store(bool on);
 void ui_wspr_spot(const char *text, float snr_db, int64_t t_ms);   /* a WSPR decode for the map */
 void ui_ft8_spot(const char *text, float snr_db, int64_t t_ms);    /* an FT8/FT4 message for the map */
 /* SSTV picture (RGB565, owned by the application; NULL detaches). Shown instead of

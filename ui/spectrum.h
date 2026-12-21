@@ -1,11 +1,12 @@
 /* spectrum.h — 160 kHz panorama: averaged spectrum trace + scrolling waterfall.
- * Input: one row of LCD_W column magnitudes in dB (from dsp/spec_fft). */
+ * Input: one row of SPEC_W column magnitudes in dB (from dsp/spec_fft, SPEC_COLS). The
+ * panorama sits between the side rails of the screen (ui/ui.c), so it is 380 px wide. */
 #ifndef SPECTRUM_H
 #define SPECTRUM_H
 #include <stdint.h>
 #include "gfx.h"
 
-#define SPEC_W     480
+#define SPEC_W     380                /* = SPEC_COLS (dsp/spec_fft.h) */
 #define WF_ROWS    128
 
 typedef struct {
@@ -25,6 +26,6 @@ void spec_init(spec_t *s);
 void spec_push(spec_t *s, const float *col_db);
 void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf);
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf);
-#define SPEC_NPAL 5                   /* Rainbow, Turbo, Inferno, Magma, Okabe-Ito */
+#define SPEC_NPAL 5                   /* Inferno, Turbo, Rainbow, Magma, Okabe-Ito */
 gfx_color_t spec_palette(uint8_t v);
 #endif
