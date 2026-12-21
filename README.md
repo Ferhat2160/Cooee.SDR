@@ -2,8 +2,15 @@
 
 Open replacement firmware for the **Malahit-DSP1** software-defined receiver.
 
+The Malahit-DSP1 receiver and its original firmware were created by Georgy, RX9CIM
+([malahiteam.com](https://malahiteam.com)). This project would not be possible without
+his excellent design. Cooee SDR is an independent project by VK3TR: it is not
+affiliated with or endorsed by him.
+
 The goal is be feature complete relative to the stock firmware, with the same look and
 controls, and to add new digital-mode decoders. All of the code is new: the DSP chain, the user interface and the decoders.
+The codec start-up settings, which make the codec the receiver's I/Q converter, were
+taken from the original firmware.
 
 This firmware has no activation or licence mechanism.
 
@@ -253,6 +260,21 @@ docs/       verified stock findings, roadmap, bench bring-up guide
 
 ## Licence
 
-GPL v3 (see `LICENSE`). Third-party code: ft8_lib (MIT), TinyUSB (MIT), CMSIS
-(Apache-2.0). The Horus decoder is ported from horusdemodlib (LGPL-2.1); the WSPR
-decoder is ported from wsprd (GPL).
+GPL v3 (see `LICENSE`).
+
+## Credits
+
+- **Malahit-DSP1:** receiver and original firmware by Georgy, RX9CIM
+  ([malahiteam.com](https://malahiteam.com)). This project would not be possible without
+  his excellent design. The codec start-up settings come from his firmware.
+- **Open-source code:**
+  - ft8_lib (MIT), with KISS FFT (BSD)
+  - TinyUSB (MIT)
+  - CMSIS and the STM32H7 device headers (Apache-2.0)
+  - wsprd, from WSJT-X (GPL v3): ported into the WSPR decoder
+  - horusdemodlib (LGPL-2.1, used under GPL v3): ported into the Horus decoder
+  - DeepCW (MIT): the CW-DEEP model, repacked
+  - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
+  - Natural Earth map data (public domain)
+
+Versions and sources: `third_party/VERSIONS.txt`.
