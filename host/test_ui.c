@@ -176,6 +176,38 @@ int main(void)
         S.font = f0; ui_draw(); ui_splash_show(); ppm("splash"); ui_splash_end(); ui_draw();
         CHECK(gfx_font_get() == f0, "font back to %d", f0);
     }
+    {   /* Touch calibration (Display, below Inverted): a panel that reads x 0.9 x + 30, y 1.1 y - 20 */
+        #define RAWX(x) ((x) * 9 / 10 + 30)
+        #define RAWY(y) ((y) * 11 / 10 - 20)
+        static const int TX[4] = { 40, 440, 440, 40 }, TY[4] = { 40, 40, 280, 280 };
+        #define TCB(i)  tapxy(52 + (i) * 132 + 56, 196 + 26)       /* Done Retry Reset */
+        ROWT(7); CHECK(ui_touch_raw(), "Touch calibration opens: raw positions"); ppm("touch_cal");
+        for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]) + (i == 2 ? 80 : 0), RAWY(TY[i]));
+        CHECK(ui_touch_raw() && S.tc_kx == 4096 && S.tc_ox == 0, "a cross missed: refused, the crosses again"); ppm("touch_cal_bad");
+        for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]), RAWY(TY[i]));
+        CHECK(!ui_touch_raw(), "four crosses: the check screen (k %d %d, o %d %d)", S.tc_kx, S.tc_ky, S.tc_ox, S.tc_oy);
+        int worst = 0;
+        for (int y = 0; y < 320; y += 7) for (int x = 0; x < 480; x += 7) {
+            int mx = RAWX(x), my = RAWY(y); ui_touch_map(&mx, &my);
+            int e = abs(mx - x) > abs(my - y) ? abs(mx - x) : abs(my - y); if (e > worst) worst = e;
+        }
+        CHECK(worst <= 2, "the panel's positions mapped back to the screen: worst %d px", worst);
+        { int mx = RAWX(30), my = RAWY(200); ui_touch_map(&mx, &my); CHECK(mx < 48, "a side tile at its centre (x 30): x %d", mx); }
+        tapxy(300, 150); ppm("touch_check");
+        TCB(1); CHECK(ui_touch_raw(), "Retry: the crosses again");
+        ui_knob_button(1, UIB_SHORT); ui_draw();
+        CHECK(!ui_touch_raw() && ui_in_menu() && S.tc_kx == 4096 && S.tc_ox == 0 && S.tc_ky == 4096 && S.tc_oy == 0,
+              "a knob press cancels: the old values, back to MENU");
+        ROWT(7);
+        for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]), RAWY(TY[i]));
+        TCB(2); CHECK(S.tc_kx == 4096 && S.tc_oy == 0 && !ui_touch_raw(), "Reset: no correction, still checking");
+        TCB(1); for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]), RAWY(TY[i]));
+        ui_action_t d = TCB(0);
+        CHECK(d.kind == UIA_TOUCH_CAL && ui_in_menu() && !ui_touch_raw() && S.tc_kx > 4500 && S.tc_kx < 4600,
+              "Done: saved (action %d), back to MENU, kx %d", d.kind, S.tc_kx);
+        ui_draw(); ppm("menu_display");
+        S.tc_kx = S.tc_ky = 4096; S.tc_ox = S.tc_oy = 0;
+    }
     CAT(MENU_DECODERS);
     {   /* RTTY baud, shift, reverse: a tap steps through, Auto last, wraps */
         S.rtty_baud_i = 0; S.rtty_shift_i = 0; S.rtty_rev = 0;

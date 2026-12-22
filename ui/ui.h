@@ -63,6 +63,7 @@ typedef enum {
     UIA_SET_GRID,                  /* the UI wrote settings.qth (HARD > Set Grid) */
     UIA_CLEAR_DECODES,
     UIA_SAVE_NOW,
+    UIA_TOUCH_CAL,                 /* MENU > Display > Touch calibration done: save the settings */
 } ui_action_kind_t;
 typedef struct { ui_action_kind_t kind; int32_t arg; } ui_action_t;
 
@@ -71,6 +72,10 @@ typedef enum { UIB_NONE = 0, UIB_SHORT, UIB_LONG } ui_btn_t;
 void ui_init(settings_t *s, ui_status_t *st, spec_t *spec);
 /* events; each may return an action for the application */
 ui_action_t ui_touch(int x, int y, bool down);         /* call every poll (down/up), long press inside */
+/* Touch calibration: the panel's raw position to the screen (settings tc_*), clamped to
+ * 480 x 320. Not while ui_touch_raw(): the calibration screen takes raw positions. */
+void        ui_touch_map(int *x, int *y);
+bool        ui_touch_raw(void);
 ui_action_t ui_encoders(int tune_detents, int vol_detents);
 ui_action_t ui_wheel_at(int x, int y, int detents);     /* browser wheel: steps the frequency digit there, else tunes */
 ui_action_t ui_knob_button(int knob, ui_btn_t ev);      /* knob 1 = tuning, 2 = volume, 3 = both (long = reset) */

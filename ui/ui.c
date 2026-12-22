@@ -57,7 +57,7 @@ static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WF
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
 
 /* ---------------------------------------------------------------- state */
-typedef enum { V_MAIN = 0, V_SETUP, V_DSP, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID, V_HW, V_FILTER } view_t;
+typedef enum { V_MAIN = 0, V_SETUP, V_DSP, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_SSTV, V_DECODER, V_SONDE, V_GRID, V_HW, V_FILTER, V_TCAL } view_t;
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
@@ -164,6 +164,7 @@ static const char *const HAPN[]  = { "Off", "Audio", "Flash", "Both" };
 #define ACT_CLOCK 1000
 #define ACT_GRID  1001
 #define ACT_HW    1002
+#define ACT_TCAL  1003
 #define ROW(l, k, sz, f, mn, mx, st, nm, u, a) { l, k, sz, F(f), mn, mx, st, nm, u, a }
 #define TOG(l, f) { l, T_TOGGLE, 1, F(f), 0, 1, 1, NULL, NULL, 0 }
 #define ACTN(l, a) { l, T_ACTION, 0, 0, 0, 0, 0, NULL, NULL, a }
@@ -186,6 +187,7 @@ static const row_t R_DISPLAY[] = {
     TOG("LCD sleep", lcd_sleep),
     ROW("Font", T_ENUM, 1, font, 0, GFX_FONT_COUNT - 1, 1, FONTN, NULL, 0),
     TOG("Inverted", invert),
+    ACTN("Touch calibration", ACT_TCAL),
 };
 static const row_t R_SPECTRUM[] = {
     ROW("Averaging", T_INT, 1, fft_ave, 0, 10, 1, NULL, "", 0),
@@ -425,6 +427,9 @@ static void list_select(int i)                   /* move the selection, redraw b
 }
 
 static void go(view_t v);
+static void tcal_start(void);                      /* touch calibration (before ui_touch) */
+static void draw_tcal(void);
+static bool s_tc_full;
 static ui_action_t tap_list(int x, int y)
 {
     ui_action_t a = { UIA_NONE, 0 };
@@ -446,6 +451,7 @@ static ui_action_t tap_list(int x, int y)
     case T_TOGGLE: tset(t, !tget(t)); break;
     case T_ENUM: tset(t, tget(t) >= t->mx ? t->mn : tget(t) + 1); break;   /* steps, wraps */
     case T_ACTION:
+        if (t->act == ACT_TCAL) { tcal_start(); return a; }
         go(t->act == ACT_CLOCK ? V_CLOCK : t->act == ACT_GRID ? V_GRID : V_HW);
         return a;
     default: break;
@@ -1897,6 +1903,7 @@ void ui_draw(void)
     if (s_splash) return;
     if (S->font != gfx_font_get()) { gfx_font_set(S->font); s_need_full = true; s_map_dirty = true; }   /* MENU > Display > Font */
     if (s_view == V_SSTV) { draw_sstv_full(); return; }
+    if (s_view == V_TCAL) { draw_tcal(); return; }
     if (s_need_full) { s_need_full = false; ui_full_redraw(); return; }
     static bool az_on;
     bool az = az_layout();
@@ -1914,6 +1921,7 @@ void ui_full_redraw(void)
 {
     s_full = true; s_content_dirty = true;
     if (s_view == V_SSTV) s_img_full_dirty = true;   /* the full-size picture too */
+    if (s_view == V_TCAL) s_tc_full = true;
     if (s_splash) return;                 /* ui_splash_end() redraws */
     gfx_fill(0, 0, 480, 320, BG);
     ui_draw();
@@ -2151,9 +2159,162 @@ static ui_action_t long_press(int x, int y)
     return a;
 }
 
+/* ---------------------------------------------------------------- touch calibration
+ * MENU > Display > Touch calibration. The FT6336U comes calibrated from the factory, but
+ * not every Malahit's panel matches the screen (a report 2026-12-23: the side tiles took a
+ * tap only at their left edge, Squelch only at its top edge). Four crosses near the
+ * corners, each tapped with a fingertip, give the raw position the panel reports there
+ * (the mean of the press's samples); a least-squares fit per axis gives
+ * screen = raw * k / 4096 + o (k < 0: the axis is mirrored). A fit with |k| outside
+ * 0.7 .. 1.4 or a cross more than TC_TOL px from its line is refused (a cross missed),
+ * and the crosses start again. Then a check screen marks where each touch lands, with
+ * Done (saves), Retry and Reset (no correction). A knob turn or press cancels and keeps
+ * the old values. */
+#define TC_IN    40                                /* crosses: this far in from the edges */
+#define TC_TOL   24
+#define TC_BW    112
+#define TC_BH    52
+#define TC_BY    196
+#define TC_BX(i) (52 + (i) * (TC_BW + 20))
+static const int16_t TC_T[4][2] = { { TC_IN, TC_IN }, { 480 - TC_IN, TC_IN }, { 480 - TC_IN, 320 - TC_IN }, { TC_IN, 320 - TC_IN } };
+static const char *const TC_BN[3] = { "Done", "Retry", "Reset" };
+static int     s_tc_step;                          /* 0..3: the cross being taken, 4: the check screen */
+static int32_t s_tc_sx, s_tc_sy, s_tc_n;           /* this press: its raw samples summed */
+static int16_t s_tc_raw[4][2];
+static int16_t s_tc_old[4];                        /* kx ox ky oy on entry, for a cancel */
+static int     s_tc_mx = -1, s_tc_my, s_tc_px, s_tc_py;   /* check: the mark; where the press began */
+static bool    s_tc_down, s_tc_bad, s_tc_dirty;
+
+bool ui_touch_raw(void) { return s_view == V_TCAL && s_tc_step < 4; }
+
+void ui_touch_map(int *x, int *y)
+{
+    int sx = (int)(((int32_t)*x * S->tc_kx + 2048) >> 12) + S->tc_ox;
+    int sy = (int)(((int32_t)*y * S->tc_ky + 2048) >> 12) + S->tc_oy;
+    *x = sx < 0 ? 0 : sx > 479 ? 479 : sx;
+    *y = sy < 0 ? 0 : sy > 319 ? 319 : sy;
+}
+
+static bool tc_fit(int ax, int16_t *k, int16_t *o)
+{
+    float mr = 0, mt = 0, srt = 0, srr = 0;
+    for (int i = 0; i < 4; ++i) { mr += s_tc_raw[i][ax]; mt += TC_T[i][ax]; }
+    mr /= 4; mt /= 4;
+    for (int i = 0; i < 4; ++i) { float dr = s_tc_raw[i][ax] - mr; srt += dr * (TC_T[i][ax] - mt); srr += dr * dr; }
+    if (srr < 1.0f) return false;
+    float a = srt / srr, b = mt - a * mr, fa = a < 0 ? -a : a;
+    if (fa * 4096 < TC_K_MIN || fa * 4096 > TC_K_MAX || b < -TC_O_MAX || b > TC_O_MAX) return false;
+    for (int i = 0; i < 4; ++i) {
+        float e = a * s_tc_raw[i][ax] + b - TC_T[i][ax];
+        if (e > TC_TOL || e < -TC_TOL) return false;
+    }
+    *k = (int16_t)(a * 4096 + (a < 0 ? -0.5f : 0.5f));
+    *o = (int16_t)(b + (b < 0 ? -0.5f : 0.5f));
+    return true;
+}
+
+static void tcal_start(void)
+{
+    s_tc_old[0] = S->tc_kx; s_tc_old[1] = S->tc_ox; s_tc_old[2] = S->tc_ky; s_tc_old[3] = S->tc_oy;
+    s_tc_step = 0; s_tc_n = s_tc_sx = s_tc_sy = 0; s_tc_bad = false; s_tc_down = false; s_tc_mx = -1;
+    s_view = V_TCAL; s_sel = -1;
+    s_tc_full = true;
+}
+
+static void tcal_leave(bool keep)
+{
+    if (!keep) { S->tc_kx = s_tc_old[0]; S->tc_ox = s_tc_old[1]; S->tc_ky = s_tc_old[2]; S->tc_oy = s_tc_old[3]; }
+    s_view = V_SETUP; s_sel = -1; s_content_dirty = true; s_need_full = true;
+}
+
+static void tc_cross(int x, int y, gfx_color_t c)
+{
+    gfx_fill(x - 16, y, 33, 1, c);
+    gfx_fill(x, y - 16, 1, 33, c);
+    gfx_rect(x - 5, y - 5, 11, 11, c);
+}
+static void tc_ctext(int y, const gfx_font_t *f, const char *t, gfx_color_t c)
+{
+    gfx_text((480 - gfx_text_width(f, t)) / 2, y, f, t, c, BG);
+}
+static void tc_scale(char *b, size_t n, const char *ax, int k, int o)
+{
+    int m = (k * 1000 + (k < 0 ? -2048 : 2048)) / 4096, am = m < 0 ? -m : m;
+    snprintf(b, n, "%s %s%d.%03d %+d", ax, m < 0 ? "-" : "", am / 1000, am % 1000, o);
+}
+
+static void draw_tcal(void)
+{
+    if (!s_tc_full && !s_tc_dirty) return;
+    char b[64];
+    if (s_tc_full) gfx_fill(0, 0, 480, 320, BG);
+    s_tc_full = s_tc_dirty = false;
+    if (s_tc_step < 4) {
+        for (int i = 0; i < 4; ++i) tc_cross(TC_T[i][0], TC_T[i][1], i == s_tc_step ? ACC : i < s_tc_step ? LINE2 : LINE);
+        tc_ctext(96, &font_small, "Touch calibration", FG);
+        snprintf(b, sizeof b, "Tap the centre of the bright cross (%d of 4)", s_tc_step + 1);
+        tc_ctext(140, &font_tiny, b, FG);
+        tc_ctext(160, &font_tiny, "with the pad of a fingertip, as you would a button", FG);
+        if (s_tc_bad) tc_ctext(196, &font_tiny, "Those taps did not fit: once more, each cross", AMBER);
+        tc_ctext(224, &font_tiny, "Turn or press a knob to cancel", FG);
+        return;
+    }
+    tc_ctext(52, &font_small, "Touch check", FG);
+    tc_ctext(92, &font_tiny, "Tap anywhere: the cross shows where the touch lands", FG);
+    char bx[24], by[24];
+    tc_scale(bx, sizeof bx, "x", S->tc_kx, S->tc_ox);
+    tc_scale(by, sizeof by, "y", S->tc_ky, S->tc_oy);
+    snprintf(b, sizeof b, "%s    %s", bx, by);
+    tc_ctext(116, &font_tiny, b, FG);
+    for (int i = 0; i < 3; ++i) button(TC_BX(i), TC_BY, TC_BW, TC_BH, &font_small, TC_BN[i], false);
+    if (s_tc_mx >= 0) tc_cross(s_tc_mx, s_tc_my, AMBER);
+}
+
+static ui_action_t tcal_touch(int x, int y, bool down)
+{
+    ui_action_t a = { UIA_NONE, 0 };
+    if (s_tc_step < 4) {                                         /* raw positions */
+        if (down) { s_tc_sx += x; s_tc_sy += y; s_tc_n++; return a; }
+        if (!s_tc_n) return a;
+        s_tc_raw[s_tc_step][0] = (int16_t)(s_tc_sx / s_tc_n);
+        s_tc_raw[s_tc_step][1] = (int16_t)(s_tc_sy / s_tc_n);
+        s_tc_n = s_tc_sx = s_tc_sy = 0;
+        s_haptic = true;
+        if (++s_tc_step == 4) {
+            int16_t kx, ox, ky, oy;
+            if (tc_fit(0, &kx, &ox) && tc_fit(1, &ky, &oy)) {
+                S->tc_kx = kx; S->tc_ox = ox; S->tc_ky = ky; S->tc_oy = oy;
+                s_tc_bad = false; s_tc_mx = -1;
+            } else { s_tc_step = 0; s_tc_bad = true; }
+        }
+        s_tc_full = true;
+        return a;
+    }
+    if (down) {                                                  /* the check screen: calibrated */
+        if (!s_tc_down) { s_tc_down = true; s_tc_px = x; s_tc_py = y; }
+        if (x != s_tc_mx || y != s_tc_my) {
+            if (s_tc_mx >= 0) tc_cross(s_tc_mx, s_tc_my, BG);  /* the old mark off, then the screen over it */
+            s_tc_mx = x; s_tc_my = y; s_tc_dirty = true;
+        }
+        return a;
+    }
+    if (!s_tc_down) return a;
+    s_tc_down = false;
+    for (int i = 0; i < 3; ++i) {
+        if (!in(s_tc_px, s_tc_py, TC_BX(i), TC_BY, TC_BW, TC_BH)) continue;
+        s_haptic = true;
+        if (i == 0) { tcal_leave(true); a.kind = UIA_TOUCH_CAL; }
+        else if (i == 1) { s_tc_step = 0; s_tc_bad = false; s_tc_full = true; }
+        else { S->tc_kx = S->tc_ky = 4096; S->tc_ox = S->tc_oy = 0; s_tc_mx = -1; s_tc_full = true; }
+        break;
+    }
+    return a;
+}
+
 ui_action_t ui_touch(int x, int y, bool down)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (s_view == V_TCAL) return tcal_touch(x, y, down);
     if (down && !s_down) {
         s_down = true; s_dx = x; s_dy = y; s_down_ms = ST->now_ms; s_long_done = false;
     } else if (down && s_down) {
@@ -2187,6 +2348,7 @@ static void volume(int dv) { int v = S->volume + dv; S->volume = (uint8_t)(v < 0
 ui_action_t ui_encoders(int dt, int dv)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (s_view == V_TCAL) { if (dt || dv) tcal_leave(false); return a; }   /* a knob turn cancels */
     switch (s_view) {
     case V_KEYPAD: return a;
     case V_FILTER: {                                   /* tuning: the low edge, volume: the high edge */
@@ -2272,7 +2434,7 @@ ui_action_t ui_encoders(int dt, int dv)
 /* The place value (Hz) of the frequency digit at screen (x, y), or 0 if none there. */
 static uint32_t freq_digit_at(int x, int y)
 {
-    if (s_splash || s_view == V_SSTV || s_view == V_KEYPAD) return 0;
+    if (s_splash || s_view == V_SSTV || s_view == V_KEYPAD || s_view == V_TCAL) return 0;
     if (y < FQ_Y || y >= FQ_Y + font_big.h) return 0;
     for (uint32_t p = S->freq_hz >= 1000000000u ? 10u : 1u; p <= 1000000000u; p *= 10u) {
         int dx, dw;
@@ -2297,6 +2459,7 @@ ui_action_t ui_wheel_at(int x, int y, int detents)
 ui_action_t ui_knob_button(int knob, ui_btn_t ev)
 {
     ui_action_t a = { UIA_NONE, 0 };
+    if (s_view == V_TCAL) { if (ev == UIB_SHORT) tcal_leave(false); return a; }   /* cancel */
     if (knob == 3 && ev == UIB_LONG && s_view == V_MAIN) { a.kind = UIA_RESET_SETTINGS; return a; }   /* manual §6.1 */
     if (s_view != V_MAIN) {                                            /* a knob press leaves a screen */
         if (ev == UIB_SHORT) to_main();

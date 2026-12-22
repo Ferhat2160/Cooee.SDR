@@ -1444,6 +1444,9 @@ static void do_action(ui_action_t a)
         break; }
     case UIA_CLEAR_DECODES: break;
     case UIA_SAVE_NOW: save_settings("volume knob held"); break;
+    case UIA_TOUCH_CAL:
+        rtt_printf("touch calibration: x %d/4096 %+d, y %d/4096 %+d\n", s_set.tc_kx, s_set.tc_ox, s_set.tc_ky, s_set.tc_oy);
+        save_settings("touch calibration"); break;
     default: break;
     }
 }
@@ -2078,6 +2081,8 @@ int main(void)
             else if (tid) {
                 static int up_polls; static bool was_down;
                 bool raw = ft6x36_poll(&tp);
+                int tx = tp.x, ty = tp.y;                 /* MENU > Display > Touch calibration */
+                if (!ui_touch_raw()) ui_touch_map(&tx, &ty);
                 up_polls = raw ? 0 : up_polls + 1;
                 bool down = raw || (was_down && up_polls < 3);
                 if (down) last_activity = now_ms;
@@ -2086,8 +2091,8 @@ int main(void)
                     ui_splash_show(); splash = true; splash_at = now_ms;
                     lcd_backlight(s_set.bright_max);
                 }
-                else do_action(ui_touch(tp.x, tp.y, down));
-                if (raw && !was_down) rtt_printf("touch %d,%d\n", tp.x, tp.y);
+                else do_action(ui_touch(tx, ty, down));
+                if (raw && !was_down) rtt_printf("touch %d,%d (raw %d,%d)\n", tx, ty, tp.x, tp.y);
                 was_down = down;
             }
         }

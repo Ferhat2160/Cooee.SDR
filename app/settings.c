@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "band_plan.h"
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct { uint32_t magic, version, len, crc; } hdr_t;
@@ -30,6 +31,7 @@ void settings_defaults(settings_t *s)
     s->freq_hz = 774000u; s->mode = DM_AM;           /* owner's choice (bench 2026-12-12) */
     s->step_i = 2;                                    /* 1 kHz */
     s->volume = 0x30; s->out = OUT_SPK;
+    s->tc_kx = s->tc_ky = 4096;                       /* touch: no correction */
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
     static const int16_t HI[DM_COUNT] = { AM_BC_HI, 2800, 2800, 6000, 15000, 900, 4500 };
     for (int m = 0; m < DM_COUNT; ++m) { s->bw_lo[m] = LO[m]; s->bw_hi[m] = HI[m]; }
@@ -121,6 +123,8 @@ void settings_sanitize(settings_t *s)
     if (s->bright_min > s->bright_max) s->bright_min = s->bright_max;
     CLAMP(s->reduce_time, 0, 240); CLAMP(s->sleep_time, 0, 240); s->lcd_sleep &= 1;
     CLAMP(s->fft_ave, 0, 10); CLAMP(s->fft_scale, 20, 120); CLAMP(s->fft_color, 0, 4); CLAMP(s->font, 0, 1); CLAMP(s->invert, 0, 1);
+    if (abs(s->tc_kx) < TC_K_MIN || abs(s->tc_kx) > TC_K_MAX || abs(s->tc_ox) > TC_O_MAX) { s->tc_kx = 4096; s->tc_ox = 0; }
+    if (abs(s->tc_ky) < TC_K_MIN || abs(s->tc_ky) > TC_K_MAX || abs(s->tc_oy) > TC_O_MAX) { s->tc_ky = 4096; s->tc_oy = 0; }
     CLAMP(s->pan_percent, 10, 90); CLAMP(s->wtf_delay, 0, 10); CLAMP(s->wtf_gain, 0, 100);
     if (s->zoom != 1 && s->zoom != 2 && s->zoom != 4) s->zoom = 1;
     if (s->decoder >= DEC_COUNT) s->decoder = DEC_OFF;

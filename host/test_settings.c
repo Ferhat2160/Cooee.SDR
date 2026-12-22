@@ -137,6 +137,14 @@ int main(void)
                             "M64 round trip");
         CHECK(settings_mem(&u, 64) == NULL, "no cell 65");
     }
+    {   /* touch calibration: a record from before it (zeros in its place) means no correction */
+        settings_t o; settings_defaults(&o);
+        CHECK(o.tc_kx == 4096 && o.tc_ky == 4096 && o.tc_ox == 0 && o.tc_oy == 0, "touch: defaults no correction");
+        o.tc_kx = o.tc_ky = o.tc_ox = o.tc_oy = 0; settings_sanitize(&o);
+        CHECK(o.tc_kx == 4096 && o.tc_ky == 4096 && o.tc_ox == 0 && o.tc_oy == 0, "touch: zeros (an older record) -> no correction");
+        o.tc_kx = -4300; o.tc_ox = 495; o.tc_ky = 9000; o.tc_oy = 12; settings_sanitize(&o);
+        CHECK(o.tc_kx == -4300 && o.tc_ox == 495 && o.tc_ky == 4096 && o.tc_oy == 0, "touch: a mirrored axis kept, a scale of 2.2 refused");
+    }
     printf(fails ? "settings: FAILED\n" : "settings: OK\n");
     return fails;
 }

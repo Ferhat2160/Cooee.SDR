@@ -21,7 +21,7 @@ void touch_reset_pin(bool high);                          /* PC7 */
 bool touch_int_pin(void);                                 /* PC8 level */
 void touch_delay_ms(uint32_t ms);
 
-typedef struct { bool down; uint16_t x, y; uint8_t points; } touch_t;
+typedef struct { bool down; int16_t x, y; uint8_t points; } touch_t;   /* x, y: raw, uncalibrated, may lie off the screen */
 
 typedef struct {
     uint8_t chip, vendor, fw;     /* registers A3, A8, A6 as read */

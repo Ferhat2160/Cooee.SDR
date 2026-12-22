@@ -1,7 +1,7 @@
 /* ft6x36.c — see ft6x36.h */
 #include "ft6x36.h"
 
-static uint16_t s_x, s_y;
+static int16_t s_x, s_y;
 
 bool ft6x36_init(ft6x36_info_t *info)
 {
@@ -28,10 +28,10 @@ bool ft6x36_init(ft6x36_info_t *info)
     return ok;
 }
 
-static uint16_t filt(uint16_t prev, int v)
+static int16_t filt(int16_t prev, int v)
 {
     int d = v - (int)prev; if (d < 0) d = -d;
-    return (d > 5) ? (uint16_t)v : prev;
+    return (d > 5) ? (int16_t)v : prev;
 }
 
 bool ft6x36_poll(touch_t *t)
@@ -44,14 +44,14 @@ bool ft6x36_poll(touch_t *t)
     if (t->points < 1 || t->points > 2) return false;
     if (!touch_i2c_read(0x05, &yh) || !touch_i2c_read(0x06, &yl) ||
         !touch_i2c_read(0x03, &xh) || !touch_i2c_read(0x04, &xl)) return false;
+    /* Not clamped to the screen: a panel off by some pixels (MENU > Display > Touch
+     * calibration corrects it, ui_touch_map) must keep its full range for the fit. */
     int sx = ((yh & 0x0f) << 8) | yl;                     /* panel Y -> screen x */
-    if (sx > 480) sx = 480;
     int px = ((xh & 0x0f) << 8) | xl;                     /* panel X -> screen y = 320 - X */
-    if (px > 320) px = 320;
     int sy = 320 - px;
     s_x = filt(s_x, sx);
     s_y = filt(s_y, sy);
     t->x = s_x; t->y = s_y;
-    t->down = (s_x >= 1 && s_x <= 478 && s_y >= 1 && s_y <= 318);
-    return t->down;
+    t->down = true;
+    return true;
 }
