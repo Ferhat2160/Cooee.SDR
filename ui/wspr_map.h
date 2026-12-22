@@ -24,7 +24,8 @@
 #include <stdint.h>
 
 #define WM_W          480
-#define WM_MAX_H      240
+#define WM_MAX_H      240                    /* the world map */
+#define WM_AZ_MAX     284                    /* the azimuth map: at most this square */
 #define WM_STRIP_H    14
 #define WM_MAX_SPOTS  1024                   /* kept */
 #define WM_MAP_SPOTS  64                     /* drawn: the newest */
@@ -33,7 +34,7 @@
 #define WM_LAT_BOT    (-60)
 
 /* palette indices in the buffer */
-enum { WMC_SEA, WMC_LAND, WMC_GRID, WMC_LABEL, WMC_PATH, WMC_SPOT, WMC_HOME, WMC_TEXT, WMC_EDGE, WMC_STRIP, WMC_DIM, WMC_SEL, WMC_N };
+enum { WMC_SEA, WMC_LAND, WMC_GRID, WMC_LABEL, WMC_PATH, WMC_SPOT, WMC_HOME, WMC_TEXT, WMC_EDGE, WMC_STRIP, WMC_DIM, WMC_SEL, WMC_RING, WMC_N };
 
 /* A WSPR decode's text ("K1ABC FN42 37", "<PJ4/K1ABC> FK52UD 37"; type 2 "PJ4/K1ABC 37"
  * has no locator and places a call only if it was seen with one). snr in dB, t: UTC ms.
@@ -56,11 +57,15 @@ bool wm_expire(int64_t now_ms);
  * centred on the home locator, the whole Earth in a disc (the rim is the antipode),
  * north up, range rings every 5000 km and bearing lines every 30 deg. A great-circle
  * path from home is a straight line from the centre, so each spot's line shows its
- * beam heading. A tap selects the nearest spot (its call, locator, SNR, distance and
- * bearing in the strip); a tap away from the spots clears it. Needs a home locator. */
+ * beam heading. A tap selects the nearest spot (wm_sel_info: its call, locator, SNR,
+ * distance and bearing, for a panel beside the map); a tap away from the spots clears
+ * it. No strip: the map fills w x h (up to WM_AZ_MAX). Needs a home locator. */
 void wm_set_azimuth(bool on);
 bool wm_azimuth(void);
 const char *wm_selected(void);               /* azimuth view: the selected call, "" if none */
+typedef struct { char call[13], loc[7]; float snr, km, bearing; int64_t t_ms; } wm_sel_t;
+bool wm_sel_info(wm_sel_t *o);               /* the selected spot; false if none */
+bool wm_home_ok(void);                       /* a valid home locator */
 bool wm_az_project(double lat, double lon, int w, int h, int *x, int *y);   /* for tests */
 /* tap at (x, y) within a map of w x h: world -> that field, field -> world; azimuth:
  * select a spot */
@@ -68,7 +73,7 @@ void wm_tap(int x, int y, int w, int h);
 void wm_world(void);
 bool wm_zoomed(void);
 const char *wm_field(void);                  /* "QF" when zoomed, "" otherwise */
-/* render and send the map, w <= WM_W, h <= WM_MAX_H */
+/* render and send the map, w <= WM_W, h <= WM_MAX_H (azimuth: WM_AZ_MAX) */
 void wm_draw(int x, int y, int w, int h);
 /* for tests */
 uint32_t wm_color(int idx);                  /* 0xRRGGBB */

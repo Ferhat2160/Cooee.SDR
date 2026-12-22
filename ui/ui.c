@@ -18,11 +18,11 @@
 #define LINE     RGB(42, 52, 66)            /* outlines */
 #define LINE2    RGB(34, 44, 56)            /* dividers */
 #define FG       RGB(232, 238, 244)
-#define TXT2     RGB(201, 211, 221)
 #define DIM      RGB(147, 161, 176)
 #define ACC      RGB(53, 214, 192)          /* teal: active, selected, tuning */
 #define ACC_BG   RGB(24, 48, 58)
 #define ACC_DK   RGB(6, 32, 25)             /* text on teal */
+#define FREQ_C   RGB(250, 150, 40)          /* the frequency's MHz and kHz digits: orange */
 #define AMBER    RGB(242, 179, 61)          /* warnings, over S9, the high filter edge */
 #define AMB_BG   RGB(46, 38, 20)
 #define PANEL    RGB(12, 18, 26)
@@ -303,7 +303,7 @@ static void draw_credits(void)
     for (; i < N_CREDITS && y + cred_h(i) <= CRED_Y1; y += cred_h(i++)) {
         const char *t = CREDITS[i];
         if (t[0] == '#') gfx_text(LST_X + 4, y, &font_small, t + 1, ACC, BG);
-        else if (t[0]) gfx_text(LST_X + 4, y, &font_tiny, t, TXT2, BG);
+        else if (t[0]) gfx_text(LST_X + 4, y, &font_tiny, t, FG, BG);
     }
     int mt = cred_max_top();
     if (mt > 0) {                                     /* scroll bar */
@@ -377,7 +377,7 @@ static void draw_cat(int i)
     bool on = i == *cat_i();
     int y = CAT_Y0 + i * CAT_DY;
     gfx_fill(CAT_X, y, CAT_W, CAT_H, on ? ACC_BG : BG);
-    gfx_text(CAT_X + 6, y + (CAT_H - font_small.h) / 2, &font_small, c[i].name, on ? ACC : TXT2, on ? ACC_BG : BG);
+    gfx_text(CAT_X + 6, y + (CAT_H - font_small.h) / 2, &font_small, c[i].name, on ? ACC : FG, on ? ACC_BG : BG);
 }
 
 static void draw_row(int i)
@@ -400,7 +400,7 @@ static void draw_row(int i)
         return;
     }
     char v[24]; row_value(t, v, sizeof v);
-    gfx_color_t vc = sel ? ACC : (t->kind == T_ACTION ? DIM : TXT2);
+    gfx_color_t vc = sel ? ACC : FG;
     gfx_text(rx - small_w(v), y + (LST_DY - 1 - font_small.h) / 2, &font_small, v, vc, bg);
 }
 
@@ -490,13 +490,13 @@ static void mode_rect(int i, int *x, int *y) { *x = GB_X(i % 4); *y = MD_Y0 + (i
 static void draw_mode(void)
 {
     gfx_fill(CX, CONT_Y, CW, CONT_H, BG);
-    gfx_text(52, CONT_Y + 4, &font_tiny, "MODE", DIM, BG);
+    gfx_text(52, CONT_Y + 4, &font_tiny, "MODE", FG, BG);
     for (int i = 0; i < DM_COUNT; ++i) {
         int x, y; mode_rect(i, &x, &y);
         int m = MODE_ORDER[i];
         button(x, y, GB_W, MD_H, &font_small, m == DM_AM ? ui_am_name() : ui_mode_name(m), S->mode == m);
     }
-    gfx_text(52, ST_Y - 18, &font_tiny, "TUNING STEP (Hz)", DIM, BG);
+    gfx_text(52, ST_Y - 18, &font_tiny, "TUNING STEP (Hz)", FG, BG);
     for (int i = 0; i < 7; ++i) button(52 + i * ST_DX, ST_Y, ST_W, ST_H, &font_small, STEPN[i], S->step_i == i);
 }
 static void to_main(void);
@@ -583,7 +583,7 @@ static void draw_band_cell(int i)
         gfx_color_t bg = on ? ACC_BG : SURF;
         gfx_fill(x, y, GB_W, BB_H, bg); gfx_rect(x, y, GB_W, BB_H, on ? ACC : LINE);
         gfx_text(x + 6, y + 4, &font_small, b->name, on ? ACC : FG, bg);
-        gfx_text(x + 6, y + 25, &font_tiny, b->range, DIM, bg);
+        gfx_text(x + 6, y + 25, &font_tiny, b->range, FG, bg);
         return;
     }
     int cell = s_band_page * MEM_PER_PAGE + i;
@@ -594,13 +594,13 @@ static void draw_band_cell(int i)
     gfx_fill(x, y, GB_W, BB_H, bg); gfx_rect(x, y, GB_W, BB_H, on ? ACC : LINE);
     char l[16], v[24];
     snprintf(l, sizeof l, "M%d", cell + 1);
-    gfx_text(x + 6, y + 4, &font_tiny, l, on ? ACC : DIM, bg);
+    gfx_text(x + 6, y + 4, &font_tiny, l, on ? ACC : FG, bg);
     if (m->used) {
         const char *mn = ui_mode_name(m->mode);
-        gfx_text(x + GB_W - 6 - tiny_w(mn), y + 4, &font_tiny, mn, DIM, bg);
+        gfx_text(x + GB_W - 6 - tiny_w(mn), y + 4, &font_tiny, mn, FG, bg);
         snprintf(v, sizeof v, "%lu.%03lu", (unsigned long)(m->freq_hz / 1000000u), (unsigned long)(m->freq_hz / 1000u % 1000u));
     } else snprintf(v, sizeof v, "---");
-    gfx_text(x + 6, y + 21, &font_small, v, m->used ? FG : DIM, bg);
+    gfx_text(x + 6, y + 21, &font_small, v, m->used ? FG : FG, bg);
 }
 
 static void draw_band(void)
@@ -614,7 +614,7 @@ static void draw_band(void)
         bool on = t == s_band_tab;
         int x = 52 + t * (TAB_W + 3);
         gfx_fill(x + 2, TAB_Y + 2, TAB_W - 4, TAB_H - 4, on ? LINE : SURF);
-        gfx_text(x + (TAB_W - tiny_w(l)) / 2, TAB_Y + (TAB_H - font_tiny.h) / 2, &font_tiny, l, on ? FG : DIM, on ? LINE : SURF);
+        gfx_text(x + (TAB_W - tiny_w(l)) / 2, TAB_Y + (TAB_H - font_tiny.h) / 2, &font_tiny, l, on ? FG : FG, on ? LINE : SURF);
     }
     for (int i = 0; i < band_cells(); ++i) draw_band_cell(i);
 }
@@ -705,7 +705,7 @@ static void draw_decbtn(int slot)
 static void draw_decoders(void)
 {
     gfx_fill(CX, CONT_Y, CW, CONT_H, BG);
-    gfx_text(52, CONT_Y + 4, &font_tiny, "DECODER", DIM, BG);
+    gfx_text(52, CONT_Y + 4, &font_tiny, "DECODER", FG, BG);
     for (int i = 0; i < NSLOT; ++i) draw_decbtn(i);
 }
 
@@ -736,10 +736,10 @@ static void draw_sondes(void)
         "HORUS   amateur balloons: v1/v2, RTTY (USB)",
     };
     gfx_fill(CX, CONT_Y, CW, CONT_H, BG);
-    gfx_text(52, CONT_Y + 4, &font_tiny, "RADIOSONDE", DIM, BG);
+    gfx_text(52, CONT_Y + 4, &font_tiny, "RADIOSONDE", FG, BG);
     for (int i = 0; i <= SONDE_BACK; ++i) draw_sondebtn(i);
-    for (int i = 0; i <= SONDE_COUNT; ++i) gfx_text(52, CONT_Y + 84 + i * 20, &font_tiny, D[i], TXT2, BG);
-    gfx_text(52, CONT_Y + 84 + (SONDE_COUNT + 1) * 20 + 8, &font_tiny, "With a fix: a QR code of the position.", DIM, BG);
+    for (int i = 0; i <= SONDE_COUNT; ++i) gfx_text(52, CONT_Y + 84 + i * 20, &font_tiny, D[i], FG, BG);
+    gfx_text(52, CONT_Y + 84 + (SONDE_COUNT + 1) * 20 + 8, &font_tiny, "With a fix: a QR code of the position.", FG, BG);
 }
 
 /* ---------------------------------------------------------------- CLOCK and GRID screens
@@ -863,7 +863,7 @@ static void draw_grid_centre(void)
     snprintf(t, sizeof t, "centre %.3f %c  %.3f %c", lat < 0 ? -lat : lat, lat < 0 ? 'S' : 'N', lon < 0 ? -lon : lon, lon < 0 ? 'W' : 'E');
     int y = FLD_DN_Y + FLD_AR_H + 8;
     gfx_fill(CX, y, FB_BX - 4 - CX, font_tiny.h, BG);
-    gfx_text(GRD_X(0), y, &font_tiny, t, DIM, BG);
+    gfx_text(GRD_X(0), y, &font_tiny, t, FG, BG);
 }
 static void draw_grid_field(int f)
 {
@@ -978,7 +978,7 @@ static void draw_filter_dyn(void)
         int x = FG_X + 6 + k * (FG_W - 12) / 4 - tiny_w(t) / 2;
         if (x < FG_X) x = FG_X;
         if (x + tiny_w(t) > FG_X + FG_W) x = FG_X + FG_W - tiny_w(t);
-        gfx_text(x, FG_Y + FG_H + 1, &font_tiny, t, DIM, BG);
+        gfx_text(x, FG_Y + FG_H + 1, &font_tiny, t, FG, BG);
     }
     /* the cards */
     static const char *const L[3] = { "LOW EDGE", "HIGH EDGE", "WIDTH" };
@@ -990,7 +990,7 @@ static void draw_filter_dyn(void)
     for (int k = 0; k < 3; ++k) {
         int x = 52 + k * FC_DX;
         gfx_fill(x, FC_Y, FC_W, FC_H, SURF); gfx_rect(x, FC_Y, FC_W, FC_H, k < 2 ? C[k] : LINE);
-        gfx_text(x + 6, FC_Y + 4, &font_tiny, L[k], DIM, SURF);
+        gfx_text(x + 6, FC_Y + 4, &font_tiny, L[k], FG, SURF);
         gfx_text(x + 6, FC_Y + 20, &font_small, v[k], C[k], SURF);
     }
     /* the presets */
@@ -1004,7 +1004,7 @@ static void draw_filter(void)
 {
     gfx_fill(CX, CONT_Y, CW, CONT_H, BG);
     char m[24]; snprintf(m, sizeof m, "PRESETS (%s)", mode_text());
-    gfx_text(52, FP_Y - 16, &font_tiny, m, DIM, BG);
+    gfx_text(52, FP_Y - 16, &font_tiny, m, FG, BG);
     draw_filter_dyn();
 }
 static void filter_changed(void)                 /* from the knobs: redraw if an edge moved */
@@ -1055,7 +1055,7 @@ static void draw_hw_lines(void)
             int x = c ? 240 : 52, y = HW_Y0 + r * HW_DY, n = (int)strnlen(t, UI_HW_CHARS);
             char lab[10]; int nl = n < 9 ? n : 9;
             memcpy(lab, t, (size_t)nl); lab[nl] = 0;
-            gfx_text_field(x, y, &font_tiny, lab, 9, DIM, BG);
+            gfx_text_field(x, y, &font_tiny, lab, 9, FG, BG);
             gfx_text_field(x + 9 * font_tiny.w, y, &font_tiny, n > 9 ? t + 9 : "", UI_HW_CHARS - 9, FG, BG);
         }
 }
@@ -1063,7 +1063,7 @@ static void draw_hw(void)
 {
     gfx_fill(CX, CONT_Y, CW, CONT_H, BG);
     gfx_text(52, CONT_Y + 6, &font_small, "HW status", FG, BG);
-    gfx_text(CX1 - 4 - tiny_w("tap: back"), CONT_Y + 8, &font_tiny, "tap: back", DIM, BG);
+    gfx_text(CX1 - 4 - tiny_w("tap: back"), CONT_Y + 8, &font_tiny, "tap: back", FG, BG);
     gfx_fill(234, HW_Y0, 1, UI_HW_ROWS * HW_DY - 8, LINE2);
     draw_hw_lines();
 }
@@ -1169,7 +1169,7 @@ static void draw_sstv_full(void)
         s_img_full_dirty = false;
         gfx_fill(0, 0, 480, 320, BG);
         gfx_text(SSTV_FX, 6, &font_small, s_sstv_txt[0], ACC, BG);
-        gfx_text(480 - SSTV_FX - gfx_text_width(&font_small, "tap: back"), 6, &font_small, "tap: back", DIM, BG);
+        gfx_text(480 - SSTV_FX - gfx_text_width(&font_small, "tap: back"), 6, &font_small, "tap: back", FG, BG);
         s_img_r0 = 0; s_img_r1 = UI_SSTV_H;
     }
     if (s_img_r0 < s_img_r1) { draw_img_rows(SSTV_FX, SSTV_FY, 1, 1, s_img_r0, s_img_r1); s_img_r0 = s_img_r1 = 0; }
@@ -1280,6 +1280,15 @@ static void map_sync(void)
 static bool map_layout(void) { map_sync(); return map_decoder() && s_map_view != MV_SCOPE; }
 #define MAP_Y (CONT_Y + INFO_H)
 #define MAP_H (CONT_H - INFO_H)
+/* AZIMUTH: the map large (as in the mockup), with a title line above it in place of the
+ * header and a panel at its right (draw_az_*) */
+#define AZ_Y   34
+#define AZ_X   (CX + 4)
+#define AZ_S   WM_AZ_MAX                                /* 284 square: y 34 .. 317 */
+#define AZP_X  (AZ_X + AZ_S + 6)
+#define AZP_W  (CX1 - 4 - AZP_X)
+static bool az_layout(void) { return s_view == V_MAIN && map_layout() && s_map_view == MV_AZ; }
+static void draw_az_panel(bool all);
 
 void ui_spot_store(bool on)
 {
@@ -1307,7 +1316,10 @@ static void draw_map(bool all)
         last_expire = ST->now_ms;
         if (ST->utc_ms > 0 && wm_expire(ST->utc_ms)) s_map_dirty = true;
     }
-    if (all || s_map_dirty) { wm_draw(CX, MAP_Y, CW, MAP_H); s_map_dirty = false; }
+    if (all || s_map_dirty) {
+        if (az_layout()) wm_draw(AZ_X, AZ_Y, AZ_S, AZ_S); else wm_draw(CX, MAP_Y, CW, MAP_H);
+        s_map_dirty = false;
+    }
 }
 
 /* ---------------------------------------------------------------- main view
@@ -1356,14 +1368,42 @@ static void draw_scale(int y)
         else snprintf(b, sizeof b, "%.3f", f / 1e6);
         gfx_fill(x, y, 1, 3, DIM);
         int w = tiny_w(b);
-        if (x - w / 2 >= CX && x + w / 2 < CX1) gfx_text(x - w / 2, y, &font_tiny, b, DIM, BG);
+        if (x - w / 2 >= CX && x + w / 2 < CX1) gfx_text(x - w / 2, y, &font_tiny, b, FG, BG);
     }
 }
 
 static void draw_decodes(int y)
 {
     for (int i = 0; i < DEC_LINES; ++i)
-        gfx_text_field(CX + 3, y + i * DEC_LH, &font_tiny, i < s_ndec ? s_dec[i] : "", DEC_W, i == s_ndec - 1 ? FG : TXT2, BG);
+        gfx_text_field(CX + 3, y + i * DEC_LH, &font_tiny, i < s_ndec ? s_dec[i] : "", DEC_W, i == s_ndec - 1 ? FG : FG, BG);
+}
+
+/* the two other views, "MAP / AZIMUTH", each a switch, at the right; top at y */
+static void draw_view_switch(int y)
+{
+    int w = 0;
+    for (int m = 0; m < MV_N; ++m) if (m != s_map_view) w += tiny_w(MV_NAME[m]) + 8;
+    w += tiny_w(" / ");
+    int bx = CX1 - 2 - w;
+    for (int m = 0; m < MV_N; ++m) {
+        s_mv_w[m] = 0;
+        if (m == s_map_view) continue;
+        if (bx > CX1 - 2 - w) { gfx_text(bx, y, &font_tiny, " / ", FG, BG); bx += tiny_w(" / "); }
+        int tw = tiny_w(MV_NAME[m]) + 8;
+        gfx_fill(bx, y, tw, INFO_H - 1, ACC_BG);
+        gfx_text(bx + 4, y, &font_tiny, MV_NAME[m], ACC, ACC_BG);
+        s_mv_x[m] = bx; s_mv_w[m] = tw;
+        bx += tw;
+    }
+}
+static bool mv_tap(int x)                                /* a tap on a view switch */
+{
+    for (int m = 0; m < MV_N; ++m)
+        if (s_mv_w[m] && x >= s_mv_x[m] - 3 && x < s_mv_x[m] + s_mv_w[m] + 3) {
+            set_map_view(m); s_content_dirty = true; s_haptic = true;
+            return true;
+        }
+    return false;
 }
 
 static void draw_info(void)
@@ -1380,28 +1420,12 @@ static void draw_info(void)
     snprintf(b, sizeof b, "%s|%s|%d|%.8s|%d%d", z, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "", md, s_map_view);
     if (!changed(E_INFO, b)) return;
     gfx_fill(CX, CONT_Y, CW, INFO_H, BG);
-    gfx_text(CX + 4, CONT_Y + 1, &font_tiny, z, DIM, BG);
+    gfx_text(CX + 4, CONT_Y + 1, &font_tiny, z, FG, BG);
     int x = CX + 4 + tiny_w(z) + 10;
     if (dec[0]) { gfx_text(x, CONT_Y + 1, &font_tiny, dec, ST->decoder_busy ? FG : ACC, BG); x += tiny_w(dec) + 10; }
     if (S->mode == DM_WFM && ST->stereo) { gfx_text(x, CONT_Y + 1, &font_tiny, "STEREO", ACC, BG); x += tiny_w("STEREO") + 10; }
     if (S->mode == DM_WFM && ST->rds_ps[0]) gfx_text(x, CONT_Y + 1, &font_tiny, ST->rds_ps, AMBER, BG);
-    if (md) {                                             /* the map / scope switch */
-        /* the two other views, "MAP / AZIMUTH", each a switch, at the right */
-        int w = 0;
-        for (int m = 0; m < MV_N; ++m) if (m != s_map_view) w += tiny_w(MV_NAME[m]) + 8;
-        w += tiny_w(" / ");
-        int bx = CX1 - 2 - w;
-        for (int m = 0; m < MV_N; ++m) {
-            s_mv_w[m] = 0;
-            if (m == s_map_view) continue;
-            if (bx > CX1 - 2 - w) { gfx_text(bx, CONT_Y + 1, &font_tiny, " / ", DIM, BG); bx += tiny_w(" / "); }
-            int tw = tiny_w(MV_NAME[m]) + 8;
-            gfx_fill(bx, CONT_Y + 1, tw, INFO_H - 1, ACC_BG);
-            gfx_text(bx + 4, CONT_Y + 1, &font_tiny, MV_NAME[m], ACC, ACC_BG);
-            s_mv_x[m] = bx; s_mv_w[m] = tw;
-            bx += tw;
-        }
-    }
+    if (md) draw_view_switch(CONT_Y + 1);                /* the map / scope switch */
 }
 
 static void draw_main_content(bool all)
@@ -1410,6 +1434,13 @@ static void draw_main_content(bool all)
     if (gl != s_geo_on) { s_geo_on = gl; all = true; }   /* QR <-> panorama: redraw the area */
     bool ml = map_layout();
     if (ml != s_map_on) { s_map_on = ml; all = true; }   /* spot map <-> panorama */
+    if (az_layout()) {                                  /* AZIMUTH: the map and its panel, no info strip */
+        if (all) gfx_fill(CX, AZ_Y - 1, CW, 320 - AZ_Y + 1, BG);
+        draw_map(all);
+        draw_az_panel(all);
+        s_spec_dirty = false; s_dec_dirty = false;
+        return;
+    }
     int hs, hw, ys, ysc, yw, yd;
     int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
     if (all) {
@@ -1493,8 +1524,8 @@ static void draw_freq(void)
     snprintf(b, sizeof b, "%s%s|%d", big, sml, S->step_i);
     if (!changed(E_FREQ, b)) return;
     gfx_fill(CX, 0, SM_X - 4 - CX, CHIP_Y - 1, BG);
-    gfx_text(FQ_X, FQ_Y, &font_big, big, FG, BG);
-    gfx_text(FQ_X + (int)strlen(big) * font_big.w, FQ_SY, &font_med, sml, DIM, BG);
+    gfx_text(FQ_X, FQ_Y, &font_big, big, FREQ_C, BG);
+    gfx_text(FQ_X + (int)strlen(big) * font_big.w, FQ_SY, &font_med, sml, FG, BG);
     int ux, uw;
     if (freq_digit_pos(step_place(), &ux, &uw)) gfx_fill(ux + 1, FQ_UL, uw - 2, 2, ACC);
 }
@@ -1527,10 +1558,9 @@ static void draw_chips(void)
         if (!show[i]) continue;
         int w = tiny_w(t[i]) + 8;
         if (x + w > SM_X + SM_W - 76) continue;        /* no room (the SNR is at the right): not shown */
-        gfx_color_t fg = TXT2, bg = BG, br = LINE;
+        gfx_color_t fg = FG, bg = BG, br = LINE;
         if (i == CH_MODE) { fg = ACC_DK; bg = ACC; br = ACC; }
-        else if (i == CH_AGC && !S->agc_mode) fg = DIM;
-        else if (i >= CH_NR) { fg = ACC; br = ACC; }
+                else if (i >= CH_NR) { fg = ACC; br = ACC; }
         if (i == CH_SQL && !ST->squelch_open) { fg = AMBER; br = AMBER; }   /* squelch closed */
         gfx_fill(x, CHIP_Y, w, CHIP_H, bg); gfx_rect(x, CHIP_Y, w, CHIP_H, br);
         gfx_text(x + 4, CHIP_Y + 1, &font_tiny, t[i], fg, bg);
@@ -1557,7 +1587,7 @@ static void draw_smeter(void)
         for (unsigned i = 0; i < sizeof L / sizeof L[0]; ++i) {
             int x = SM_X + (int)(sm_frac(L[i].dbm) * SM_W) - tiny_w(L[i].t) / 2;
             if (x + tiny_w(L[i].t) > SM_X + SM_W) x = SM_X + SM_W - tiny_w(L[i].t);
-            gfx_text(x, 30, &font_tiny, L[i].t, L[i].dbm > -73 ? AMBER : DIM, BG);
+            gfx_text(x, 30, &font_tiny, L[i].t, L[i].dbm > -73 ? AMBER : FG, BG);
         }
     }
     float dbm = ST->smeter_dbm;
@@ -1570,7 +1600,7 @@ static void draw_smeter(void)
         gfx_fill(SM_X - 2, 2, CX1 - SM_X + 2, font_small.h, BG);
         gfx_text(SM_X, 2, &font_small, s, FG, BG);
         if (over[0]) gfx_text(SM_X + small_w(s), 2, &font_small, over, AMBER, BG);
-        gfx_text(SM_X + SM_W - small_w(db), 2, &font_small, db, TXT2, BG);
+        gfx_text(SM_X + SM_W - small_w(db), 2, &font_small, db, FG, BG);
     }
     int lit = (int)(sm_frac(dbm) * SM_SEGS + 0.5f), s9 = (int)(sm_frac(-73) * SM_SEGS + 0.5f);
     snprintf(b, sizeof b, "%d", lit);
@@ -1579,10 +1609,14 @@ static void draw_smeter(void)
         for (int i = 0; i < SM_SEGS; ++i)
             gfx_fill(SM_X + i * sw, 22, sw - 1, 6, i < lit ? (i < s9 ? ACC : AMBER) : LINE);
     }
-    snprintf(b, sizeof b, "SNR %d dB", (int)(ST->snr_db + 0.5f));
+    /* "SNR" and "dB" at fixed places, the number right-aligned between them (room for "-99") */
+    snprintf(b, sizeof b, "%d", (int)(ST->snr_db + 0.5f));
     if (changed(E_SNR, b)) {
-        gfx_fill(SM_X + SM_W - 70, CHIP_Y, 72, CHIP_H, BG);
-        gfx_text(SM_X + SM_W - tiny_w(b), CHIP_Y + 1, &font_tiny, b, DIM, BG);
+        const int x1 = SM_X + SM_W, xdb = x1 - tiny_w("dB"), xs = x1 - 72;
+        gfx_fill(xs, CHIP_Y, x1 - xs + 2, CHIP_H, BG);
+        gfx_text(xs, CHIP_Y + 1, &font_tiny, "SNR", FG, BG);
+        gfx_text(xdb - tiny_w(" ") - tiny_w(b), CHIP_Y + 1, &font_tiny, b, FG, BG);
+        gfx_text(xdb, CHIP_Y + 1, &font_tiny, "dB", FG, BG);
     }
 }
 
@@ -1629,7 +1663,7 @@ static void draw_nav(void)
     for (int i = 0; i < 6; ++i) {
         int y = nav_y(i), h = nav_y(i + 1) - y;
         bool on = i == act;
-        gfx_color_t bg = on ? ACC_BG : SURF, fg = on ? ACC : DIM;
+        gfx_color_t bg = on ? ACC_BG : SURF, fg = on ? ACC : FG;
         gfx_fill(0, y, NAV_W - 1, h, bg);
         icon((NAV_W - 1 - 16) / 2, y + 10, ICONS[i], fg);
         gfx_text((NAV_W - 1 - tiny_w(NAV_T[i])) / 2, y + 31, &font_tiny, NAV_T[i], fg, bg);
@@ -1694,12 +1728,12 @@ static void knob_box(int e, int y, const char *l, const char *v, const char *p, 
     gfx_color_t bg = acc ? ACC_BG : RAISE, vc = acc ? ACC : FG;
     gfx_fill(RAIL_X + 1, y - 2, RAIL_W - 1, KB_H + 22, SURF);
     gfx_fill(KB_X, y, KB_W, KB_H, bg);
-    gfx_text(KB_X + (KB_W - tiny_w(l)) / 2, y + 5, &font_tiny, l, DIM, bg);
+    gfx_text(KB_X + (KB_W - tiny_w(l)) / 2, y + 5, &font_tiny, l, FG, bg);
     const gfx_font_t *f = small_w(v) <= KB_W - 2 ? &font_small : &font_tiny;
     gfx_text(KB_X + (KB_W - gfx_text_width(f, v)) / 2, y + 22, f, v, vc, bg);
     int pw = tiny_w(p) + 6, px = RAIL_X + 1 + (RAIL_W - 1 - pw) / 2;
     gfx_fill(px, y + KB_H + 8, 3, 3, DIM);                       /* a push: dot, then what it does */
-    gfx_text(px + 6, y + KB_H + 3, &font_tiny, p, DIM, SURF);
+    gfx_text(px + 6, y + KB_H + 3, &font_tiny, p, FG, SURF);
 }
 
 static void draw_rail(void)
@@ -1711,7 +1745,7 @@ static void draw_rail(void)
     if (changed(E_CLOCK, b)) {
         gfx_fill(RAIL_X + 1, 2, RAIL_W - 1, 34, SURF);
         gfx_text(RAIL_X + 1 + (RAIL_W - 1 - small_w(b)) / 2, 4, &font_small, b, FG, SURF);
-        gfx_text(RAIL_X + 1 + (RAIL_W - 1 - tiny_w("UTC")) / 2, 21, &font_tiny, "UTC", DIM, SURF);
+        gfx_text(RAIL_X + 1 + (RAIL_W - 1 - tiny_w("UTC")) / 2, 21, &font_tiny, "UTC", FG, SURF);
     }
     bool volts = ui_batt_volts_shown();
     unsigned long cv = (ST->batt_mv + 5u) / 10u;
@@ -1722,13 +1756,13 @@ static void draw_rail(void)
     if (changed(E_BAT, key)) {
         gfx_fill(RAIL_X + 1, 40, RAIL_W - 1, 16, SURF);
         int p = ST->batt_pct < 0 ? 0 : ST->batt_pct > 100 ? 100 : ST->batt_pct;
-        gfx_color_t c = ST->charging ? ACC : p > 15 ? TXT2 : AMBER;
+        gfx_color_t c = ST->charging ? ACC : p > 15 ? FG : AMBER;
         if (volts) gfx_text(RAIL_X + 1 + (RAIL_W - 1 - tiny_w(b)) / 2, 41, &font_tiny, b, FG, SURF);
         else {
             int x = RAIL_X + 4;
             gfx_rect(x, 43, 14, 9, DIM); gfx_fill(x + 14, 45, 2, 5, DIM);
             gfx_fill(x + 2, 45, 10 * p / 100, 5, c);
-            gfx_text(x + 19, 41, &font_tiny, b, DIM, SURF);
+            gfx_text(x + 19, 41, &font_tiny, b, FG, SURF);
         }
     }
     char l1[16], v1[16], p1[16], l2[16], v2[16], p2[16];
@@ -1740,7 +1774,7 @@ static void draw_rail(void)
         gfx_fill(RAIL_X + 1, 270, RAIL_W - 1, 20, SURF);
         const char *o = OUTN[S->out % 3];
         gfx_rect(KB_X, 272, KB_W, 16, LINE);
-        gfx_text(KB_X + (KB_W - tiny_w(o)) / 2, 273, &font_tiny, o, TXT2, SURF);
+        gfx_text(KB_X + (KB_W - tiny_w(o)) / 2, 273, &font_tiny, o, FG, SURF);
     }
     bool flash = (int32_t)(ST->saved_flash_ms - ST->now_ms) > 0;
     snprintf(b, sizeof b, "%d%d", ST->dirty_settings, flash);
@@ -1793,17 +1827,81 @@ void ui_splash_end(void)
     ui_full_redraw();
 }
 
+/* ---------------------------------------------------------------- azimuth view
+ * Title line: the decoder and the frequency (tap: keypad), SCOPE / MAP at the right.
+ * Panel: the selected spot (call, locator, SNR, distance, bearing, when heard), then
+ * the spot count and home. */
+static void draw_az_head(void)
+{
+    char big[16], sml[16], b[64];
+    freq_text(S->freq_hz, big, sml);
+    snprintf(b, sizeof b, "AZ|%s|%s%s|%d", dec_name(), big, sml, s_map_view);
+    if (!changed(E_FREQ, b)) return;
+    gfx_fill(CX, 0, CW, AZ_Y - 1, BG);
+    int x = CX + 8, y = (AZ_Y - 2 - font_med.h) / 2;
+    gfx_text(x, y, &font_med, dec_name(), ACC, BG); x += gfx_text_width(&font_med, dec_name()) + 12;
+    gfx_text(x, y, &font_med, big, FREQ_C, BG); x += gfx_text_width(&font_med, big);
+    gfx_text(x, y, &font_med, sml, FG, BG);
+    draw_view_switch((AZ_Y - 2 - (INFO_H - 1)) / 2);
+    gfx_fill(CX, AZ_Y - 2, CW, 1, LINE2);
+}
+
+static int az_line(int y, const gfx_font_t *f, const char *t, gfx_color_t c, gfx_color_t bg)
+{
+    if (gfx_text_width(f, t) > AZP_W - 8) f = &font_tiny;      /* a long call: smaller */
+    gfx_text(AZP_X + 4, y, f, t, c, bg);
+    return y + f->h + 3;
+}
+
+static void draw_az_panel(bool all)
+{
+    wm_sel_t s; bool sel = wm_sel_info(&s);
+    char key[96], b[32];
+    snprintf(key, sizeof key, "%d|%d|%s|%.0f|%ld|%s|%d", wm_spots(), wm_shown(), sel ? s.call : "", sel ? (double)s.snr : 0.0,
+             sel ? (long)(s.t_ms / 60000) : 0L, S->qth, wm_home_ok());   /* no %lld: newlib-nano lacks it */
+    static char last[96];
+    if (!all && !strcmp(key, last)) return;
+    snprintf(last, sizeof last, "%s", key);
+    gfx_fill(AZP_X, AZ_Y, AZP_W, AZ_S, BG);
+    const int ch = 4 * (font_tiny.h + 3) + font_small.h * 2 + 2 * 3 + 10;   /* the SELECTED card */
+    int y = AZ_Y + 2;
+    gfx_fill(AZP_X, y, AZP_W, ch, SURF); gfx_rect(AZP_X, y, AZP_W, ch, LINE);
+    int ty = az_line(y + 4, &font_tiny, "SELECTED", FG, SURF);
+    if (sel) {
+        ty = az_line(ty, &font_small, s.call, FG, SURF);
+        snprintf(b, sizeof b, "%.4s %+.0f dB", s.loc, (double)s.snr); ty = az_line(ty, &font_tiny, b, FG, SURF);
+        snprintf(b, sizeof b, "%.0f km", (double)s.km); ty = az_line(ty, &font_small, b, ACC, SURF);
+        snprintf(b, sizeof b, "bearing %.0f", (double)s.bearing); ty = az_line(ty, &font_tiny, b, FG, SURF);
+        int64_t d = s.t_ms % 86400000LL; if (d < 0) d += 86400000LL;
+        snprintf(b, sizeof b, "heard %02d:%02d", (int)(d / 3600000), (int)(d / 60000 % 60));
+        az_line(ty, &font_tiny, b, FG, SURF);
+    } else {
+        ty = az_line(ty + 2, &font_tiny, "Tap a spot", FG, SURF);
+        az_line(ty, &font_tiny, "on the map.", FG, SURF);
+    }
+    y += ch + 8;
+    snprintf(b, sizeof b, "%d station%s", wm_spots(), wm_spots() == 1 ? "" : "s"); y = az_line(y, &font_tiny, b, FG, BG);
+    y = az_line(y, &font_tiny, "last hour", FG, BG);
+    if (wm_spots() > wm_shown()) { snprintf(b, sizeof b, "newest %d shown", wm_shown()); y = az_line(y, &font_tiny, b, FG, BG); }
+    y += 4;
+    snprintf(b, sizeof b, "home %.6s", wm_home_ok() ? S->qth : "not set"); y = az_line(y, &font_tiny, b, wm_home_ok() ? FG : AMBER, BG);
+    y = az_line(y, &font_tiny, "rings every", FG, BG);
+    az_line(y, &font_tiny, "5000 km", FG, BG);
+}
+
 void ui_draw(void)
 {
     if (s_splash) return;
     if (S->font != gfx_font_get()) { gfx_font_set(S->font); s_need_full = true; s_map_dirty = true; }   /* MENU > Display > Font */
     if (s_view == V_SSTV) { draw_sstv_full(); return; }
     if (s_need_full) { s_need_full = false; ui_full_redraw(); return; }
-    if (s_full) gfx_fill(CX, CONT_Y - 1, CW, 1, LINE2);
+    static bool az_on;
+    bool az = az_layout();
+    if (az != az_on) { az_on = az; ui_full_redraw(); return; }   /* the azimuth view has its own header */
+    if (s_full && !az) gfx_fill(CX, CONT_Y - 1, CW, 1, LINE2);
     draw_nav();
-    draw_freq();
-    draw_smeter();
-    draw_chips();
+    if (az) draw_az_head();
+    else { draw_freq(); draw_smeter(); draw_chips(); }
     draw_content();
     draw_rail();
     s_full = false;
@@ -1941,6 +2039,11 @@ static ui_action_t tap(int x, int y)
         if (y >= 266 && y < 294) { s_haptic = true; S->out = (uint8_t)((S->out + 2) % 3); return a; }   /* output */
         return a;
     }
+    if (az_layout()) {                                   /* AZIMUTH: title line, map, panel */
+        if (y < AZ_Y) { if (!mv_tap(x) && x < AZP_X) { s_haptic = true; go(V_KEYPAD); } return a; }
+        if (x >= AZ_X && x < AZ_X + AZ_S && y < AZ_Y + AZ_S) { wm_tap(x - AZ_X, y - AZ_Y, AZ_S, AZ_S); s_map_dirty = true; s_haptic = true; }
+        return a;
+    }
     if (y < CHIP_Y - 1) {                                /* frequency -> keypad, S-meter -> MENU > Radio */
         s_haptic = true;
         if (x < SM_X - 4) go(V_KEYPAD);
@@ -1950,12 +2053,7 @@ static ui_action_t tap(int x, int y)
     if (y < CONT_Y) return tap_chip(x);
     switch (s_view) {
     case V_MAIN: {
-        if (map_decoder() && y < CONT_Y + INFO_H)                 /* SCOPE / MAP / AZIMUTH */
-            for (int m = 0; m < MV_N; ++m)
-                if (s_mv_w[m] && x >= s_mv_x[m] - 3 && x < s_mv_x[m] + s_mv_w[m] + 3) {
-                    set_map_view(m); s_content_dirty = true; s_haptic = true;
-                    return a;
-                }
+        if (map_decoder() && y < CONT_Y + INFO_H && mv_tap(x)) return a;   /* SCOPE / MAP / AZIMUTH */
         if (sstv_layout()) {                           /* picture: full size */
             if (x < SSTV_PX) { s_view = V_SSTV; s_img_full_dirty = true; }
             return a;
@@ -2030,6 +2128,10 @@ static ui_action_t long_press(int x, int y)
         int i = hit_band(x, y);
         int cell = s_band_page * MEM_PER_PAGE + i;
         if (i >= 0 && cell < (int)SET_NMEM) { a.kind = UIA_SAVE_MEM; a.arg = cell; s_content_dirty = true; s_haptic = true; }
+        return a;
+    }
+    if (az_layout()) {                                                          /* azimuth map -> audio scope */
+        if (y >= AZ_Y && x >= AZ_X && x < AZ_X + AZ_S) { set_map_view(MV_SCOPE); s_content_dirty = true; s_haptic = true; }
         return a;
     }
     if (s_view == V_MAIN && map_layout() && y >= MAP_Y && y < MAP_Y + MAP_H) {   /* map -> audio scope */
@@ -2177,7 +2279,7 @@ static uint32_t freq_digit_at(int x, int y)
 
 ui_action_t ui_wheel_at(int x, int y, int detents)
 {
-    uint32_t p = freq_digit_at(x, y);
+    uint32_t p = az_layout() ? 0 : freq_digit_at(x, y);   /* the azimuth view: no frequency digits there */
     if (!p) return ui_encoders(detents, 0);
     int64_t f = (int64_t)S->freq_hz + (int64_t)detents * p;
     if (f < 50000) f = 50000;

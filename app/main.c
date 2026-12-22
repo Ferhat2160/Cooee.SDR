@@ -1761,7 +1761,7 @@ int main(void)
     msi001_init();
     for (int i = 0; i < 160; ++i) s_tone_tab[i] = (int16_t)(16384.0f * sinf(6.2831853f * (float)i / 160.0f));
     for (int i = 0; i < CLICK_N; ++i)
-        s_click_tab[i] = (int16_t)(8000.0f * sinf(6.2831853f * 2500.0f * (float)i / 160000.0f) * expf(-(float)i / 480.0f));
+        s_click_tab[i] = (int16_t)(11300.0f * sinf(6.2831853f * 2500.0f * (float)i / 160000.0f) * expf(-(float)i / 480.0f));
     rx_init(&s_rx);
     aout_init(&s_aout);
     s_aout.agc_bypass = 1;

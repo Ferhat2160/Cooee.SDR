@@ -576,37 +576,50 @@ int main(void)
         wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;
         tapxy(320, 72); CHECK(!IS(hx, hy, WMC_HOME), "SCOPE on the info strip: the scope again");
         tapxy(330, 72); CHECK(IS(hx, hy, WMC_HOME), "MAP on the info strip: the map");
-        {   /* AZIMUTH: an azimuthal equidistant map around home (QF22) */
+        {   /* AZIMUTH: an azimuthal equidistant map around home (QF22), large: a title line
+             * (decoder, orange frequency, SCOPE / MAP) above a 284 px map, a panel at its right */
+            const int AX0 = 52, AY = 34, AS = 284;                   /* the map's place */
             tapxy(400, 72); ppm("wspr_azimuth");
             CHECK(wm_azimuth(), "AZIMUTH on the info strip: the azimuth view");
-            const int ACX = MX0 + MW / 2, ACY = MY + (MH - 14) / 2;
+            const int ACX = AX0 + AS / 2, ACY = AY + AS / 2;
             CHECK(IS(ACX, ACY, WMC_HOME), "home in the centre");
             int ax, ay;
-            CHECK(wm_az_project(-25, 133, MW, MH, &ax, &ay) && IS(MX0 + ax, MY + ay, WMC_LAND), "central Australia is land");
-            CHECK(wm_az_project(-40, -150, MW, MH, &ax, &ay) && IS(MX0 + ax, MY + ay, WMC_SEA), "the South Pacific is sea");
-            CHECK(wm_az_project(42.5, -71.0, MW, MH, &ax, &ay) && ax > MW / 2, "Boston (beam ~70 deg, long path side) is right of centre");
+            CHECK(wm_az_project(-25, 133, AS, AS, &ax, &ay) && IS(AX0 + ax, AY + ay, WMC_LAND), "central Australia is land");
+            CHECK(wm_az_project(-40, -150, AS, AS, &ax, &ay) && IS(AX0 + ax, AY + ay, WMC_SEA), "the South Pacific is sea");
+            CHECK(wm_az_project(42.5, -71.0, AS, AS, &ax, &ay) && ax > AS / 2, "Boston (beam ~70 deg, long path side) is right of centre");
+            /* the disc fills the map: its rim 2 px inside the square */
+            CHECK(IS(ACX, AY + 2, WMC_RING) && IS(ACX, AY + AS - 3, WMC_RING), "the disc is %d px across", AS - 4);
             /* the antipode is the rim: K1ABC FN42 (17,000 km) near it, JA1XYZ PM95 (8,000 km) about mid-way */
-            int jx, jy; wm_az_project(35.5, 139.0, MW, MH, &jx, &jy);
-            float rj = hypotf(jx + 0.5f - MW / 2.0f, jy + 0.5f - (MH - 14) / 2.0f), R = (MH - 14) / 2.0f - 2;
+            int jx, jy; wm_az_project(35.5, 139.0, AS, AS, &jx, &jy);
+            float rj = hypotf(jx + 0.5f - AS / 2.0f, jy + 0.5f - AS / 2.0f), R = AS / 2.0f - 2;
             CHECK(fabsf(rj / R - 8100.0f / 20015.0f) < 0.05f, "Tokyo at its distance (r %.0f of %.0f)", rj, R);
-            CHECK(IS(MX0 + jx, MY + jy, WMC_SPOT), "JA1XYZ's dot");
+            CHECK(IS(AX0 + jx, AY + jy, WMC_SPOT), "JA1XYZ's dot");
             int paths = 0;
-            for (int y = MY; y < MY + MH - 14; ++y) for (int x = MX0; x < MX0 + MW; ++x) paths += IS(x, y, WMC_PATH);
+            for (int y = AY; y < AY + AS; ++y) for (int x = AX0; x < AX0 + AS; ++x) paths += IS(x, y, WMC_PATH);
             CHECK(paths > 150, "straight paths from home (%d px)", paths);
+            /* the title line: the frequency's MHz and kHz digits orange */
+            int orange = 0;
+            for (int y = 0; y < AY; ++y) for (int x = 48; x < 330; ++x) orange += fb[y][x][0] > 240 && fb[y][x][1] > 140 && fb[y][x][1] < 160 && fb[y][x][2] < 60;
+            CHECK(orange > 40, "the title's frequency is orange (%d px)", orange);
             uint32_t f0 = S.freq_hz;
-            tapxy(MX0 + jx + 2, MY + jy - 1);
+            tapxy(AX0 + jx + 2, AY + jy - 1);
             CHECK(!strcmp(wm_selected(), "JA1XYZ") && S.freq_hz == f0, "a tap selects JA1XYZ ('%s'), no retune", wm_selected());
-            ppm("wspr_azimuth_sel");
-            CHECK(IS(MX0 + jx, MY + jy, WMC_SEL), "the selected spot marked");
-            tapxy(MX0 + 6, MY + 6);
+            ui_draw(); ppm("wspr_azimuth_sel");
+            CHECK(IS(AX0 + jx, AY + jy, WMC_SEL), "the selected spot marked");
+            wm_sel_t si;
+            CHECK(wm_sel_info(&si) && !strcmp(si.call, "JA1XYZ") && fabsf(si.km - 8100) < 300 && si.bearing > 340, "its panel: %s %.0f km %.0f deg", si.call, si.km, si.bearing);
+            tapxy(AX0 + 6, AY + 6);
             CHECK(!wm_selected()[0], "a tap away from the spots clears it");
-            tapxy(410, 72); CHECK(!wm_azimuth() && IS(hx, hy, WMC_HOME), "MAP from the azimuth view (%d)", wm_azimuth());
+            tapxy(410, 14); CHECK(!wm_azimuth() && IS(hx, hy, WMC_HOME), "MAP from the azimuth view's title line (%d)", wm_azimuth());
             tapxy(400, 72); CHECK(wm_azimuth(), "AZIMUTH again");
+            tapxy(120, 14); CHECK(ui_in_menu(), "the title's frequency: the keypad");
+            { int k[] = { 0, 4, 12, 13, 10, 5, 6, 3 }; for (unsigned i = 0; i < sizeof k / sizeof k[0]; ++i) KEY(k[i]); }   /* 14.0956 MHz */
+            CHECK(!ui_in_menu() && S.freq_hz == f0 && wm_azimuth(), "keypad: back to the azimuth view (%lu)", (unsigned long)S.freq_hz);
             char keep[sizeof S.qth]; memcpy(keep, S.qth, sizeof keep);
             S.qth[0] = 0; ui_full_redraw(); ppm("wspr_azimuth_nohome");
             CHECK(!IS(ACX, ACY, WMC_HOME), "no locator: no azimuth map");
             memcpy(S.qth, keep, sizeof keep); ui_full_redraw();
-            tapxy(340, 72); CHECK(!wm_azimuth(), "SCOPE from the azimuth view");
+            tapxy(340, 14); CHECK(!wm_azimuth(), "SCOPE from the azimuth view's title line");
             tapxy(330, 72);
         }
         holdxy_ms(205, MY + 133, 1000);
