@@ -175,7 +175,17 @@ MENU > System > USB audio on (takes effect at the next power-on), or console
 `usbaudio` for one boot only. Two capture devices appear: "USB Audio" 16 kHz mono
 (what the speaker plays) and "USB Audio #1" 160 kHz stereo I/Q (L = Q, R = I).
 Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 16000`,
-`arecord -D hw:N,1 -f S16_LE -r 160000 -c 2`).
+`arecord -D hw:N,1 -f S16_LE -r 160000 -c 2`). Bench 2026-12-22: at today's DSP load
+(about 30 %) the I/Q came at only 113,500 frames/s (71 %), the radio's "over" counter
+climbing: the USB interrupt (priority 5) that re-arms each 1 ms isochronous packet waited
+behind the I/Q interrupt (3). With USB at priority 2: 160,002 frames/s, no overruns, no
+audio underruns, DSP load 33.9 % while streaming. Check the rate, not only gaps: the
+console's `usb audio:` line shows under / over.
+
+**Into the CooeeHF desktop simulator:** `tools/iq_to_cooeehf.sh` (reads the dial over CAT,
+`tools/iq_bridge.c` resamples to 192 kHz with I first, `cooeehf_desktop --iq - --iq-freq`
+at the I/Q centre, 12 kHz below the dial). 2026-12-22: live FT8 on 20 m decoded by
+CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
 
 ## 5. Decoders
 - **FT8/FT4:** `make settime` after the first power-on (the RTC then keeps the time

@@ -145,7 +145,12 @@ void usb_init(void)
 
     cline_init(&s_cmd);
     cat_init(&s_cat);
-    NVIC_SetPriority(OTG_FS_IRQn, 5);
+    /* Above the I/Q interrupt (DMA2_Stream5, 3): the isochronous audio IN packets are re-armed
+     * from this handler (usb_audio.c ua_xfer_isr) and must be ready for the next 1 ms frame.
+     * At 5 the DSP block (about 30 % of the time, ~2 ms at a stretch) held them back and the
+     * host received 71 % of the 160 kHz I/Q (2026-12-22). The handler itself is short: the
+     * CDC / console work runs in PUMP_IRQn at 15. */
+    NVIC_SetPriority(OTG_FS_IRQn, 2);
     NVIC_SetPriority(PUMP_IRQn, 15);
 
     const tusb_rhport_init_t dev = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
