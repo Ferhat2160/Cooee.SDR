@@ -21,10 +21,12 @@
 #include "audio_out.h"
 #include "ftx_rx.h"
 #include "cw_rx.h"
+#if COOEE_NN                                    /* CW-DEEP and RTTY-DEEP: only with make NN=1 */
 #include "deepcw_rx.h"
 #include "rttynn_rx.h"
 #include "deepcw_net.h"
 #include "rttynn_net.h"
+#endif
 #include "rtty_auto.h"
 #include "navtex_rx.h"
 #include "wefax_rx.h"
@@ -593,6 +595,7 @@ static bool siq_start(bool two)
     return true;
 }
 
+#if COOEE_NN
 /* ---- CW-DEEP: the DeepCW neural CW decoder (decoders/deepcw_rx.c), ~250 KB of heap */
 static deepcw_rx_t *s_deepcw;
 static void *s_deepcw_mem;
@@ -680,12 +683,21 @@ static void rttynn_work(void)
     rttynn_rx_status_t st; rttynn_rx_get_status(s_rttynn, &st);
     if (s_st.decoder_busy != st.active) s_st.decoder_busy = st.active;   /* "RTTY-DEEP *" while text comes */
 }
+#define NN_ON(p) (p)
+#else                                           /* a build without the neural decoders */
+#define NN_ON(p) false
+static void deepcw_stop(void) {}
+static void rttynn_stop(void) {}
+#endif
 
 /* RTTY: what the detector found, on the main screen ("45/170 rev"); with RTTY-DEEP
  * chosen, the model runs while the signal is 45.45 Bd / 170 Hz (restarted on the
  * found centre and polarity), classic RTTY copies anything else. */
 static uint32_t s_rtty_gen;
-static bool s_rtty_rev, s_rttynn_failed;
+static bool s_rtty_rev;
+#if COOEE_NN
+static bool s_rttynn_failed;
+#endif
 static void rtty_work(void)
 {
     if (s_set.decoder != DEC_RTTY || !s_rtty) return;
@@ -701,6 +713,7 @@ static void rtty_work(void)
                    (double)(st.centre_hz - 0.5f * st.shift_hz), (double)(st.centre_hz + 0.5f * st.shift_hz),
                    st.reversed ? "upper" : "lower");
     }
+#if COOEE_NN
     if (!s_set.rtty_deep) return;
     bool fits = fabsf(st.baud - 45.45f) < 0.5f && st.shift_hz == 170.0f;
     if (fits && !s_rttynn_failed && (!s_rttynn || fabsf(st.centre_hz - s_rttynn_centre) > 10.0f || st.reversed != s_rttynn_rev)) {
@@ -712,8 +725,10 @@ static void rtty_work(void)
         rtty_auto_mute(s_rtty, false);
         rtt_printf("RTTY-DEEP: the signal is not 45.45 Bd / 170 Hz: classic RTTY copies it\n");
     }
+#endif
 }
 
+#if COOEE_NN
 /* console "nnbench": one run of each neural network on a fixed 8 s input, timed with the
  * cycle counter (a repeatable measure of the M7 code, whatever is on the air). The
  * decoders are stopped for it (it needs their heap) and started again after. */
@@ -781,6 +796,7 @@ static void nn_bench(void)
         }
     }
 }
+#endif
 
 static void sonde_stop(void)
 {
@@ -1205,9 +1221,12 @@ static void start_decoder(int dec)
     }
     ui_clear_decodes();
     clock_warning(dec);
+#if COOEE_NN
     if (dec == DEC_CW && s_set.cw_deep) {
         if (!deepcw_start()) rtt_printf("decoder: CW-DEEP start failed\n");
-    } else if (dec == DEC_CW) {
+    } else
+#endif
+    if (dec == DEC_CW) {
         cw_rx_cfg_t c; cw_rx_default_cfg(&c);
         c.sample_rate = RX_FS_OUT;
         int m = s_set.mode;
@@ -1236,9 +1255,12 @@ static void start_decoder(int dec)
         s_rtty = malloc(sizeof *s_rtty);            /* before RTTY-DEEP's block */
         if (s_rtty) rtty_auto_init(s_rtty, &c, on_text, NULL);
         else rtt_printf("decoder: RTTY start failed (heap)\n");
-        s_rtty_gen = ~0u; s_rttynn_failed = false;
+        s_rtty_gen = ~0u;
+#if COOEE_NN
+        s_rttynn_failed = false;
         if (s_set.rtty_deep && c.baud > 0 && c.shift_hz > 0 && (s_set.rtty_baud_i != 0 || s_set.rtty_shift_i != 1))
             rtt_printf("RTTY-DEEP: 45.45 Bd / 170 Hz only: classic RTTY instead\n");
+#endif
     } else if (dec == DEC_NAVTEX) {
         navtex_rx_cfg_t c; navtex_rx_default_cfg(&c);       /* USB, dial 1 kHz below: tones 915 / 1085 Hz */
         c.sample_rate = RX_FS_OUT;
@@ -1258,7 +1280,7 @@ static void start_decoder(int dec)
     if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
     if (dec == DEC_M17 && !m17_start()) rtt_printf("decoder: M17 start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
-               dec == DEC_CW ? (s_set.cw_deep ? "CW-DEEP (DeepCW neural model; text a word at a time, ~2 s behind)" : "CW") : dec == DEC_RTTY ? (s_rttynn ? "RTTY-DEEP (neural model; text a few characters at a time, 2-6 s behind)" : "RTTY") : dec == DEC_SONDE ? (s_set.sonde_type == SONDE_IMET4 ? "SONDE iMet-4 (AFSK 1200, 400-406 MHz, NFM to listen)" :
+               dec == DEC_CW ? (s_set.cw_deep ? "CW-DEEP (DeepCW neural model; text a word at a time, ~2 s behind)" : "CW") : dec == DEC_RTTY ? (NN_ON(s_rttynn) ? "RTTY-DEEP (neural model; text a few characters at a time, 2-6 s behind)" : "RTTY") : dec == DEC_SONDE ? (s_set.sonde_type == SONDE_IMET4 ? "SONDE iMet-4 (AFSK 1200, 400-406 MHz, NFM to listen)" :
                                                     s_set.sonde_type == SONDE_C50 ? "SONDE SRS-C50 (AFSK 2400, NFM to listen)" :
                                                     "SONDE RS41 (400-406 MHz, NFM to listen)") :
                dec == DEC_HORUS ? "HORUS" : dec == DEC_POCSAG ? "POCSAG (512/1200/2400 Bd, NFM to listen)" :
@@ -1533,7 +1555,9 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
                    battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()), rtc_ok() ? "running" : "off");
         return;
     case CMD_SAVE: save_settings("console"); rtt_printf("> "); return;
+#if COOEE_NN
     case CMD_NNBENCH: nn_bench(); start_decoder(s_set.decoder); rtt_printf("> "); return;
+#endif
     case CMD_FLASHINFO: {                            /* registers only: nothing is erased or written */
         uint32_t id = DBGMCU->IDCODE, os = FLASH->OPTSR_CUR;
         rtt_printf("chip: DEV_ID 0x%03lx REV_ID 0x%04lx, flash size register %u KB\n", (unsigned long)(id & 0xFFF),
@@ -1815,11 +1839,15 @@ int main(void)
             for (uint32_t i = 0; i < n; ++i) buf[i] = s_dring[(rd + i) % DRING];
             int64_t t0 = w_utc - (int64_t)(w - rd) * 1000 / RX_FS_OUT;
             if (s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) ftx_rx_push(buf, n, t0);
+#if COOEE_NN
             else if (s_set.decoder == DEC_CW && s_deepcw) deepcw_rx_push(s_deepcw, buf, n);
+#endif
             else if (s_set.decoder == DEC_CW) cw_rx_push(&s_cw, buf, n);
             else if (s_set.decoder == DEC_RTTY) {
                 if (s_rtty) rtty_auto_push(s_rtty, buf, n);   /* also when muted: it finds the tones and polarity */
+#if COOEE_NN
                 if (s_rttynn) rttynn_rx_push(s_rttynn, buf, n);
+#endif
             }
             else if (s_set.decoder == DEC_NAVTEX) navtex_rx_push(&s_navtex, buf, n);
             else if (s_set.decoder == DEC_WEFAX && s_wefax) wefax_rx_push(s_wefax, buf, n);
@@ -1829,9 +1857,13 @@ int main(void)
             else if (s_set.decoder == DEC_APRS && s_aprs) aprs_rx_push(s_aprs, buf, n);
             rd += n;
         }
+#if COOEE_NN
         deepcw_work();
+#endif
         rtty_work();
+#if COOEE_NN
         rttynn_work();
+#endif
         if (s_siq_ring) {                                /* 32 kHz I/Q decoders */
             static sonde_iq_sample_t sb[512];
             size_t k;
@@ -2134,6 +2166,7 @@ int main(void)
                            (double)hs.bin_snr_db, (double)hs.rtty_tone_hz[0], (double)hs.rtty_tone_hz[1], (double)hs.rtty_snr_db,
                            (unsigned long)hs.packets, (unsigned long)hs.crc_fail, (unsigned long)hs.uw_hits);
             }
+#if COOEE_NN
             if (s_deepcw) {
                 deepcw_rx_status_t st; deepcw_rx_get_status(s_deepcw, &st);
                 rtt_printf("CW-DEEP: %s %.1f Hz, SNR %.1f dB, pending %.1f s, runs %lu, commits %lu, CPU %.1f%%\n",
@@ -2150,6 +2183,7 @@ int main(void)
                            (double)((float)s_rttynn_cyc / ((float)clock_cpu_hz() * 5.0f) * 100.0f));
                 s_rttynn_cyc = 0;
             }
+#endif
             if (s_rs41) {
                 rs41_stats_t st; rs41_rx_get_stats(s_rs41, &st);
                 rtt_printf("sonde: %s, offset %+.0f Hz, headers %lu, frames ok %lu bad %lu, ring overruns %lu, clipped %lu\n",

@@ -679,9 +679,10 @@ static void draw_keypad(void)
 /* ---------------------------------------------------------------- decoder choice
  * DECODE: one button per decoder, a tap selects and goes back to the main screen;
  * the volume knob steps through. SONDE opens the radiosonde screen (V_SONDE). The CW
- * and RTTY buttons toggle: a tap on CW while CW is the decoder swaps CW and CW-DEEP
- * (the DeepCW neural decoder), on RTTY while RTTY is the decoder RTTY and RTTY-DEEP
- * (our neural RTTY model); otherwise they select it as it was last. */
+ * and RTTY buttons toggle (only in a build with make NN=1): a tap on CW while CW is
+ * the decoder swaps CW and CW-DEEP (the DeepCW neural decoder), on RTTY while RTTY is
+ * the decoder RTTY and RTTY-DEEP (our neural RTTY model); otherwise they select it as
+ * it was last. */
 #define DB_Y0  (CONT_Y + 22)
 #define DB_H   44
 #define DB_DY  50
@@ -2085,8 +2086,10 @@ static ui_action_t tap(int x, int y)
             s_haptic = true;
             int i = DEC_SLOT[k];
             if (i == DEC_SONDE) { s_view = V_SONDE; s_content_dirty = true; break; }   /* choose the type first */
+#if COOEE_NN
             if (i == DEC_CW && S->decoder == DEC_CW) S->cw_deep ^= 1;                    /* CW <-> CW-DEEP */
             if (i == DEC_RTTY && S->decoder == DEC_RTTY) S->rtty_deep ^= 1;              /* RTTY <-> RTTY-DEEP */
+#endif
             S->decoder = (uint8_t)i;
             to_main();
             break;

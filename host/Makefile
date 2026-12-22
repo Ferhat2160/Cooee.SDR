@@ -1,7 +1,7 @@
 # Host-side tests: build the firmware DSP/decoder sources natively and run them.
 FT8 = ../third_party/ft8_lib
 CC ?= cc
-CFLAGS = -O2 -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8)
+CFLAGS = -O2 -g -std=gnu11 -DCOOEE_NN=1 -Wall -Wextra -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8)
 FT8_SRC = $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
           $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
           $(FT8)/common/monitor.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c

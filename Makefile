@@ -41,6 +41,13 @@ SRC = $(wildcard app/*.c hal/*.c drivers/*.c decoders/*.c ui/*.c) dsp/rx_chain.c
       $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c $(TUSB)/class/cdc/cdc_device.c \
       $(TUSB)/portable/synopsys/dwc2/dcd_dwc2.c $(TUSB)/portable/synopsys/dwc2/dwc2_common.c
 ASM = $(TP)/cmsis_device_h7/Source/Templates/gcc/startup_stm32h743xx.s
+# NN=1 builds the neural decoders CW-DEEP and RTTY-DEEP (decoders/deepcw_*, rttynn_*) into
+# the image; the default leaves them out (their code stays in the repo, host-tested)
+NN     ?= 0
+DEFS   += -DCOOEE_NN=$(NN)
+ifeq ($(NN),0)
+SRC := $(filter-out decoders/deepcw_% decoders/rttynn_%,$(SRC))
+endif
 OBJ = $(addprefix $(BUILD)/,$(SRC:.c=.o)) $(addprefix $(BUILD)/,$(ASM:.s=.o))
 
 all: $(BUILD)/$(TARGET).bin $(BUILD)/$(TARGET).hex
