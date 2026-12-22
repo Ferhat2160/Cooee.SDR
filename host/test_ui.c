@@ -1,4 +1,4 @@
-/* test_ui.c — the stock-style UI on a fake panel: renders every view to PPM
+/* test_ui.c — the UI on a fake panel: renders every view to PPM
  * (host/ui_*.ppm) and checks the touch/knob grammar edits settings as intended. */
 #include "ili9488.h"
 #include "gfx.h"
@@ -68,12 +68,28 @@ static ui_action_t holdxy(int x, int y)
     ui_draw(); return a;
 }
 
+
+/* the map pixel at (lat, lon) has palette colour c, or one of the 8 around it does
+ * (grid lines and labels cross the land) */
+static bool at_(double lat, double lon, int c, int x0, int y0, int w, int h)
+{
+    int x, y;
+    if (!wm_project(lat, lon, w, h, &x, &y)) return false;
+    uint32_t v = wm_color(c);
+    int hits = 0;
+    for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+        const uint8_t *p = fb[y0 + y + dy][x0 + x + dx];
+        hits += p[0] == ((v >> 16) & 255) && p[1] == ((v >> 8) & 255) && p[2] == (v & 255);
+    }
+    return hits >= 5;
+}
+
 int main(void)
 {
     settings_defaults(&S);
     S.freq_hz = 7107300; S.mode = DM_LSB; S.decoder = DEC_FT8; S.nr_on = 1; S.agc_mode = AGC_MEDIUM;
     ST.smeter_dbm = -90; ST.snr_db = 12; ST.utc_ms = (4 * 3600 + 15 * 60 + 9) * 1000LL; ST.sync_state = 2;
-    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.centre_hz = 7095300; ST.hz_per_col = 160000.0f / 480 / 2;
+    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.centre_hz = 7095300; ST.hz_per_col = 160000.0f / SPEC_W / 2;
     ST.now_ms = 1000;
     spec_init(&SP);
     float col[SPEC_W];
@@ -88,204 +104,221 @@ int main(void)
     ui_spectrum_updated(); ui_draw();
     ppm("main");
 
-    /* bottom buttons open/close menus */
-    tapxy(40, 290); CHECK(ui_in_menu(), "HARD opens"); ppm("hard");
-    tapxy(8 + 4 * 94 + 40, 70 + 22 + 25);                 /* PREAMP tile (index 4) toggles */
-    CHECK(S.preamp == 1, "PREAMP toggled");
-    tapxy(8 + 0 * 94 + 40, 70 + 22 + 56 + 25);           /* ATT (index 5) select, then ENC_VOL */
-    ui_encoders(0, 7); CHECK(S.att_db == 7, "ATT 7 dB via ENC_VOL (%d)", S.att_db);
-    ui_encoders(0, 40); CHECK(S.att_db == 30, "ATT clamps at 30");
-    ppm("hard2");
-    tapxy(40, 290); CHECK(!ui_in_menu(), "HARD closes");
-    tapxy(120, 290); ppm("audio");
-    {   /* AUDIO > Filter BW: arrows step the edges 50 Hz, the knobs as the FLT box; Back to AUDIO */
-        const int lx = 24 + 65, hx = 24 + 164 + 65, up = 116 + 19, dn = 116 + 38 + 4 + 50 + 4 + 19;
+    /* screen positions (ui/ui.c) */
+    #define NAV(i)      tapxy(24, (i) * 320 / 6 + 26)            /* 0 BAND 1 MODE 2 FILTER 3 DSP 4 DECODE 5 MENU */
+    #define NAVHOLD(i)  holdxy(24, (i) * 320 / 6 + 26)
+    #define CAT(i)      tapxy(96, 68 + (i) * 32 + 15)            /* MENU / DSP category */
+    #define ROWT(i)     tapxy(280, 66 + (i) * 31 + 15)           /* MENU / DSP row */
+    #define GBX(c)      (52 + (c) * 95 + 44)                     /* four-column grids */
+    #define MODEB(i)    tapxy(GBX((i) % 4), 86 + ((i) / 4) * 52 + 23)   /* USB LSB AM SAM / CW NFM WFM */
+    #define DECB(k)     tapxy(GBX((k) % 4), 86 + ((k) / 4) * 50 + 22)   /* decoder slots */
+    #define SONDEB(i)   tapxy(52 + (i) * 76 + 35, 86 + 22)       /* RS41 iMet-4 C50 HORUS Back */
+    #define BANDC(i)    (98 + ((i) / 4) * 50 + 22)
+    #define KEY(i)      tapxy(GBX((i) % 4), 90 + ((i) / 4) * 52 + 23)
+    enum { MENU_RADIO, MENU_DISPLAY, MENU_SPECTRUM, MENU_DECODERS, MENU_SYSTEM };
+    const int SET_X = 382, SET_Y = 114, BACK_Y = 214, F_UP = 112, F_VAL = 164, F_DN = 216;
+
+    /* the rail opens and closes screens */
+    NAV(5); CHECK(ui_in_menu(), "MENU opens"); ppm("menu");
+    ROWT(1); CHECK(S.preamp == 1, "Preamp switch toggled");
+    ROWT(2); ui_encoders(0, 7); CHECK(S.att_db == 7, "Attenuator 7 dB via the volume knob (%d)", S.att_db);
+    ui_encoders(0, 40); CHECK(S.att_db == 30, "Attenuator clamps at 30");
+    ui_encoders(1, 0); ui_encoders(0, 1); CHECK(S.rf_gain == 31, "tuning knob: next row (RF gain) (%d)", S.rf_gain);
+    ui_encoders(0, -1);
+    ppm("menu2");
+    NAV(5); CHECK(!ui_in_menu(), "MENU closes");
+    NAV(3); CHECK(ui_in_menu(), "DSP opens"); ppm("dsp");
+    CAT(1); ppm("dsp_noise");
+    { uint8_t nb = S.nb_on; ROWT(2); CHECK(S.nb_on == !nb, "Noise blanker switch"); ROWT(2); }
+    NAV(3);
+    {   /* FILTER: the knobs move the edges 50 Hz; a tap on the axis moves the nearer edge; presets */
         int m = S.mode; int16_t lo0 = S.bw_lo[m], hi0 = S.bw_hi[m];
-        tapxy(8 + 3 * 94 + 45, 70 + 22 + 56 + 25);               /* tile 9: row 2, column 4 */
-        CHECK(ui_in_menu(), "Filter BW opens the FILTER BANDWIDTH screen"); ui_draw(); ppm("filter");
-        tapxy(lx, up); CHECK(S.bw_lo[m] == lo0 + 50 && S.bw_hi[m] == hi0, "low up 50 (%d)", S.bw_lo[m]);
-        tapxy(lx, dn); tapxy(lx, dn); CHECK(S.bw_lo[m] == lo0 - 50, "low down 50 x2 (%d)", S.bw_lo[m]);
-        tapxy(hx, up); CHECK(S.bw_hi[m] == hi0 + 50, "high up 50 (%d)", S.bw_hi[m]);
-        tapxy(hx, dn); CHECK(S.bw_hi[m] == hi0, "high down 50 (%d)", S.bw_hi[m]);
-        ui_encoders(2, 0); CHECK(S.bw_lo[m] == lo0 + 50 && ui_in_menu(), "Frequency knob: low edge (%d)", S.bw_lo[m]);
-        ui_encoders(0, -3); CHECK(S.bw_hi[m] == hi0 - 150 && S.freq_hz == 7107300, "Volume knob: high edge (%d), no retune", S.bw_hi[m]);
+        NAV(2); CHECK(ui_in_menu(), "FILTER opens"); ppm("filter");
+        ui_encoders(2, 0); CHECK(S.bw_lo[m] == lo0 + 100 && ui_in_menu(), "tuning knob: low edge (%d)", S.bw_lo[m]);
+        ui_encoders(0, -3); CHECK(S.bw_hi[m] == hi0 - 150 && S.freq_hz == 7107300, "volume knob: high edge (%d), no retune", S.bw_hi[m]);
         ui_draw(); ppm("filter2");
-        for (int i = 0; i < 400; ++i) tapxy(lx, dn);
-        CHECK(S.bw_lo[m] == 0, "low stops at 0 (%d)", S.bw_lo[m]);
-        for (int i = 0; i < 400; ++i) tapxy(lx, up);
-        CHECK(S.bw_hi[m] > S.bw_lo[m], "high stays above low (%d %d)", S.bw_lo[m], S.bw_hi[m]);
+        ui_encoders(-400, 0); CHECK(S.bw_lo[m] == 0, "low stops at 0 (%d)", S.bw_lo[m]);
+        ui_encoders(0, -400); CHECK(S.bw_hi[m] > S.bw_lo[m], "high stays above low (%d %d)", S.bw_lo[m], S.bw_hi[m]);
+        tapxy(52 + 3 * 75 + 35, 250 + 18);                       /* preset 4: 3.0k */
+        CHECK(S.bw_lo[m] == 100 && S.bw_hi[m] == 3100, "SSB preset 3.0k: 100-3100 (%d %d)", S.bw_lo[m], S.bw_hi[m]);
+        tapxy(58 + 360 * 2000 / 4000, 100);                       /* axis at 2000 Hz: the high edge (nearer) */
+        CHECK(S.bw_hi[m] == 2000 && S.bw_lo[m] == 100, "axis tap moves the nearer edge (%d %d)", S.bw_lo[m], S.bw_hi[m]);
         S.bw_lo[m] = lo0; S.bw_hi[m] = hi0;
-        tapxy(24 * 0 + 410, 116 + 25); CHECK(ui_in_menu(), "Back: AUDIO");
-        ui_draw(); ppm("audio_back");
+        NAV(2); CHECK(!ui_in_menu(), "FILTER closes");
     }
-    tapxy(120, 290);
-    tapxy(200, 290); ppm("visual");
-    {   /* FFT color: a tap steps Rainbow -> Turbo -> Inferno -> Magma -> Okabe-Ito -> Rainbow */
+    NAV(5); CAT(MENU_SPECTRUM); ppm("menu_spectrum");
+    {   /* Colours: a tap steps Inferno -> Turbo -> Rainbow -> Magma -> Okabe-Ito -> Inferno */
         uint8_t c0 = S.fft_color;
-        for (int i = 1; i <= 5; ++i) {
-            tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
-            CHECK(S.fft_color == (c0 + i) % 5, "FFT color step %d: %d", i, S.fft_color);
-        }
+        for (int i = 1; i <= 5; ++i) { ROWT(2); CHECK(S.fft_color == (c0 + i) % 5, "Colours step %d: %d", i, S.fft_color); }
     }
+    CAT(MENU_DISPLAY);
     {   /* Font: a tap toggles Default <-> Cooee; the main screen redraws in it */
-        const int fx = 8 + 2 * 94 + 40, fy = 70 + 22 + 2 * 56 + 25;   /* tile 13: row 3, column 3 */
         uint8_t f0 = S.font;
-        tapxy(fx, fy); CHECK(S.font == GFX_FONT_COOEE && ui_in_menu(), "Font tile: Cooee (%d)", S.font);
+        ROWT(5); CHECK(S.font == GFX_FONT_COOEE && ui_in_menu(), "Font row: Cooee (%d)", S.font);
         ui_draw(); CHECK(gfx_font_get() == GFX_FONT_COOEE, "the Cooee glyphs in use");
         CHECK(gfx_font(&font_med) != &font_med && gfx_font(&font_med)->w == font_med.w && gfx_font(&font_med)->h == font_med.h,
               "Cooee font_med: other glyphs, same cell");
-        ui_draw(); ppm("visual_cooee");
-        tapxy(200, 290); ui_draw(); ui_draw(); ppm("main_cooee");
-        tapxy(200, 290); tapxy(fx, fy); ui_draw();
-        CHECK(S.font == GFX_FONT_DEFAULT && gfx_font_get() == GFX_FONT_DEFAULT && gfx_font(&font_med) == &font_med, "Font tile again: Default");
+        ui_draw(); ppm("menu_cooee");
+        NAV(5); ui_draw(); ui_draw(); ppm("main_cooee");
+        NAV(5); ROWT(5); ui_draw();
+        CHECK(S.font == GFX_FONT_DEFAULT && gfx_font_get() == GFX_FONT_DEFAULT && gfx_font(&font_med) == &font_med, "Font row again: Default");
         S.font = GFX_FONT_COOEE; ui_draw(); ui_splash_show(); ppm("splash_cooee"); ui_splash_end();
         S.font = f0; ui_draw(); ui_splash_show(); ppm("splash"); ui_splash_end(); ui_draw();
         CHECK(gfx_font_get() == f0, "font back to %d", f0);
     }
-    tapxy(200, 290);
-    tapxy(360, 290); ppm("mode");
+    CAT(MENU_DECODERS);
     {   /* RTTY baud, shift, reverse: a tap steps through, Auto last, wraps */
         S.rtty_baud_i = 0; S.rtty_shift_i = 0; S.rtty_rev = 0;
-        for (int i = 1; i <= 4; ++i) { tapxy(8 + 4 * 94 + 45, 92 + 56 + 25); CHECK(S.rtty_baud_i == i % 4, "RTTY baud tap %d: %d", i, S.rtty_baud_i); }
-        for (int i = 1; i <= 6; ++i) { tapxy(8 + 45, 92 + 2 * 56 + 25); CHECK(S.rtty_shift_i == i % 6, "RTTY shift tap %d: %d", i, S.rtty_shift_i); }
-        for (int i = 1; i <= 3; ++i) { tapxy(8 + 94 + 45, 92 + 2 * 56 + 25); CHECK(S.rtty_rev == i % 3, "RTTY reverse tap %d: %d", i, S.rtty_rev); }
-        ui_encoders(0, -1); CHECK(S.rtty_rev == 2, "knob: reverse back to Auto (%d)", S.rtty_rev);
-        for (int i = 0; i < 3; ++i) tapxy(8 + 4 * 94 + 45, 92 + 56 + 25);
-        for (int i = 0; i < 5; ++i) tapxy(8 + 45, 92 + 2 * 56 + 25);
-        CHECK(S.rtty_baud_i == 3 && S.rtty_shift_i == 5, "all three on Auto"); ppm("mode_rtty_auto");
+        for (int i = 1; i <= 4; ++i) { ROWT(1); CHECK(S.rtty_baud_i == i % 4, "RTTY baud tap %d: %d", i, S.rtty_baud_i); }
+        for (int i = 1; i <= 6; ++i) { ROWT(2); CHECK(S.rtty_shift_i == i % 6, "RTTY shift tap %d: %d", i, S.rtty_shift_i); }
+        for (int i = 1; i <= 3; ++i) { ROWT(3); CHECK(S.rtty_rev == i % 3, "RTTY reverse tap %d: %d", i, S.rtty_rev); }
+        ui_encoders(0, -1); CHECK(S.rtty_rev == 2, "knob: reverse back to Auto (wraps) (%d)", S.rtty_rev);
+        for (int i = 0; i < 3; ++i) ROWT(1);
+        for (int i = 0; i < 5; ++i) ROWT(2);
+        CHECK(S.rtty_baud_i == 3 && S.rtty_shift_i == 5, "all three on Auto"); ppm("menu_decoders");
         /* the main screen shows what was found after the decoder's name */
         uint8_t d0 = S.decoder; S.decoder = DEC_RTTY; snprintf(ST.dec_info, sizeof ST.dec_info, "45/170 rev");
-        tapxy(360, 290); ui_draw(); ppm("main_rtty_info");
-        S.decoder = d0; ST.dec_info[0] = 0; tapxy(360, 290);
+        NAV(5); ui_draw(); ppm("main_rtty_info");
+        S.decoder = d0; ST.dec_info[0] = 0;
     }
-    tapxy(8 + 4 * 94 + 40, 70 + 22 + 25); CHECK(S.mode == DM_WFM && !ui_in_menu(), "MODE: WFM tile, back to the main screen");
-    const int MX = 360, MY = 290;                            /* the MODE button */
-    const int dx = 8 + 2 * 94 + 40, dy = 70 + 22 + 56 + 25;  /* MODE > Decoder tile */
-    #define DECSCR() do { tapxy(MX, MY); tapxy(dx, dy); } while (0)
+    NAV(1); CHECK(ui_in_menu(), "MODE opens"); ppm("mode");
+    MODEB(6); CHECK(S.mode == DM_WFM && !ui_in_menu(), "MODE: WFM, back to the main screen");
+    NAV(1); tapxy(52 + 2 * 54 + 24, 214 + 18); CHECK(S.step_i == 2 && ui_in_menu(), "step 1k, MODE stays (%d)", S.step_i);
+    NAV(1);
+    #define DECSCR() NAV(4)
     DECSCR();
-    CHECK(S.decoder == DEC_FT8 && ui_in_menu(), "Decoder tile opens the decoder choice, no change"); ppm("decoders");
-    tapxy(10 + 1 * 116 + 55, 70 + 24 + 3 * 42 + 20);         /* row 4, column 2: slot 13 = WEFAX (HORUS is on SONDE) */
-    CHECK(S.decoder == DEC_WEFAX && !ui_in_menu(), "decoder button selects directly, back to the main screen (%d)", S.decoder);
+    CHECK(S.decoder == DEC_FT8 && ui_in_menu(), "DECODE opens the decoder choice, no change"); ppm("decoders");
+    DECB(13); CHECK(S.decoder == DEC_WEFAX && !ui_in_menu(), "decoder button selects directly, back to the main screen (%d)", S.decoder);
     DECSCR();
     ui_encoders(0, 1); CHECK(S.decoder == DEC_M17 && ui_in_menu(), "volume knob steps to the next decoder, stays");
-    tapxy(10 + 55, 70 + 24 + 20); CHECK(S.decoder == DEC_OFF && !ui_in_menu(), "None");
-    DECSCR();                                                /* Decoder: the choice screen */
-    tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* row 2, column 3: SONDE -> the type screen */
-    CHECK(S.decoder == DEC_OFF && ui_in_menu(), "SONDE opens the radiosonde screen, no change yet"); ppm("sondes");
-    tapxy(10 + 3 * 116 + 55, 70 + 24 + 20);                  /* Back */
-    CHECK(ui_in_menu(), "Back: the decoder screen");
-    tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* SONDE again */
-    tapxy(10 + 116 + 55, 70 + 24 + 20);                      /* iMet-4 */
+    DECB(0); CHECK(S.decoder == DEC_OFF && !ui_in_menu(), "Off");
+    DECSCR();
+    DECB(6); CHECK(S.decoder == DEC_OFF && ui_in_menu(), "SONDE opens the radiosonde screen, no change yet"); ppm("sondes");
+    SONDEB(4); CHECK(ui_in_menu(), "Back: the decoder screen");
+    DECB(6); SONDEB(1);
     CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_IMET4 && !ui_in_menu(), "iMet-4 chosen (%d %d)", S.decoder, S.sonde_type);
-    tapxy(MX, MY); ui_draw(); ppm("mode_imet");
-    tapxy(dx, dy); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
+    ui_draw(); ppm("main_imet");
+    DECSCR(); DECB(6);
     ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_C50, "knob steps to C50");
-    tapxy(10 + 55, 70 + 24 + 20); CHECK(S.sonde_type == SONDE_RS41, "RS41");
-    /* HORUS: on the SONDE screen, not the decoder screen */
-    DECSCR(); tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);
-    tapxy(8 + 3 * 94 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_HORUS && !ui_in_menu(), "HORUS on the SONDE screen (%d)", S.decoder);
-    DECSCR(); ppm("decoders_horus");                         /* SONDE lit for HORUS */
-    ui_encoders(0, 1); CHECK(S.decoder == DEC_APRS, "knob from SONDE/HORUS: APRS, no HORUS button (%d)", S.decoder);
+    SONDEB(0); CHECK(S.sonde_type == SONDE_RS41 && !ui_in_menu(), "RS41");
+    DECSCR(); DECB(6); SONDEB(3); CHECK(S.decoder == DEC_HORUS && !ui_in_menu(), "HORUS on the SONDE screen (%d)", S.decoder);
+    DECSCR(); ppm("decoders_horus");                             /* SONDE lit for HORUS */
+    ui_encoders(0, 1); CHECK(S.decoder == DEC_APRS, "knob from SONDE/HORUS: APRS (%d)", S.decoder);
     ui_encoders(0, -1); CHECK(S.decoder == DEC_SONDE, "knob back: SONDE (%d)", S.decoder);
-    tapxy(10 + 2 * 116 + 55, 70 + 24 + 42 + 20);             /* SONDE screen */
+    DECB(6);
     ui_encoders(0, -1); CHECK(S.decoder == DEC_HORUS, "SONDE screen knob: RS41 -> HORUS (wraps) (%d)", S.decoder);
     ppm("sondes_horus");
     ui_encoders(0, 1); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "and on to RS41");
-    tapxy(8 + 44, 70 + 24 + 20); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "RS41 again");
+    SONDEB(0); CHECK(S.decoder == DEC_SONDE && S.sonde_type == SONDE_RS41, "RS41 again");
     {   /* CW button: selects CW as it was; a tap while CW is the decoder swaps CW / CW-DEEP */
-        const int cx = 10 + 116 + 55, cy = 70 + 24 + 20;
         S.cw_deep = 0;
-        DECSCR(); tapxy(cx, cy);
+        DECSCR(); DECB(1);
         CHECK(S.decoder == DEC_CW && !S.cw_deep, "CW selects classic CW (%d %d)", S.decoder, S.cw_deep);
-        DECSCR(); tapxy(cx, cy);
+        DECSCR(); DECB(1);
         CHECK(S.decoder == DEC_CW && S.cw_deep, "CW again: CW-DEEP");
-        tapxy(MX, MY); ui_draw(); ppm("mode_cwdeep");
-        tapxy(dx, dy); ppm("decoders_cwdeep"); tapxy(10 + 2 * 116 + 55, 70 + 24 + 20);   /* RTTY */
+        ui_draw(); ppm("main_cwdeep");
+        DECSCR(); ppm("decoders_cwdeep"); DECB(2);
         CHECK(S.decoder == DEC_RTTY && S.cw_deep, "RTTY keeps the CW variant");
-        DECSCR(); tapxy(cx, cy);
+        DECSCR(); DECB(1);
         CHECK(S.decoder == DEC_CW && S.cw_deep, "CW from another decoder: CW-DEEP as last");
-        DECSCR(); tapxy(cx, cy);
+        DECSCR(); DECB(1);
         CHECK(S.decoder == DEC_CW && !S.cw_deep, "and back to CW");
-        /* RTTY the same way: RTTY, RTTY-DEEP, back */
-        const int rx_ = 10 + 2 * 116 + 55;
         S.rtty_deep = 0;
-        DECSCR(); tapxy(rx_, cy);
+        DECSCR(); DECB(2);
         CHECK(S.decoder == DEC_RTTY && !S.rtty_deep, "RTTY selects classic RTTY");
-        DECSCR(); tapxy(rx_, cy);
+        DECSCR(); DECB(2);
         CHECK(S.decoder == DEC_RTTY && S.rtty_deep, "RTTY again: RTTY-DEEP");
-        tapxy(MX, MY); ui_draw(); ppm("mode_rttydeep");
-        tapxy(dx, dy); ppm("decoders_rttydeep"); tapxy(cx, cy);
+        DECSCR(); ppm("decoders_rttydeep"); DECB(1);
         CHECK(S.decoder == DEC_CW && S.rtty_deep && !S.cw_deep, "CW keeps the RTTY variant");
-        DECSCR(); tapxy(rx_, cy);
+        DECSCR(); DECB(2);
         CHECK(S.decoder == DEC_RTTY && S.rtty_deep, "RTTY from another decoder: RTTY-DEEP as last");
-        DECSCR(); tapxy(rx_, cy);
+        DECSCR(); DECB(2);
         CHECK(S.decoder == DEC_RTTY && !S.rtty_deep, "and back to RTTY");
     }
     #undef DECSCR
     S.decoder = DEC_FT4;
-    {   /* AM tile: first tap selects AM (broadcast preset), taps in AM swap the presets */
-        const int ax = 8 + 2 * 94 + 40, ay = 70 + 22 + 25;
-        tapxy(MX, MY); tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI && !ui_in_menu(),
-                                            "AM tile: AM BC (0..6000), back to the main screen");
-        tapxy(MX, MY); tapxy(ax, ay); CHECK(S.mode == DM_AM && S.am_bc == 0 && S.bw_lo[DM_AM] == AM_HAM_LO && S.bw_hi[DM_AM] == AM_HAM_HI,
-                                            "AM tile again: amateur AM (100..3000)");
-        tapxy(MX, MY); tapxy(ax, ay); CHECK(S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM tile again: back to AM BC");
-        tapxy(MX, MY); ppm("mode_ambc");
-        ui_knob_button(2, UIB_SHORT); ui_full_redraw(); ppm("main_ambc");
-        tapxy(MX, MY);                                      /* MODE menu again for the checks below */
+    {   /* AM: first tap selects AM (broadcast preset), taps in AM swap the presets */
+        NAV(1); MODEB(2); CHECK(S.mode == DM_AM && S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI && !ui_in_menu(),
+                                "AM: AM BC (0..6000), back to the main screen");
+        NAV(1); MODEB(2); CHECK(S.mode == DM_AM && S.am_bc == 0 && S.bw_lo[DM_AM] == AM_HAM_LO && S.bw_hi[DM_AM] == AM_HAM_HI,
+                                "AM again: amateur AM (100..3000)");
+        NAV(1); MODEB(2); CHECK(S.am_bc == 1 && S.bw_hi[DM_AM] == AM_BC_HI, "AM again: back to AM BC");
+        NAV(1); ppm("mode_ambc");
+        ui_knob_button(2, UIB_SHORT); CHECK(!ui_in_menu(), "knob press leaves a screen");
+        ui_full_redraw(); ppm("main_ambc");
         S.mode = DM_WFM;
     }
-    ui_knob_button(2, UIB_SHORT); CHECK(!ui_in_menu(), "knob press leaves menu");
-    tapxy(440, 290); ppm("band");
-    ui_action_t a = holdxy(8 + 2 * 94 + 40, 70 + 22 + 25);
+    NAV(0); CHECK(ui_in_menu(), "BAND opens"); ppm("band");
+    tapxy(52 + 1 * 125 + 61, 79); ppm("band_bc");
+    tapxy(GBX(0), BANDC(0)); CHECK(S.freq_hz == 774000u && S.mode == DM_AM && !ui_in_menu(), "broadcast MW: 774 kHz AM (%lu)", (unsigned long)S.freq_hz);
+    NAV(0); CHECK(ui_in_menu(), "BAND opens on the broadcast tab"); tapxy(52 + 61, 79); tapxy(GBX(1), BANDC(5));
+    CHECK(S.freq_hz == 14080000u && S.mode == DM_USB, "20 m with FT4 on: the FT4 frequency 14.080 USB (%lu)", (unsigned long)S.freq_hz);
+    {   uint8_t d0 = S.decoder;
+        S.decoder = DEC_WSPR; NAV(0); tapxy(GBX(3), BANDC(3));
+        CHECK(S.freq_hz == 7038600u && S.mode == DM_USB, "40 m with WSPR on: 7.0386 USB (%lu)", (unsigned long)S.freq_hz);
+        S.decoder = DEC_OFF; NAV(0); tapxy(GBX(1), BANDC(5));
+        CHECK(S.freq_hz == 14200000u && S.mode == DM_USB, "20 m, no decoder: 14.200 USB (%lu)", (unsigned long)S.freq_hz);
+        S.decoder = d0; }
+    NAV(0); tapxy(52 + 2 * 125 + 61, 79); ppm("band_mem");
+    ui_action_t a = holdxy(GBX(2), BANDC(2));
     CHECK(a.kind == UIA_SAVE_MEM && a.arg == 2, "long press saves M3 (%d %ld)", a.kind, (long)a.arg);
-    ui_encoders(1, 0); ui_draw(); ppm("band2");
-    tapxy(440, 290);
+    for (int i = 0; i < 3; ++i) tapxy(52 + 2 * 125 + 61, 79);   /* MEMORIES again x3: page 4 */
+    ppm("band_mem4");
+    a = holdxy(GBX(3), BANDC(15));
+    CHECK(a.kind == UIA_SAVE_MEM && a.arg == 63, "page 4, last cell: M64 (%d %ld)", a.kind, (long)a.arg);
+    tapxy(52 + 2 * 125 + 61, 79);                                /* and on round to page 1 */
+    a = holdxy(GBX(0), BANDC(0)); CHECK(a.kind == UIA_SAVE_MEM && a.arg == 0, "page 1 again: M1 (%ld)", (long)a.arg);
+    ui_encoders(1, 0); ui_draw(); ppm("band_mem2");
+    NAV(0);
     {   /* a tap on a stored memory recalls it and returns to the main screen */
-        uint8_t u = S.mem[2].used; S.mem[2].used = 1;
-        tapxy(440, 290);
-        a = tapxy(8 + 2 * 94 + 40, 70 + 22 + 25);
+        uint8_t u = settings_mem(&S, 2)->used; settings_mem(&S, 2)->used = 1;
+        NAV(0); tapxy(52 + 2 * 125 + 61, 79);
+        a = tapxy(GBX(2), BANDC(2));
         CHECK(a.kind == UIA_RECALL_MEM && a.arg == 2 && !ui_in_menu(), "tap recalls M3, back to the main screen");
-        S.mem[2].used = u;
+        settings_mem(&S, 2)->used = u;
     }
-    a = holdxy(40, 290); CHECK(a.kind == UIA_NONE && !ui_in_menu(), "long HARD does nothing now");
-    {   /* a long press on VISUAL toggles inverted colours, and opens no menu */
-        uint8_t i0 = S.invert; ui_take_haptic();
-        holdxy(200, 290); CHECK(S.invert == !i0 && !ui_in_menu() && ui_take_haptic(), "long VISUAL: inverted (%d)", S.invert);
-        holdxy(200, 290); CHECK(S.invert == i0 && !ui_in_menu(), "long VISUAL again: normal (%d)", S.invert);
-        tapxy(200, 290); CHECK(S.invert == i0 && ui_in_menu(), "a tap still opens VISUAL"); tapxy(200, 290);
+    a = NAVHOLD(0); CHECK(a.kind == UIA_NONE, "long BAND does nothing");
+    if (ui_in_menu()) NAV(0);
+    {   /* a long press on MENU toggles inverted colours, on DSP noise reduction; no screen opens */
+        uint8_t i0 = S.invert, n0 = S.nr_on; ui_take_haptic();
+        NAVHOLD(5); CHECK(S.invert == !i0 && !ui_in_menu() && ui_take_haptic(), "long MENU: inverted (%d)", S.invert);
+        NAVHOLD(5); CHECK(S.invert == i0 && !ui_in_menu(), "long MENU again: normal (%d)", S.invert);
+        NAVHOLD(3); CHECK(S.nr_on == !n0 && !ui_in_menu(), "long DSP: NR (%d)", S.nr_on);
+        NAVHOLD(3); CHECK(S.nr_on == n0, "long DSP again");
+        NAV(5); CHECK(S.invert == i0 && ui_in_menu(), "a tap still opens MENU"); NAV(5);
     }
-    /* HARD > Set Clock: the CLOCK screen; arrows above / below each field */
-    tapxy(40, 290);
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25); CHECK(ui_in_menu(), "Set Clock opens the CLOCK screen"); ppm("clock");
-    for (int i = 0; i < 3; ++i) tapxy(16 + 45, 70 + 26 + 20);           /* hours up x3: 04 -> 07 */
-    tapxy(16 + 108 + 45, 70 + 26 + 104 + 20);                          /* minutes down: 15 -> 14 */
-    ui_encoders(0, 1);                                                  /* knob on minutes: back to 15 */
-    for (int i = 0; i < 10; ++i) tapxy(16 + 216 + 45, 70 + 26 + 104 + 20);   /* seconds down x10: 09 -> 59 (wraps) */
+    /* MENU > System > Set clock: the CLOCK screen; arrows above / below each field */
+    NAV(5); CAT(MENU_SYSTEM);
+    ROWT(0); CHECK(ui_in_menu(), "Set clock opens the CLOCK screen"); ppm("clock");
+    for (int i = 0; i < 3; ++i) tapxy(100, F_UP);                        /* hours up x3: 04 -> 07 */
+    tapxy(196, F_DN);                                                     /* minutes down: 15 -> 14 */
+    ui_encoders(0, 1);                                                    /* knob on minutes: back to 15 */
+    for (int i = 0; i < 10; ++i) tapxy(292, F_DN);                        /* seconds down x10: 09 -> 59 (wraps) */
     ui_take_haptic();
-    a = tapxy(352 + 58, 70 + 26 + 25);                                  /* Set */
+    a = tapxy(SET_X, SET_Y);
     CHECK(a.kind == UIA_SET_CLOCK && a.arg == 7 * 3600 + 15 * 60 + 59, "clock set action (%ld)", (long)a.arg);
-    CHECK(ui_in_menu() && ui_take_haptic(), "Set returns to HARD (a button: haptic)");
-    tapxy(8 + 2 * 94 + 40, 70 + 22 + 2 * 56 + 25);                     /* CLOCK again, Back: no action */
-    a = tapxy(352 + 58, 70 + 26 + 104 - 6 + 25); CHECK(a.kind == UIA_NONE && ui_in_menu(), "Back");
-    /* HARD > Haptic: a tap steps Off -> Audio -> Flash -> Both -> Off */
+    CHECK(ui_in_menu() && ui_take_haptic(), "Set returns to MENU (a button: haptic)");
+    ROWT(0); a = tapxy(SET_X, BACK_Y); CHECK(a.kind == UIA_NONE && ui_in_menu(), "Back");
+    /* MENU > System > Haptic: a tap steps Off -> Audio -> Flash -> Both -> Off */
     CHECK(S.haptic == HAPTIC_OFF, "Haptic default off");
     static const uint8_t HS[] = { HAPTIC_AUDIO, HAPTIC_FLASH, HAPTIC_BOTH, HAPTIC_OFF };
-    for (int i = 0; i < 4; ++i) { tapxy(8 + 94 + 40, 70 + 22 + 2 * 56 + 25); CHECK(S.haptic == HS[i], "Haptic step %d: %d", i, S.haptic); }
-    ui_take_haptic(); tapxy(8 + 90 + 2, 70 + 22 + 25);                 /* the gap between two tiles */
+    for (int i = 0; i < 4; ++i) { ROWT(5); CHECK(S.haptic == HS[i], "Haptic step %d: %d", i, S.haptic); }
+    ui_take_haptic(); tapxy(280, 300);                                    /* below the last row */
     CHECK(!ui_take_haptic(), "no haptic for a tap on nothing");
-    tapxy(8 + 40, 70 + 22 + 25); CHECK(ui_take_haptic(), "haptic for a tile");
-    tapxy(8 + 40, 70 + 22 + 25);                                        /* EN1 reverse back off */
-    ppm("hard_haptic");
-    /* HARD > LNA/MIX1 GR: a tap steps Disable -> Enable -> Auto -> Disable */
+    ROWT(1); CHECK(ui_take_haptic(), "haptic for a row");
+    ROWT(1);                                                              /* knob 1 reverse back */
+    ppm("menu_system");
+    /* MENU > Radio > LNA gain reduction: a tap steps Off -> On -> Auto -> Off */
+    CAT(MENU_RADIO);
     {
         uint8_t l0 = S.lna_gr;
-        for (int i = 1; i <= 3; ++i) { tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25); CHECK(S.lna_gr == (l0 + i) % 3, "LNA GR tap %d: %d", i, S.lna_gr); }
-        while (S.lna_gr != 2) tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
-        ppm("hard_lna_auto");
-        while (S.lna_gr != l0) tapxy(8 + 2 * 94 + 40, 70 + 22 + 56 + 25);
+        for (int i = 1; i <= 3; ++i) { ROWT(4); CHECK(S.lna_gr == (l0 + i) % 3, "LNA GR tap %d: %d", i, S.lna_gr); }
+        while (S.lna_gr != 2) ROWT(4);
+        ppm("menu_lna_auto");
+        while (S.lna_gr != l0) ROWT(4);
     }
-    /* HARD > HW Status: the last tile opens a screen the application fills; a tap goes back */
+    /* MENU > System > HW status: a screen the application fills; a tap goes back */
+    CAT(MENU_SYSTEM);
     {
         static ui_hw_t hw;
         const char *const LV[2][UI_HW_ROWS] = {
@@ -295,56 +328,68 @@ int main(void)
               "Audio    0 underruns", "Battery  4.10 V, 92 %", "USB      audio on", "Uptime   1h 02m 03s" } };
         for (int c = 0; c < 2; ++c) for (int r = 0; r < UI_HW_ROWS; ++r) snprintf(hw.line[c][r], sizeof hw.line[c][r], "%s", LV[c][r]);
         ui_hw_attach(&hw);
-        CHECK(!ui_hw_shown(), "HW Status not on show in HARD");
-        tapxy(8 + 4 * 94 + 40, 70 + 22 + 2 * 56 + 25);
-        CHECK(ui_hw_shown() && ui_in_menu(), "HW Status tile opens its screen");
+        CHECK(!ui_hw_shown(), "HW status not on show in MENU");
+        ROWT(6);
+        CHECK(ui_hw_shown() && ui_in_menu(), "HW status row opens its screen");
         ui_hw_updated(); ui_draw();
         ppm("hw_status");
         snprintf(hw.line[1][0], sizeof hw.line[1][0], "DSP load 31.0 %%"); ui_hw_updated(); ui_draw();
         tapxy(240, 180);
-        CHECK(!ui_hw_shown() && ui_in_menu(), "a tap goes back to HARD");
+        CHECK(!ui_hw_shown() && ui_in_menu(), "a tap goes back to MENU");
         ui_hw_attach(NULL);
     }
-    /* HARD > Set Grid: the GRID screen; six characters with arrows above / below */
+    /* MENU > Decoders > My locator: the GRID screen; six characters with arrows above / below */
+    CAT(MENU_DECODERS);
     {
-        const int GT_X = 8 + 3 * 94 + 40, GT_Y = 70 + 22 + 2 * 56 + 25;   /* the tile */
-        #define GX(f) (8 + (f) * 52 + ((f) / 2) * 12 + 23)
-        const int UP = 70 + 26 + 20, VAL = 70 + 26 + 48 + 28, DN = 70 + 26 + 108 + 20;
+        #define GX(f) (56 + (f) * 44 + ((f) / 2) * 8 + 20)
+        #define GRIDSCR() ROWT(4)
         char keep[sizeof S.qth]; memcpy(keep, S.qth, sizeof keep);
         snprintf(S.qth, sizeof S.qth, "QF22");
-        tapxy(GT_X, GT_Y); CHECK(ui_in_menu(), "Set Grid opens the GRID screen");
-        for (int i = 0; i < 10; ++i) tapxy(GX(5), DN);                  /* QF22ll: l -> b */
-        tapxy(GX(0), UP); tapxy(GX(0), UP);                              /* Q -> R -> A (wraps) */
-        tapxy(GX(0), VAL); ui_encoders(0, -1); ui_encoders(0, -1);       /* knob on it: A -> R -> Q */
+        GRIDSCR(); CHECK(ui_in_menu(), "My locator opens the GRID screen");
+        for (int i = 0; i < 10; ++i) tapxy(GX(5), F_DN);                 /* QF22ll: l -> b */
+        tapxy(GX(0), F_UP); tapxy(GX(0), F_UP);                          /* Q -> R -> A (wraps) */
+        tapxy(GX(0), F_VAL); ui_encoders(0, -1); ui_encoders(0, -1);     /* knob on it: A -> R -> Q */
         ppm("grid");
         ui_take_haptic();
-        ui_action_t g = tapxy(352 + 58, 70 + 26 + 25);                   /* Set */
+        ui_action_t g = tapxy(SET_X, SET_Y);
         CHECK(g.kind == UIA_SET_GRID && !strcmp(S.qth, "QF22lb"), "grid set QF22lb (%d '%s')", g.kind, S.qth);
-        CHECK(ui_in_menu() && ui_take_haptic(), "Set returns to HARD");
+        CHECK(ui_in_menu() && ui_take_haptic(), "Set returns to MENU");
         snprintf(S.qth, sizeof S.qth, "QF22lb12");                       /* 8 characters, same six: kept */
-        tapxy(GT_X, GT_Y); g = tapxy(352 + 58, 70 + 26 + 25);
+        GRIDSCR(); g = tapxy(SET_X, SET_Y);
         CHECK(g.kind == UIA_SET_GRID && !strcmp(S.qth, "QF22lb12"), "8-character locator kept ('%s')", S.qth);
-        tapxy(GT_X, GT_Y); tapxy(GX(2), UP); tapxy(GX(4), DN); g = tapxy(352 + 58, 70 + 26 + 25);
+        GRIDSCR(); tapxy(GX(2), F_UP); tapxy(GX(4), F_DN); g = tapxy(SET_X, SET_Y);
         CHECK(!strcmp(S.qth, "QF32kb"), "square and subsquare step ('%s')", S.qth);
-        tapxy(GT_X, GT_Y); tapxy(GX(3), UP); g = tapxy(352 + 58, 70 + 26 + 104 - 6 + 25);   /* Back */
+        GRIDSCR(); tapxy(GX(3), F_UP); g = tapxy(SET_X, BACK_Y);
         CHECK(g.kind == UIA_NONE && ui_in_menu() && !strcmp(S.qth, "QF32kb"), "Back leaves the grid ('%s')", S.qth);
         S.qth[0] = 0;
-        tapxy(GT_X, GT_Y); tapxy(GX(1), DN); g = tapxy(352 + 58, 70 + 26 + 25);
+        GRIDSCR(); tapxy(GX(1), F_DN); g = tapxy(SET_X, SET_Y);
         CHECK(!strcmp(S.qth, "AR00aa"), "unset starts at AA00aa ('%s')", S.qth);
         memcpy(S.qth, keep, sizeof keep);
         #undef GX
+        #undef GRIDSCR
     }
-    ui_knob_button(1, UIB_SHORT);
+    {   /* MENU > Credits: text, no rows; taps and the knobs change nothing but the volume */
+        CAT(5); ppm("credits");
+        settings_t before = S;
+        ROWT(0); ROWT(3); ui_encoders(2, 0);
+        CHECK(!memcmp(&before, &S, sizeof S) && ui_in_menu(), "Credits: taps and the tuning knob change nothing");
+        ppm("credits_scroll2");
+        static uint8_t top[LCD_H][LCD_W][3]; ui_encoders(-50, 0); memcpy(top, fb, sizeof fb);
+        ui_encoders(50, 0); ppm("credits_end");
+        int diff = 0; for (int y = 66; y < 318; ++y) for (int x = 148; x < 424; ++x) diff += memcmp(top[y][x], fb[y][x], 3) != 0;
+        CHECK(diff > 500, "the tuning knob scrolls the credits (%d px changed)", diff);
+        ui_encoders(1, 0); memcpy(top, fb, sizeof fb); ui_encoders(1, 0); diff = 0;
+        for (int y = 0; y < LCD_H; ++y) for (int x = 0; x < LCD_W; ++x) diff += memcmp(top[y][x], fb[y][x], 3) != 0;
+        CHECK(diff == 0, "scrolling stops at the end (%d)", diff);
+        ui_encoders(0, 1); CHECK(S.volume == before.volume + 1, "Credits: the volume knob is the volume");
+        S.volume = before.volume; CAT(MENU_RADIO);
+    }
+    ui_knob_button(1, UIB_SHORT); CHECK(!ui_in_menu(), "knob press: main screen");
 
     /* frequency keypad: 14.074 MHz */
-    tapxy(350, 40); CHECK(ui_in_menu(), "keypad opens"); ppm("keypad");
-    const int K[] = { 0, 4, 12, 13, 5, 10, 4 };          /* 1 4 . 0 6? -> use indexes: 1,4,'.',0,7,4 */
-    (void)K;
+    tapxy(120, 20); CHECK(ui_in_menu(), "keypad opens"); ppm("keypad");
     int seq[] = { 0, 4, 12, 13, 8, 4, 3 };               /* "1","4",".","0","7","4","MHz" */
-    for (unsigned i = 0; i < sizeof seq / sizeof seq[0]; ++i) {
-        int x = 10 + (seq[i] % 4) * 116 + 50, y = 70 + 24 + (seq[i] / 4) * 42 + 20;
-        tapxy(x, y);
-    }
+    for (unsigned i = 0; i < sizeof seq / sizeof seq[0]; ++i) KEY(seq[i]);
     CHECK(S.freq_hz == 14074000u, "keypad 14.074 MHz (%lu)", (unsigned long)S.freq_hz);
     CHECK(!ui_in_menu(), "keypad closes");
 
@@ -352,40 +397,42 @@ int main(void)
     uint32_t f0 = S.freq_hz; S.step_i = 1;
     ui_encoders(3, 0); CHECK(S.freq_hz == f0 + 3000u, "tune 3 detents x10 accel at 100 Hz (%lu)", (unsigned long)S.freq_hz);
     ui_encoders(0, -5); CHECK(S.volume == 0x30 - 5, "volume");
-    {   /* browser wheel over a frequency digit (font_big 20 px cells, right edge 452) */
+    {   /* browser wheel over a frequency digit: "14.077" in font_big (20 px) from x 56, ".000" in font_med (12 px) */
         uint32_t keep = S.freq_hz;
-        S.freq_hz = 14077000u;                          /* "14.077.000": x 252..452 */
-        ui_wheel_at(362, 40, 2);  CHECK(S.freq_hz == 14079000u, "wheel on the kHz digit (%lu)", (unsigned long)S.freq_hz);
-        ui_wheel_at(442, 30, -3); CHECK(S.freq_hz == 14078997u, "wheel on the Hz digit, borrows (%lu)", (unsigned long)S.freq_hz);
-        ui_wheel_at(262, 50, -1); CHECK(S.freq_hz == 4078997u, "wheel on the 10 MHz digit (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = 14077000u;
+        ui_wheel_at(166, 20, 2);  CHECK(S.freq_hz == 14079000u, "wheel on the kHz digit (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(218, 30, -3); CHECK(S.freq_hz == 14078997u, "wheel on the Hz digit, borrows (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(66, 30, -1);  CHECK(S.freq_hz == 4078997u, "wheel on the 10 MHz digit (%lu)", (unsigned long)S.freq_hz);
         S.freq_hz = 14077000u; S.step_i = 1;
-        ui_wheel_at(292, 40, 1);  CHECK(S.freq_hz == 14077100u, "wheel on the dot tunes at the step (%lu)", (unsigned long)S.freq_hz);
-        ui_wheel_at(342, 200, 1); CHECK(S.freq_hz == 14077200u, "wheel off the digits tunes (%lu)", (unsigned long)S.freq_hz);
-        S.freq_hz = 1234567890u;                        /* "1234.567.89": 10 Hz last digit */
-        ui_wheel_at(442, 40, 1);  CHECK(S.freq_hz == 1234567900u, "wheel on the last digit above 1 GHz steps 10 Hz (%lu)", (unsigned long)S.freq_hz);
-        S.freq_hz = 60000u;
-        ui_wheel_at(342, 40, -1); CHECK(S.freq_hz == 50000u, "wheel clamps at 50 kHz (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(106, 20, 1);  CHECK(S.freq_hz == 14077100u, "wheel on the dot tunes at the step (%lu)", (unsigned long)S.freq_hz);
+        ui_wheel_at(200, 200, 1); CHECK(S.freq_hz == 14077200u, "wheel off the digits tunes (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = 1234567890u;                        /* "1234.567" + ".89": 10 Hz last digit */
+        ui_wheel_at(56 + 8 * 20 + 12 + 18, 30, 1); CHECK(S.freq_hz == 1234567900u, "wheel on the last digit above 1 GHz steps 10 Hz (%lu)", (unsigned long)S.freq_hz);
+        S.freq_hz = 60000u;                             /* "0.060": the 10 kHz digit at x 116..135 */
+        ui_wheel_at(126, 30, -1); CHECK(S.freq_hz == 50000u, "wheel clamps at 50 kHz (%lu)", (unsigned long)S.freq_hz);
         S.freq_hz = keep;
     }
-    /* indicators */
-    tapxy(15, 10); CHECK(S.sql_on, "SQL box toggles");
+    /* header: the S-meter opens MENU > Radio, the mode chip MODE, the filter chip FILTER */
+    tapxy(340, 20); CHECK(ui_in_menu(), "S-meter opens MENU"); ppm("menu_from_smeter"); NAV(5);
+    tapxy(60, 54); CHECK(ui_in_menu(), "mode chip opens MODE"); ppm("mode_from_chip"); NAV(1);
     {   /* spectrum / waterfall: tap tunes to the nearest kHz, a 2 s hold steps the zoom
          * (no decoder: with FT8, FT4 or WSPR a hold shows the spot map) */
         uint8_t dec0 = S.decoder; S.decoder = DEC_OFF; ui_draw();
-        S.freq_hz = 14074000u; ST.centre_hz = 14074000u; ST.hz_per_col = 160000.0f / 480 / 2;  /* 166.7 Hz */
+        S.freq_hz = 14074000u; ST.centre_hz = 14074000u; ST.hz_per_col = 160000.0f / SPEC_W / 2;  /* 210.5 Hz */
+        const int MID = 48 + SPEC_W / 2, YS = 120;
         uint8_t z0 = S.zoom;
-        tapxy(240 + 10, 150);                              /* +1667 Hz -> 14.076 MHz */
+        tapxy(MID + 10, YS);                               /* +2105 Hz -> 14.076 MHz */
         CHECK(S.freq_hz == 14076000u && S.zoom == z0, "spectrum tap tunes to the nearest kHz (%lu)", (unsigned long)S.freq_hz);
-        tapxy(240 - 4, 150);                               /* -667 Hz -> 14.073 MHz */
+        tapxy(MID - 4, YS);                                /* -842 Hz -> 14.073 MHz */
         CHECK(S.freq_hz == 14073000u, "spectrum tap rounds to the nearest kHz (%lu)", (unsigned long)S.freq_hz);
         S.zoom = 1; uint32_t f1 = S.freq_hz;
-        holdxy_ms(240 + 60, 150, 1000);                    /* 1 s: not long yet -> a tap on release */
-        CHECK(S.zoom == 1 && S.freq_hz == 14084000u, "1 s on the spectrum is a tap (zoom %d, %lu)", S.zoom, (unsigned long)S.freq_hz);
+        holdxy_ms(MID + 60, YS, 1000);                     /* 1 s: not long yet -> a tap on release (+12.6 kHz) */
+        CHECK(S.zoom == 1 && S.freq_hz == 14087000u, "1 s on the spectrum is a tap (zoom %d, %lu)", S.zoom, (unsigned long)S.freq_hz);
         S.freq_hz = f1;
-        holdxy_ms(240 + 60, 150, 2100);
+        holdxy_ms(MID + 60, YS, 2100);
         CHECK(S.zoom == 2 && S.freq_hz == f1, "2 s hold: zoom 2x, no retune (zoom %d, %lu)", S.zoom, (unsigned long)S.freq_hz);
-        holdxy_ms(240, 150, 2100); CHECK(S.zoom == 4, "2 s hold again: 4x");
-        holdxy_ms(240, 150, 2100); CHECK(S.zoom == 1, "2 s hold again: back to 1x");
+        holdxy_ms(MID, YS, 2100); CHECK(S.zoom == 4, "2 s hold again: 4x");
+        holdxy_ms(MID, YS, 2100); CHECK(S.zoom == 1, "2 s hold again: back to 1x");
         S.decoder = dec0; ui_full_redraw(); ui_draw();
     }
     {   /* the frequency scale under the spectrum follows the tuning (it only moved on full redraws) */
@@ -400,14 +447,17 @@ int main(void)
         CHECK(diff == 0, "no redraw without a change (%d)", diff);
         ST.centre_hz -= 7000; ui_draw();
     }
-    {   /* battery: tap shows the voltage for 2 s, FLT box narrows meanwhile */
+    {   /* battery: tap shows the voltage for 2 s */
         ST.batt_mv = 4123; ST.batt_pct = 90;
         settings_t before = S;
-        tapxy(470, 10); ppm("batt_volts");
+        tapxy(454, 48); ppm("batt_volts");
         CHECK(ui_batt_volts_shown(), "battery tap shows the voltage");
         CHECK(memcmp(&before, &S, sizeof S) == 0, "battery tap changes no setting");
         ST.now_ms += 1500; ui_draw(); CHECK(ui_batt_volts_shown(), "voltage still shown at 1.5 s");
         ST.now_ms += 600; ui_draw(); CHECK(!ui_batt_volts_shown(), "voltage gone after 2 s");
+    }
+    {   /* the output box on the rail cycles SPK -> HP -> BOTH */
+        uint8_t o0 = S.out; tapxy(454, 280); CHECK(S.out == (o0 + 2) % 3, "output tap (%d)", S.out); S.out = o0;
     }
     ui_action_t r = ui_knob_button(3, UIB_LONG); CHECK(r.kind == UIA_RESET_SETTINGS, "both knobs long = reset");
     ui_full_redraw(); ppm("main2");
@@ -451,41 +501,44 @@ int main(void)
     /* a balloon decoder with a fix: a QR code instead of the panorama */
     {
         #define LUM(x, y) ((fb[y][x][0] + fb[y][x][1] + fb[y][x][2]) / 3)
+        /* version 2 (25 modules) at 6 px; the symbol at (76, 125), the quiet zone from (52, 101) */
+        const int QX = 76, QY = 125;
         S.decoder = DEC_SONDE; S.sonde_type = SONDE_RS41;
         ui_clear_decodes();
         ui_decode_line("RS41 S1234567 #4321");
         ui_decode_line("-37.81234 144.96321 12345m +5.1m/s");
         ui_decode_line("23.4km 271deg el 12.3  +1.2k");
         ui_full_redraw();
-        CHECK(LUM(8, 100) < 200, "no fix yet: the panorama");
+        CHECK(LUM(54, 110) < 200, "no fix yet: the panorama");
         ui_geo_set(-37.81234, 144.96321); ui_draw(); ppm("sonde_qr");
-        /* version 2 (25 modules) at 5 px, 4-module quiet zone from x 6 */
-        CHECK(LUM(8, 100) > 200 && LUM(8, 240) > 200, "quiet zone white");
-        CHECK(LUM(28, 115) < 50 && LUM(28 + 37, 115 + 37) > 200 && LUM(28 + 12, 115 + 12) < 50, "top-left finder");
+        CHECK(LUM(54, 110) > 200 && LUM(54, 290) > 200, "quiet zone white");
+        CHECK(LUM(QX + 3, QY + 3) < 50 && LUM(QX + 45, QY + 45) > 200 && LUM(QX + 15, QY + 15) < 50, "top-left finder");
         static uint8_t before[LCD_H][LCD_W][3];
         memcpy(before, fb, sizeof fb);
         ui_geo_set(-37.81234, 144.96321); ui_draw();
         CHECK(!memcmp(before, fb, sizeof fb), "same position: nothing redrawn");
         ui_geo_set(-37.81300, 144.96400); ui_draw();
         int diff = 0;
-        for (int y = 0; y < LCD_H; ++y) for (int x = 0; x < 175; ++x) diff += memcmp(before[y][x], fb[y][x], 3) != 0;
+        for (int y = 0; y < LCD_H; ++y) for (int x = 48; x < 280; ++x) diff += memcmp(before[y][x], fb[y][x], 3) != 0;
         CHECK(diff > 100, "new position: the QR code changes (%d px)", diff);
-        CHECK(LUM(8, 100) > 200, "still the QR layout");
+        CHECK(LUM(54, 110) > 200, "still the QR layout");
         ui_geo_set(0, 0); ui_draw();
-        CHECK(LUM(28, 115) < 50, "0,0 ignored");
+        CHECK(LUM(QX + 3, QY + 3) < 50, "0,0 ignored");
         S.decoder = DEC_HORUS; ui_draw();
-        CHECK(LUM(8, 100) < 200, "another decoder: the panorama again");
+        CHECK(LUM(54, 110) < 200, "another decoder: the panorama again");
         ui_geo_set(-34.72076, 138.69279); ui_draw(); ppm("horus_qr");
-        CHECK(LUM(8, 100) > 200, "HORUS with a fix: QR");
+        CHECK(LUM(54, 110) > 200, "HORUS with a fix: QR");
         ui_geo_clear(); ui_draw();
-        CHECK(LUM(8, 100) < 200, "cleared: the panorama");
+        CHECK(LUM(54, 110) < 200, "cleared: the panorama");
         S.decoder = DEC_OFF; ui_clear_decodes(); ui_full_redraw();
         #undef LUM
     }
-    {   /* WSPR/FT8/FT4: the audio scope first; a long press there shows a Pacific-centred
-         * world map of the spots, a tap on it zooms in and out, a long press goes back */
+    {   /* WSPR/FT8/FT4: the audio scope first; MAP on the info strip (or a long press on the
+         * scope) shows a Pacific-centred world map of the spots, a tap on it zooms in and
+         * out, SCOPE (or a long press) goes back */
         #define IS(x, y, c) (fb[y][x][0] == ((wm_color(c) >> 16) & 255) && fb[y][x][1] == ((wm_color(c) >> 8) & 255) && fb[y][x][2] == (wm_color(c) & 255))
-        const int MY = 70 + 18;                          /* map top; 162 rows of map, then the strip */
+        const int MX0 = 48, MY = 64 + 16, MW = 380, MH = 240;      /* the map's place */
+        #define AT(lat, lon, c) at_(lat, lon, c, MX0, MY, MW, MH)
         snprintf(S.qth, sizeof S.qth, "QF22"); snprintf(S.mycall, sizeof S.mycall, "VK3ABC");
         S.decoder = DEC_WSPR; S.freq_hz = 14095600; S.mode = DM_USB;
         int64_t t = ST.utc_ms;
@@ -497,37 +550,80 @@ int main(void)
         ui_wspr_spot("ZL2AAA RE78 30", -10, t);
         ui_wspr_spot("VK2XYZ QF56 30", -5, t);
         ui_full_redraw(); ui_draw();
-        CHECK(!IS(193, MY + 136, WMC_HOME), "WSPR starts on the scope, not the map");
+        int hx, hy; wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;   /* QF22's centre */
+        CHECK(!IS(hx, hy, WMC_HOME), "WSPR starts on the scope, not the map");
         holdxy_ms(240, MY + 30, 1000); ppm("wspr_map");
-        CHECK(IS(193, MY + 136, WMC_HOME), "a long press on the scope shows the map");
+        CHECK(IS(hx, hy, WMC_HOME), "a long press on the scope shows the map");
         CHECK(wm_spots() == 6, "6 spots placed (%d)", wm_spots());
-        /* x = lon (0..360 east) * 480/360, y = (80 - lat) * 162/140, points clear of grid labels */
-        CHECK(IS(193, MY + 136, WMC_HOME), "home QF22 marked");
-        CHECK(IS(313, MY + 110, WMC_SEA), "Pacific (-15, -125) is sea");
-        CHECK(IS(177, MY + 121, WMC_LAND), "Australia (-25, 133) is land");
-        CHECK(IS(24, MY + 67, WMC_LAND), "Sahara (22, 18) is land");
-        CHECK(IS(474, MY + 32, WMC_LAND), "Britain (52.5, -4.5), at the right edge, is land");
+        CHECK(AT(-15, -125, WMC_SEA), "Pacific (-15, -125) is sea");
+        CHECK(AT(-27, 125, WMC_LAND) || AT(-23, 138, WMC_LAND), "Australia is land");
+        CHECK(AT(22, 18, WMC_LAND), "Sahara (22, 18) is land");
         int paths = 0, widest = 0;
-        for (int y = MY; y < MY + 162; ++y) {
+        for (int y = MY; y < MY + MH - 14; ++y) {
             int n = 0;
-            for (int x = 0; x < 480; ++x) n += IS(x, y, WMC_PATH);
+            for (int x = MX0; x < MX0 + MW; ++x) n += IS(x, y, WMC_PATH);
             paths += n; if (n > widest) widest = n;
         }
-        CHECK(paths > 300 && widest < 120, "great-circle paths drawn (%d px), none across the map (widest row %d)", paths, widest);
+        CHECK(paths > 250 && widest < 100, "great-circle paths drawn (%d px), none across the map (widest row %d)", paths, widest);
         uint32_t f0 = S.freq_hz;
-        tapxy(205, MY + 133); ppm("wspr_zoom");
+        tapxy(hx + 6, hy - 2); ppm("wspr_zoom");
         CHECK(S.freq_hz == f0, "a tap on the map does not tune");
         CHECK(wm_zoomed() && !strcmp(wm_field(), "QF"), "a tap on QF zooms to it (%s)", wm_field());
-        /* field QF: lon 140..160 (24 px/deg), lat -40..-30 (16.2 px/deg) */
-        CHECK(IS(120, MY + 121, WMC_HOME), "home in the zoomed field");
-        CHECK(IS(276, MY + 160, WMC_SEA), "Tasman Sea (-39.9, 151.5) is sea");
-        int txt = 0;
-        for (int y = MY + 50; y < MY + 75; ++y) for (int x = 270; x < 340; ++x) txt += IS(x, y, WMC_TEXT);
-        CHECK(txt > 40, "VK2XYZ's call sign beside its dot (%d px)", txt);
-        tapxy(205, MY + 133);
+        wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;
+        CHECK(IS(hx, hy, WMC_HOME), "home in the zoomed field");
+        tapxy(200, MY + 100);
         CHECK(!wm_zoomed(), "a second tap: the world again");
+        wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;
+        tapxy(320, 72); CHECK(!IS(hx, hy, WMC_HOME), "SCOPE on the info strip: the scope again");
+        tapxy(330, 72); CHECK(IS(hx, hy, WMC_HOME), "MAP on the info strip: the map");
+        {   /* AZIMUTH: an azimuthal equidistant map around home (QF22), large: a title line
+             * (decoder, orange frequency, SCOPE / MAP) above a 284 px map, a panel at its right */
+            const int AX0 = 52, AY = 34, AS = 284;                   /* the map's place */
+            tapxy(400, 72); ppm("wspr_azimuth");
+            CHECK(wm_azimuth(), "AZIMUTH on the info strip: the azimuth view");
+            const int ACX = AX0 + AS / 2, ACY = AY + AS / 2;
+            CHECK(IS(ACX, ACY, WMC_HOME), "home in the centre");
+            int ax, ay;
+            CHECK(wm_az_project(-25, 133, AS, AS, &ax, &ay) && IS(AX0 + ax, AY + ay, WMC_LAND), "central Australia is land");
+            CHECK(wm_az_project(-40, -150, AS, AS, &ax, &ay) && IS(AX0 + ax, AY + ay, WMC_SEA), "the South Pacific is sea");
+            CHECK(wm_az_project(42.5, -71.0, AS, AS, &ax, &ay) && ax > AS / 2, "Boston (beam ~70 deg, long path side) is right of centre");
+            /* the disc fills the map: its rim 2 px inside the square */
+            CHECK(IS(ACX, AY + 2, WMC_RING) && IS(ACX, AY + AS - 3, WMC_RING), "the disc is %d px across", AS - 4);
+            /* the antipode is the rim: K1ABC FN42 (17,000 km) near it, JA1XYZ PM95 (8,000 km) about mid-way */
+            int jx, jy; wm_az_project(35.5, 139.0, AS, AS, &jx, &jy);
+            float rj = hypotf(jx + 0.5f - AS / 2.0f, jy + 0.5f - AS / 2.0f), R = AS / 2.0f - 2;
+            CHECK(fabsf(rj / R - 8100.0f / 20015.0f) < 0.05f, "Tokyo at its distance (r %.0f of %.0f)", rj, R);
+            CHECK(IS(AX0 + jx, AY + jy, WMC_SPOT), "JA1XYZ's dot");
+            int paths = 0;
+            for (int y = AY; y < AY + AS; ++y) for (int x = AX0; x < AX0 + AS; ++x) paths += IS(x, y, WMC_PATH);
+            CHECK(paths > 150, "straight paths from home (%d px)", paths);
+            /* the title line: the frequency's MHz and kHz digits orange */
+            int orange = 0;
+            for (int y = 0; y < AY; ++y) for (int x = 48; x < 330; ++x) orange += fb[y][x][0] > 240 && fb[y][x][1] > 140 && fb[y][x][1] < 160 && fb[y][x][2] < 60;
+            CHECK(orange > 40, "the title's frequency is orange (%d px)", orange);
+            uint32_t f0 = S.freq_hz;
+            tapxy(AX0 + jx + 2, AY + jy - 1);
+            CHECK(!strcmp(wm_selected(), "JA1XYZ") && S.freq_hz == f0, "a tap selects JA1XYZ ('%s'), no retune", wm_selected());
+            ui_draw(); ppm("wspr_azimuth_sel");
+            CHECK(IS(AX0 + jx, AY + jy, WMC_SEL), "the selected spot marked");
+            wm_sel_t si;
+            CHECK(wm_sel_info(&si) && !strcmp(si.call, "JA1XYZ") && fabsf(si.km - 8100) < 300 && si.bearing > 340, "its panel: %s %.0f km %.0f deg", si.call, si.km, si.bearing);
+            tapxy(AX0 + 6, AY + 6);
+            CHECK(!wm_selected()[0], "a tap away from the spots clears it");
+            tapxy(410, 14); CHECK(!wm_azimuth() && IS(hx, hy, WMC_HOME), "MAP from the azimuth view's title line (%d)", wm_azimuth());
+            tapxy(400, 72); CHECK(wm_azimuth(), "AZIMUTH again");
+            tapxy(120, 14); CHECK(ui_in_menu(), "the title's frequency: the keypad");
+            { int k[] = { 0, 4, 12, 13, 10, 5, 6, 3 }; for (unsigned i = 0; i < sizeof k / sizeof k[0]; ++i) KEY(k[i]); }   /* 14.0956 MHz */
+            CHECK(!ui_in_menu() && S.freq_hz == f0 && wm_azimuth(), "keypad: back to the azimuth view (%lu)", (unsigned long)S.freq_hz);
+            char keep[sizeof S.qth]; memcpy(keep, S.qth, sizeof keep);
+            S.qth[0] = 0; ui_full_redraw(); ppm("wspr_azimuth_nohome");
+            CHECK(!IS(ACX, ACY, WMC_HOME), "no locator: no azimuth map");
+            memcpy(S.qth, keep, sizeof keep); ui_full_redraw();
+            tapxy(340, 14); CHECK(!wm_azimuth(), "SCOPE from the azimuth view's title line");
+            tapxy(330, 72);
+        }
         holdxy_ms(205, MY + 133, 1000);
-        CHECK(!IS(193, MY + 136, WMC_HOME), "a long press on the map: the scope again");
+        CHECK(!IS(hx, hy, WMC_HOME), "a long press on the map: the scope again");
         /* FT8: a new decoder starts on the scope with no spots; messages with a locator place
          * their sender, RR73 is not a square */
         S.decoder = DEC_FT8; ui_draw();
@@ -540,9 +636,45 @@ int main(void)
         ui_ft8_spot("VK2XYZ G4ABC -05", -8, t);     /* G4ABC has no locator yet: not placed */
         CHECK(wm_spots() == 3, "FT8: K1ABC, W9XYZ, JA1XYZ placed (%d)", wm_spots());
         holdxy_ms(240, MY + 30, 1000); ppm("ft8_map");
-        CHECK(IS(193, MY + 136, WMC_HOME), "FT8: a long press on the scope shows the map");
+        CHECK(IS(hx, hy, WMC_HOME), "FT8: a long press on the scope shows the map");
+        /* many spots: the newest 64 drawn, 1024 kept (the oldest goes) */
+        S.qth[0] = 0; ui_draw();                           /* no home: no paths over the dots */
+        char m[40], call[12];
+        #define CALL(i) snprintf(call, sizeof call, "W%d%c%c%c", (i) % 10, 'A' + (i) / 10 % 26, 'A' + (i) / 260 % 26, 'A' + (i) / 6760 % 26)
+        ui_clear_decodes(); wm_clear();
+        for (int i = 0; i < 70; ++i) {                     /* 70 fields, one spot each, newer and newer */
+            CALL(i);
+            snprintf(m, sizeof m, "CQ %s %c%c55", call, 'A' + i % 18, 'D' + i / 18 * 3);
+            ui_ft8_spot(m, -10, t + i * 1000);
+        }
+        CHECK(wm_spots() == 70, "70 spots kept (%d)", wm_spots());
+        ui_full_redraw(); ppm("ft8_map_70");
+        CHECK(wm_shown() == WM_MAP_SPOTS, "the newest %d drawn (%d)", WM_MAP_SPOTS, wm_shown());
+        #define SQLAT(i) (-90 + ('D' + (i) / 18 * 3 - 'A') * 10 + 5.5)
+        #define SQLON(i) (-180 + ((i) % 18) * 20 + 11.0)
+        int old_drawn = 0, new_drawn = 0;
+        for (int i = 0; i < 6; ++i) old_drawn += at_(SQLAT(i), SQLON(i), WMC_SPOT, MX0, MY, MW, MH);
+        for (int i = 64; i < 70; ++i) new_drawn += at_(SQLAT(i), SQLON(i), WMC_SPOT, MX0, MY, MW, MH);
+        CHECK(old_drawn == 0 && new_drawn == 6, "the 6 oldest not drawn (%d), the 6 newest drawn (%d)", old_drawn, new_drawn);
+        for (int i = 70; i < 1100; ++i) {                  /* 1100 calls: the store keeps 1024 */
+            CALL(i);
+            snprintf(m, sizeof m, "CQ %s %c%c55", call, 'A' + i % 18, 'D' + i % 4 * 3);
+            ui_ft8_spot(m, -10, t + i * 1000);
+        }
+        CHECK(wm_spots() == WM_MAX_SPOTS, "1100 calls: %d kept (%d)", WM_MAX_SPOTS, wm_spots());
+        CALL(1099); snprintf(m, sizeof m, "CQ %s RR73", call);
+        CALL(0); snprintf(m, sizeof m, "%s W9XYZ -05", call);   /* the oldest call is gone: not refreshed */
+        ui_ft8_spot(m, -10, t + 2000000);
+        CHECK(wm_spots() == WM_MAX_SPOTS, "a dropped call is not placed again without a locator");
+        ui_full_redraw(); CHECK(wm_shown() == WM_MAP_SPOTS, "still %d drawn", WM_MAP_SPOTS);
+        ui_spot_store(false); CHECK(!wm_is_open() && wm_spots() == 0, "store closed: no spots");
+        ui_spot_store(true); CHECK(wm_is_open(), "store open again");
+        #undef CALL
+        #undef SQLAT
+        #undef SQLON
         S.decoder = DEC_OFF; ui_full_redraw();
         #undef IS
+        #undef AT
     }
     printf(fails ? "ui: FAILED\n" : "ui: OK (host/ui_*.ppm)\n");
     return fails;

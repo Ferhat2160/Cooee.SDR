@@ -118,7 +118,7 @@ int main(void)
         float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, 1, 0.0f, col);
         spec_push(&sp, col);
     }
-    sp.marker_x = 240 + (int)lroundf(12000 / spec_fft_hz_per_col(1));
+    sp.marker_x = SPEC_COLS / 2 + (int)lroundf(12000 / spec_fft_hz_per_col(1));
     pixels_written = 0;
     screen_spectrum(&sp);
     int spec_px = pixels_written;
@@ -126,14 +126,15 @@ int main(void)
     screen_decode("123000 -17 +0.3 1500 ~ W9XYZ K1ABC -11");
     screen_decode("123000  -6 +0.1  600 ~ K1ABC W9XYZ RR73");
     write_ppm("bench_screen.ppm");
-    printf("%s spectrum+waterfall = %d pixels (480x180 expected)\n", spec_px == 480 * 180 ? "OK  " : "FAIL", spec_px);
-    fails += spec_px != 480 * 180;
-    /* the strong -30 kHz carrier must show as the tallest column near x = 240 - 90 */
-    int best = 0; for (int i = 1; i < 480; ++i) if (sp.avg_db[i] > sp.avg_db[best]) best = i;
-    printf("%s strongest spectrum column x=%d (expect ~150 for -30 kHz)\n", abs(best - 150) <= 1 ? "OK  " : "FAIL", best);
-    fails += abs(best - 150) > 1;
+    printf("%s spectrum+waterfall = %d pixels (%dx180 expected)\n", spec_px == SPEC_W * 180 ? "OK  " : "FAIL", spec_px, SPEC_W);
+    fails += spec_px != SPEC_W * 180;
+    /* the strong -30 kHz carrier must show as the tallest column, 30 kHz left of the centre */
+    int best = 0; for (int i = 1; i < SPEC_COLS; ++i) if (sp.avg_db[i] > sp.avg_db[best]) best = i;
+    int want_c = SPEC_COLS / 2 - (int)lroundf(30000.0f / spec_fft_hz_per_col(1));
+    printf("%s strongest spectrum column x=%d (expect ~%d for -30 kHz)\n", abs(best - want_c) <= 1 ? "OK  " : "FAIL", best, want_c);
+    fails += abs(best - want_c) > 1;
 
-    /* zoom: a +15 kHz tone must sit at 240 + 15000/(333/zoom) columns */
+    /* zoom: a +15 kHz tone must sit at centre + 15000/(hz per column) columns */
     for (int z = 1; z <= 4; z *= 2) {
         for (int k = 0; k < SPEC_FFT_N; ++k) {
             double ph = 2 * M_PI * 15000.0 * k / 160000.0;
@@ -141,7 +142,7 @@ int main(void)
         }
         float col[SPEC_COLS]; spec_fft_columns(iq, 0, 0, z, 0.0f, col);
         int bx = 0; for (int i = 1; i < SPEC_COLS; ++i) if (col[i] > col[bx]) bx = i;
-        int want = 240 + (int)lroundf(15000.0f / spec_fft_hz_per_col(z));
+        int want = SPEC_COLS / 2 + (int)lroundf(15000.0f / spec_fft_hz_per_col(z));
         printf("%s zoom x%d: +15 kHz tone at column %d (expect %d), peak %.1f dBFS\n", abs(bx - want) <= 1 ? "OK  " : "FAIL", z, bx, want, col[bx]);
         fails += abs(bx - want) > 1;
         /* centred on the dial (12 kHz above the LO, as the firmware tunes): the tone at
@@ -150,9 +151,9 @@ int main(void)
         int cx = 0; for (int i = 1; i < SPEC_COLS; ++i) if (cc[i] > cc[cx]) cx = i;
         int nodata = 0; for (int i = 0; i < SPEC_COLS; ++i) nodata += cc[i] == SPEC_NO_DATA_DB;
         int want_nd = z == 1 ? (int)lroundf(15000.0f / spec_fft_hz_per_col(1)) : 0;   /* x1: the far edge is past +80 kHz */
-        bool ok = abs(cx - 240) <= 1 && abs(nodata - want_nd) <= 1;
-        printf("%s zoom x%d centred on +15 kHz: tone at column %d (expect 240), %d no-data columns (expect %d)\n",
-               ok ? "OK  " : "FAIL", z, cx, nodata, want_nd);
+        bool ok = abs(cx - SPEC_COLS / 2) <= 1 && abs(nodata - want_nd) <= 1;
+        printf("%s zoom x%d centred on +15 kHz: tone at column %d (expect %d), %d no-data columns (expect %d)\n",
+               ok ? "OK  " : "FAIL", z, cx, SPEC_COLS / 2, nodata, want_nd);
         fails += !ok;
     }
     {   /* DC reject: a low-frequency noise hump at the LO (as measured: ~15 dB at 0 Hz,
@@ -178,13 +179,14 @@ int main(void)
             }
         }
         spec_fft_dc_reject(1);
+        const int MID = SPEC_COLS / 2;
         float hz = spec_fft_hz_per_col(4), fl[SPEC_COLS]; int nf = 0;
-        for (int c = 0; c < SPEC_COLS; ++c) if (abs(c - 240) > 60) fl[nf++] = cols[0][c];
+        for (int c = 0; c < SPEC_COLS; ++c) if (abs(c - MID) > 60) fl[nf++] = cols[0][c];
         for (int i = 1; i < nf; ++i) for (int j = i; j > 0 && fl[j - 1] > fl[j]; --j) { float t = fl[j]; fl[j] = fl[j - 1]; fl[j - 1] = t; }
         float floor_db = fl[nf / 2];
-        int tc = 240 + (int)lroundf(700.0f / hz);
-        float worst = -99, raw0 = cols[1][240] - floor_db;
-        for (int c = 240 - (int)(2500 / hz); c <= 240 + (int)(2500 / hz); ++c)
+        int tc = MID + (int)lroundf(700.0f / hz);
+        float worst = -99, raw0 = cols[1][MID] - floor_db;
+        for (int c = MID - (int)(2500 / hz); c <= MID + (int)(2500 / hz); ++c)
             if (abs(c - tc) > 3 && cols[0][c] - floor_db > worst) worst = cols[0][c] - floor_db;
         float tone = cols[0][tc] - floor_db;
         float tone_raw = cols[1][tc] - floor_db;
@@ -192,10 +194,10 @@ int main(void)
         printf("%s DC reject: hump at the LO %.1f dB over the floor raw, highest within 2.5 kHz %.1f dB with reject, "
                "tone at +700 Hz %.1f dB (raw %.1f)\n", dc_ok ? "OK  " : "FAIL", raw0, worst, tone, tone_raw);
         fails += !dc_ok;
-        if (getenv("DCDBG")) for (int c = 200; c <= 280; c += 2) printf("  col %d (%+.0f Hz): raw %.1f rej %.1f\n", c, (c - 240) * hz, cols[1][c] - floor_db, cols[0][c] - floor_db);
+        if (getenv("DCDBG")) for (int c = MID - 40; c <= MID + 40; c += 2) printf("  col %d (%+.0f Hz): raw %.1f rej %.1f\n", c, (c - MID) * hz, cols[1][c] - floor_db, cols[0][c] - floor_db);
     }
     {   /* audio scope (FT8/FT4): tones at 1000 Hz (-20 dBFS) and 1506.25 Hz (-40 dBFS) in a
-         * ring that wraps, a 5 kHz tone that must not alias in; columns are 6.25 Hz */
+         * ring that wraps, a 5 kHz tone that must not alias in; columns are 3000/SPEC_COLS Hz */
         static float ring[8192];
         const uint32_t start = 8192 - 1000;                 /* wraps past the end */
         for (uint32_t i = 0; i < SPEC_AUD_N; ++i) {
@@ -205,9 +207,11 @@ int main(void)
         }
         float ac[SPEC_COLS]; spec_fft_audio_columns(ring, 8192, start, 16000.0f, ac);
         int a1 = 0; for (int i = 1; i < SPEC_COLS; ++i) if (ac[i] > ac[a1]) a1 = i;
-        int a2 = 200; for (int i = 200; i < 300; ++i) if (ac[i] > ac[a2]) a2 = i;
-        float far = -200; for (int i = 0; i < SPEC_COLS; ++i) if (abs(i - 160) > 4 && abs(i - 241) > 4 && ac[i] > far) far = ac[i];
-        bool ok = a1 == 160 && fabsf(ac[a1] + 20.0f) < 1.5f && a2 == 241 && fabsf(ac[a2] + 40.0f) < 1.5f && far < -90.0f;
+        const float chz = SPEC_AUD_SPAN_HZ / SPEC_COLS;
+        const int w1 = (int)(1000.0f / chz), w2 = (int)(1506.25f / chz);
+        int a2 = w1 + 20; for (int i = w1 + 20; i < SPEC_COLS; ++i) if (ac[i] > ac[a2]) a2 = i;
+        float far = -200; for (int i = 0; i < SPEC_COLS; ++i) if (abs(i - w1) > 4 && abs(i - w2) > 4 && ac[i] > far) far = ac[i];
+        bool ok = abs(a1 - w1) <= 1 && fabsf(ac[a1] + 20.0f) < 1.5f && abs(a2 - w2) <= 1 && fabsf(ac[a2] + 40.0f) < 1.5f && far < -90.0f;
         printf("%s audio scope: 1000 Hz at column %d (%.1f dBFS), 1506 Hz at %d (%.1f dBFS), elsewhere at most %.1f dBFS\n",
                ok ? "OK  " : "FAIL", a1, ac[a1], a2, ac[a2], far);
         fails += !ok;

@@ -31,8 +31,8 @@ void spec_push(spec_t *s, const float *col_db)
 static int s_pal_id;
 /* Waterfall palettes (VISUAL > FFT color), weakest to strongest, as colour stops
  * spaced evenly and interpolated linearly:
- *   0 Rainbow: black -> blue -> cyan -> yellow -> red -> white (the original)
- *   1 Turbo, 2 Inferno, 3 Magma: every 16th entry of matplotlib's 256-entry maps
+ *   0 Inferno, 1 Turbo, 3 Magma: every 16th entry of matplotlib's 256-entry maps
+ *   2 Rainbow: black -> blue -> cyan -> yellow -> red -> white (the first palette)
  *   4 Okabe-Ito: the colour-blind-safe set (Okabe & Ito 2008), ordered dark to light
  *     from black: blue, sky blue, bluish green, yellow, orange, vermillion */
 static const uint8_t PAL_RAINBOW[][3] = { {0,0,0}, {0,0,200}, {0,200,220}, {240,230,0}, {240,30,0}, {255,255,255} };
@@ -42,7 +42,7 @@ static const uint8_t PAL_MAGMA[][3]   = { {0,0,4}, {10,8,34}, {29,17,71}, {54,16
 static const uint8_t PAL_OKABE[][3]   = { {0,0,0}, {0,114,178}, {86,180,233}, {0,158,115}, {240,228,66}, {230,159,0}, {213,94,0} };
 #define PAL(p) { p, (int)(sizeof p / sizeof p[0]) }
 static const struct { const uint8_t (*k)[3]; int n; } PALS[SPEC_NPAL] = {
-    PAL(PAL_RAINBOW), PAL(PAL_TURBO), PAL(PAL_INFERNO), PAL(PAL_MAGMA), PAL(PAL_OKABE),
+    PAL(PAL_INFERNO), PAL(PAL_TURBO), PAL(PAL_RAINBOW), PAL(PAL_MAGMA), PAL(PAL_OKABE),
 };
 
 gfx_color_t spec_palette(uint8_t v)
@@ -65,11 +65,11 @@ static void row_trace(int row, uint8_t *p, int w, void *vctx)
     const int from_bottom = t->h - 1 - row;
     const int grid = (row % (t->h / 4) == 0);
     for (int x = 0; x < w; ++x, p += 3) {
-        gfx_color_t c = RGB(0, 0, 24);
-        if (grid || x % 60 == 0) c = RGB(24, 32, 64);
-        if (x >= t->s->band_x0 && x <= t->s->band_x1) c = RGB(20, 70, 100);
-        if (from_bottom <= t->top[x]) c = (from_bottom == t->top[x]) ? RGB(255, 255, 160) : RGB(30, 90, 160);
-        if (x == t->s->marker_x) c = RGB(255, 40, 40);
+        gfx_color_t c = RGB(12, 18, 26);                           /* the Cooee look (ui/ui.c) */
+        if (grid || x % 76 == 0) c = RGB(24, 33, 43);
+        if (x >= t->s->band_x0 && x <= t->s->band_x1) c = RGB(16, 38, 44);
+        if (from_bottom <= t->top[x]) c = (from_bottom == t->top[x]) ? RGB(226, 234, 240) : RGB(34, 58, 70);
+        if (x == t->s->marker_x) c = RGB(53, 214, 192);
         gfx_put(p, c);
     }
 }

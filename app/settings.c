@@ -18,6 +18,12 @@ uint32_t settings_crc32(const void *p, uint32_t n)
     return ~c;
 }
 
+mem_cell_t *settings_mem(settings_t *s, unsigned i)
+{
+    return i < SET_NMEM_A ? &s->mem[i] : i < SET_NMEM ? &s->mem_b[i - SET_NMEM_A] : NULL;
+}
+const mem_cell_t *settings_mem_c(const settings_t *s, unsigned i) { return settings_mem((settings_t *)s, i); }
+
 void settings_defaults(settings_t *s)
 {
     memset(s, 0, sizeof *s);
@@ -60,7 +66,7 @@ int settings_mem_page(settings_t *s, unsigned first, int dec)
     if (n > (int)(SET_NMEM - first)) n = (int)(SET_NMEM - first);
     if (n > 10) n = 10;
     for (int i = 0; i < n; ++i) {
-        mem_cell_t *c = &s->mem[first + i];
+        mem_cell_t *c = settings_mem(s, first + i);
         c->used = 1; c->freq_hz = hz[i]; c->mode = DM_USB;
         c->bw_lo = s->bw_lo[DM_USB]; c->bw_hi = s->bw_hi[DM_USB];
     }
@@ -120,15 +126,15 @@ void settings_sanitize(settings_t *s)
     if (s->decoder >= DEC_COUNT) s->decoder = DEC_OFF;
     if (s->sonde_type >= SONDE_COUNT) s->sonde_type = SONDE_RS41;
     if (s->haptic >= HAPTIC_COUNT) s->haptic = HAPTIC_OFF;
-    if (s->cw_deep > 1) s->cw_deep = 0;
-    if (s->rtty_deep > 1) s->rtty_deep = 0;
+    if (s->cw_deep > 1 || !COOEE_NN) s->cw_deep = 0;       /* not in this build (make NN=1) */
+    if (s->rtty_deep > 1 || !COOEE_NN) s->rtty_deep = 0;
     if (s->dc_show > 1) s->dc_show = 0;
     CLAMP(s->min_snr, -30, 30);
     CLAMP(s->rtty_baud_i, 0, 3); CLAMP(s->rtty_shift_i, 0, 5); CLAMP(s->rtty_rev, 0, 2);
     s->mycall[sizeof s->mycall - 1] = 0;
     s->qth[sizeof s->qth - 1] = 0;
     for (unsigned i = 0; i < SET_NMEM; ++i) {
-        mem_cell_t *c = &s->mem[i];
+        mem_cell_t *c = settings_mem(s, i);
         c->used &= 1;
         if (!c->used) { memset(c, 0, sizeof *c); continue; }
         if (c->mode >= DM_COUNT) c->mode = DM_AM;
@@ -182,11 +188,14 @@ set_load_t settings_load(settings_t *s, set_read_fn rd)
         if (*bc_lo == 0 && *bc_hi == 4500) { *bc_lo = AM_BC_LO; *bc_hi = AM_BC_HI; }
         if (*ham_lo == 0 && *ham_hi == 4500) { *ham_lo = AM_HAM_LO; *ham_hi = AM_HAM_HI; }
         for (unsigned i = 0; i < SET_NMEM; ++i) {
-            mem_cell_t *c = &tmp.mem[i];
+            mem_cell_t *c = settings_mem(&tmp, i);
             if (c->used && c->mode == DM_AM && c->bw_lo == 0 && c->bw_hi == 4500) { c->bw_lo = AM_BC_LO; c->bw_hi = AM_BC_HI; }
         }
         tmp.am_fixed = 1;
     }
+    /* a record from before 64 memories: the 14 new cells start empty (the defaults
+     * would put a second WEFAX list there; its own lists are in cells 30..49) */
+    if (h.len <= offsetof(settings_t, mem_b)) memset(tmp.mem_b, 0, sizeof tmp.mem_b);
     *s = tmp;
     settings_sanitize(s);
     return SET_LOADED;

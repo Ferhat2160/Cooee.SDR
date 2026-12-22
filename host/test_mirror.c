@@ -154,11 +154,11 @@ int main(void)
     settings_defaults(&S);
     S.freq_hz = 7074000; S.mode = DM_USB; S.decoder = DEC_FT8;
     ST.smeter_dbm = -90; ST.snr_db = 12; ST.utc_ms = (4 * 3600 + 15 * 60 + 9) * 1000LL; ST.sync_state = 2;
-    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.centre_hz = 7074000; ST.hz_per_col = 160000.0f / 480;
+    ST.batt_pct = 70; ST.agc_gain_db = 20; ST.centre_hz = 7074000; ST.hz_per_col = 160000.0f / SPEC_W;
     ST.now_ms = 1000;
     spec_init(&SP);
     push_rows(140, 0);
-    SP.marker_x = 240; SP.band_x0 = 240; SP.band_x1 = 258;
+    SP.marker_x = SPEC_W / 2; SP.band_x0 = SPEC_W / 2; SP.band_x1 = SPEC_W / 2 + 18;
     mirror_init(ring, sizeof ring, &s_port);
     ui_init(&S, &ST, &SP);
     ui_decode_line("041500 -12 +0.1 1234 ~ CQ VK3TR QF22");
@@ -185,17 +185,17 @@ int main(void)
     push_rows(3, 77); ui_spectrum_updated(); loop_draw(); compare("3 rows in one update");
 
     /* ---- menus, keypad, tune, palette, zoom */
-    tap(40, 290); loop_draw(); compare("HARD menu");
-    tap(40, 290); loop_draw(); compare("HARD closed");
+    tap(24, 293); loop_draw(); compare("MENU screen");
+    tap(24, 293); loop_draw(); compare("MENU closed");
     push_rows(1, 5); ui_spectrum_updated(); loop_draw(); compare("spectrum after the menu (no stale scroll)");
-    tap(200, 290); loop_draw(); compare("VISUAL menu");
-    tap(200, 290); loop_draw();
+    tap(24, 240); loop_draw(); compare("DSP screen");
+    tap(24, 240); loop_draw();
     SP.pal_id = 2; push_rows(1, 6); ui_spectrum_updated(); loop_draw(); compare("palette change");
-    tap(350, 40); loop_draw(); compare("keypad");
+    tap(120, 20); loop_draw(); compare("keypad");
     ui_knob_button(1, UIB_SHORT); loop_draw(); compare("keypad closed");
     ui_encoders(5, -3); loop_draw(); compare("knobs");
-    tap(440, 290); loop_draw(); compare("BAND menu");
-    tap(440, 290); loop_draw();
+    tap(24, 26); loop_draw(); compare("BAND screen");
+    tap(24, 26); loop_draw();
     S.decoder = DEC_OFF; ui_full_redraw(); loop_draw(); compare("decoder off (taller waterfall)");
     push_rows(1, 9); ui_spectrum_updated(); loop_draw(); compare("taller waterfall scroll");
 
@@ -218,7 +218,7 @@ int main(void)
     /* ---- the PC stops reading: frames are dropped, then one resync catches up */
     s_drain = false;
     for (int i = 0; i < 40; ++i) { push_rows(1, 300 + i); ui_spectrum_updated(); ST.now_ms += 100; s_ms += 100; loop_draw(); }
-    tap(40, 290); loop_draw();
+    tap(24, 293); loop_draw();
     s_drain = true; drain();
     uint32_t bytes, resyncs, wait_ms; mirror_stats(&bytes, &resyncs, &wait_ms);
     CHECK(resyncs == 0, "no resync before the ring drains");
@@ -226,7 +226,7 @@ int main(void)
     mirror_stats(&bytes, &resyncs, &wait_ms);
     CHECK(resyncs == 1, "one resync after the loss (%u)", resyncs);
     compare("after loss + resync");
-    tap(40, 290); loop_draw(); compare("after resync, menu closed");
+    tap(24, 293); loop_draw(); compare("after resync, menu closed");
 
     /* ---- input frames from the PC */
     {
