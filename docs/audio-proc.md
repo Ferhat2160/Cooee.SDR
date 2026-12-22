@@ -1,4 +1,4 @@
-# Receiver audio processing (dsp/audio_proc, dsp/ap_nr, dsp/noise_blanker)
+# Receiver audio processing (dsp/audio_proc, dsp/ap_nr, dsp/ap_hamnoise, dsp/noise_blanker)
 
 Portable C, host-tested (`host/test_audio_proc`), compiled into the firmware but
 **not wired into `app/` yet**. Covers the stock AUDIO-menu features: AGC, noise
@@ -14,7 +14,7 @@ numbers below are our choices and are **unverified against the stock image**.
 SAI int16 IQ (160 kHz) -> nb_process_iq16 (in place) -> rx_process -> 16 kHz audio
   -> audio_proc_run(ap, audio, n, level_db):
        squelch detectors (on the raw audio)
-       -> NR (speech: spectral Wiener | CW: LMS line enhancer)
+       -> NR (Spectral: speech Wiener | CW LMS line enhancer;  Neural: HamNoise voice | CW model)
        -> AGC (look-ahead peak AGC, or MANUAL GAIN when OFF), limit at LIM
        -> EQ (WFM only: the caller sets AP_EQ_OFF in other modes)
        -> squelch gate (5 ms fade) -> clamp +-1
@@ -106,6 +106,39 @@ learned as noise. Decision-directed a priori SNR (alpha 0.98), Wiener gain
 0.99995. Output = prediction (the periodic part). Threshold has no effect
 (as stock). No added latency.
 
+### Neural (MENU > DSP > Noise > NR type: Neural)
+
+HamNoise v2 ([e04/HamNoise](https://github.com/e04/HamNoise) at 4efe0c5, MIT,
+`third_party/hamnoise`): per 144-sample hop at 9.6 kHz, a 256-point Hann STFT, log1p
+magnitudes -> layer norm -> (voice: 17-band encoder, SiLU) -> GRU 64 -> layer norm ->
+dense 64 (SiLU) -> dense 129 -> sigmoid x 1.2 = a gain per bin; overlap-add. Two models,
+picked like the spectral NR by the bandwidth: CW (`bw_hz <= 1000`) and voice. About
+50 k weights each, int8 with a scale per row (`tools/hamnoise_q8.py`, 103 KB for both;
+the float originals would be 385 KB). `dsp/ap_hamnoise.c` wraps it:
+
+- 16 -> 9.6 kHz and back: polyphase 3/5 and 5/3 with one 238-tap Kaiser (beta 6)
+  low-pass at 48 kHz, cut-off 4.2 kHz. Bypass (gains 1) gives the input back at 72 dB.
+- Level: the model is not gain-invariant, so a slow normaliser (power tau 1 s, gain
+  tau 50 ms) brings the audio to -46 dBFS RMS before it and undoes the same per-sample
+  gain after it. The host test gains most at a target of 0.01 or less and loses 2-6 dB
+  at 0.1-0.4.
+- NR level sets the model's share, the rest is the dry audio (delayed to match):
+  1 = 30 %, 5 = 61 %, 10 = 100 %.
+- Latency 559 samples (35 ms): one 240-sample block, the model's one hop, the two filters.
+- Stereo WFM: runs on the mid, the output is mono (as the CW NR).
+
+Host test (`test_audio_proc`, synthetic signals, waveform SNR against the clean signal):
+
+| Signal (noise 3 kHz wide) | in | out |
+|---|---|---|
+| keyed CW 700 Hz, CW model | -5 / 0 / +5 dB | +7.3 / +12.5 / +15.8 dB |
+| speech-like, voice model | 0 / 5 / 10 dB | 3.6 / 8.3 / 12.0 dB; noise between syllables -21 to -23 dB |
+| speech-like, spectral NR (Threshold 5), same measure | 0 / 5 / 10 dB | 0.5 / 4.8 / 9.9 dB |
+
+The int8 gains differ from the float model's by 0.0001 (CW) and 0.005 (voice) on
+average. Not yet heard on the radio. `make HN=0` leaves it out (538 KB instead of
+647 KB); `NN=1` does that by default, to stay under 1 MB.
+
 ## Squelch
 
 * Threshold squelch (SQL): `level_db` from the caller (same units as SQL
@@ -148,10 +181,16 @@ The stock curves are unknown (names only).
 | NB (per 160 kHz IQ frame) | ~35 cycles | ~1.2 % |
 | NR speech (per hop 128: 2 x real FFT 256 ~13k, bins ~11k, window/OLA ~3k) | ~210 cycles | ~0.7 % |
 | NR CW (LMS 64 taps, 3 MAC/tap) | ~450 cycles | ~1.5 % |
+| NR Neural (`make -C host hn_m7`: Unicorn instruction count, 26 M/s; int8 x int16 SMLAD 8 M, resampler dots 6 M, radix-2 FFTs 4 M) | ~1630 instructions | ~5.4 % at 1 IPC |
 | AGC | ~25 cycles | 0.1 % |
 | EQ (up to 5 sections) | ~40 cycles | 0.15 % |
 | Squelch detectors + gate | ~30 cycles | 0.1 % |
 
-Worst case (NB + CW NR + AGC + EQ + squelch) about 3 % on top of today's ~23 %.
-RAM: `audio_proc_t` ~15.6 KB (NR 15 KB of it: buffers + two FFT states),
+Worst case (NB + CW NR + AGC + EQ + squelch) about 3 % on top of today's ~23 %; the
+neural NR instead of the spectral one about 5 % more. It works in bursts: one 240-sample
+block per model hop, at most 0.39 M instructions in one I/Q interrupt (6.4 ms apart).
+The M7 output matches the host build's to 5e-6 (`hn_m7`, the bench output line).
+RAM: `audio_proc_t` 45.7 KB (host test): the spectral/LMS NR's buffers and two FFT
+states, and 26 KB for the neural NR (`ap_hn_t`: HamNoise stream 16 KB, resampler banks
+and buffers); in AXI SRAM on the radio,
 `nb_t` 368 B; no heap, small stack.

@@ -14,6 +14,10 @@
 #define SET_FRAM_SIZE   0x0400u
 #define SET_MAGIC       0x4D4C4831u          /* "MLH1" */
 #define SET_VERSION     1u
+enum { NR_TYPE_SPECTRAL = 0, NR_TYPE_NEURAL, NR_TYPE_COUNT };
+#ifndef COOEE_HN
+#define COOEE_HN 1                           /* 0: no neural NR in this build (make HN=0, NN=1) */
+#endif
 #define SET_NMEM        64u                  /* BAND memory cells: 4 pages of 16 (BAND > MEMORIES) */
 #define SET_NMEM_A      50u                  /* the first 50 in mem[] (the first records' layout), the rest in mem_b[] */
 #define SET_MEM_NAVTEX  32u                  /* page 3: NAVTEX / HF MSI (defaults) */
@@ -96,6 +100,7 @@ typedef struct {
     uint8_t  font;                 /* VISUAL "Font": GFX_FONT_* (0 Default, older records; 1 Cooee) */
     uint8_t  invert;               /* 1: the panel shows inverted colours (a long press on MENU toggles) */
     mem_cell_t mem_b[SET_NMEM - SET_NMEM_A];   /* BAND memories 51..64 (older records: unused) */
+    uint8_t  nr_type;              /* NR_TYPE_*: 0 Spectral (spectral / LMS, older records), 1 Neural (HamNoise) */
 } settings_t;
 
 /* BAND memory cell i (0..SET_NMEM-1), NULL past the end */

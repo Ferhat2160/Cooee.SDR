@@ -2,7 +2,8 @@
  *
  * Works on the 16 kHz real demodulator audio from rx_chain (float, full scale +-1):
  *
- *   audio --+-> NR (spectral Wiener for BW > 1 kHz, LMS line enhancer for BW <= 1 kHz)
+ *   audio --+-> NR (spectral Wiener for BW > 1 kHz, LMS line enhancer for BW <= 1 kHz;
+ *           |       or Neural: HamNoise CW / voice models, ap_hamnoise.h)
  *           |     -> AGC (look-ahead peak AGC, or manual gain when OFF) -> EQ -> squelch gate
  *           +-> squelch detectors (threshold on the caller's level, adaptive on the raw audio)
  *
@@ -21,6 +22,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "ap_hamnoise.h"
 
 #define AP_FS             16000     /* audio sample rate (Hz) */
 
@@ -164,7 +166,8 @@ void  ap_sq_gate(ap_sq_t *s, int open, float *x, size_t n);
 typedef struct {
     /* NR */
     int   nr_on;
-    int   nr_thresh;                /* 1..10 (speech NR only) */
+    int   nr_thresh;                /* 1..10 (speech NR; Neural: model share 30..100 %) */
+    int   nr_neural;                /* 1: the neural NR (ap_hamnoise) instead of spectral / LMS */
     float bw_hz;                    /* demod audio bandwidth: <= 1000 Hz selects the CW NR */
     /* AGC */
     ap_agc_mode_t agc_mode;
@@ -189,6 +192,7 @@ typedef struct {
     ap_sq_t  sq;
     ap_nr_kind_t nr_kind;
     int      nr_active;
+    ap_hn_t  hn;                    /* neural NR */
     int      open;                  /* combined gate state after the last block */
     /* stereo (WFM): side channel S = (L-R)/2 follows the mid channel's AGC gain,
      * look-ahead delay and squelch fade, with its own EQ state */

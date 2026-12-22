@@ -129,7 +129,17 @@ int main(void)
     NAV(5); CHECK(!ui_in_menu(), "MENU closes");
     NAV(3); CHECK(ui_in_menu(), "DSP opens"); ppm("dsp");
     CAT(1); ppm("dsp_noise");
-    { uint8_t nb = S.nb_on; ROWT(2); CHECK(S.nb_on == !nb, "Noise blanker switch"); ROWT(2); }
+    { uint8_t nb = S.nb_on; ROWT(3); CHECK(S.nb_on == !nb, "Noise blanker switch"); ROWT(3); }
+    {   /* NR type: a tap steps Spectral -> Neural -> Spectral; the volume knob too (wraps) */
+        uint8_t t0 = S.nr_type;
+        S.nr_type = NR_TYPE_SPECTRAL;
+        ROWT(1); CHECK(S.nr_type == NR_TYPE_NEURAL, "NR type: tap -> Neural (%d)", S.nr_type);
+        ppm("dsp_noise_neural");
+        ROWT(1); CHECK(S.nr_type == NR_TYPE_SPECTRAL, "NR type: tap -> Spectral (%d)", S.nr_type);
+        ui_encoders(0, 1); CHECK(S.nr_type == NR_TYPE_NEURAL, "NR type: knob -> Neural (%d)", S.nr_type);
+        ui_encoders(0, 1); CHECK(S.nr_type == NR_TYPE_SPECTRAL, "NR type: knob wraps to Spectral (%d)", S.nr_type);
+        S.nr_type = t0;
+    }
     NAV(3);
     {   /* FILTER: the knobs move the edges 50 Hz; a tap on the axis moves the nearer edge; presets */
         int m = S.mode; int16_t lo0 = S.bw_lo[m], hi0 = S.bw_hi[m];

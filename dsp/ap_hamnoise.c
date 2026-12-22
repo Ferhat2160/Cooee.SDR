@@ -1,0 +1,180 @@
+/* ap_hamnoise.c — neural noise reduction around HamNoise v2. See ap_hamnoise.h. */
+#include "ap_hamnoise.h"
+#include "ap_hamnoise_net.h"
+#include "denoise_audio.h"               /* STFT analysis / synthesis of HamNoise v2 */
+#include <math.h>
+#include <string.h>
+
+_Static_assert(AP_HN_HOP == DENOISE_HOP_LENGTH, "hop");
+_Static_assert(AP_HN_MDLY == DENOISE_HOP_LENGTH, "model delay");
+_Static_assert(AP_HN_BLK * 3 == AP_HN_HOP * 5, "16 kHz block = 9.6 kHz hop");
+_Static_assert(AP_HN_HD * 3 >= AP_HN_TAPS && AP_HN_HU * 5 >= AP_HN_TAPS, "polyphase history");
+_Static_assert(AP_HN_HD % 4 == 0 && AP_HN_HU % 4 == 0, "dot() takes multiples of 4");
+_Static_assert((AP_HN_BLK * 3 + (AP_HN_TAPS - 1) + AP_HN_MDLY * 5) == AP_HN_DELAY * 3, "whole delay");
+
+#define FS_LO        9600.0f
+#define LP_FC        4200.0f        /* prototype cut-off at 48 kHz */
+#define LP_BETA      6.0f           /* Kaiser window */
+#ifndef AP_HN_TARGET
+#define AP_HN_TARGET 0.005f         /* normalised RMS (-46 dBFS): host tests (test_audio_proc)
+                                     * gain most at <= 0.01 and lose 2-6 dB at 0.1..0.4 */
+#endif
+#define PW_TAU_S     1.0f           /* power smoother */
+#define G_TAU_S      0.05f          /* per-sample gain smoother */
+#define G_MIN        0.001f
+#define G_MAX        1000.0f
+
+static denoise_stream_t *ST(ap_hn_t *h) { return (denoise_stream_t *)(void *)h->stream; }
+
+static double bessel_i0(double x)
+{
+    double s = 1.0, t = 1.0;
+    for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); s += t; if (t < 1e-12 * s) break; }
+    return s;
+}
+
+int ap_hn_init(ap_hn_t *h)
+{
+    memset(h, 0, sizeof *h);
+    if (sizeof(denoise_stream_t) > sizeof h->stream) return -1;
+    const int L = AP_HN_TAPS;
+    const double mid = (L - 1) / 2.0, fc = LP_FC / 48000.0, i0b = bessel_i0(LP_BETA);
+    double hp[AP_HN_TAPS], sum = 0.0;
+    for (int k = 0; k < L; ++k) {
+        double t = k - mid, r = t / mid;
+        double s = t == 0.0 ? 2.0 * fc : sin(2.0 * M_PI * fc * t) / (M_PI * t);
+        double w = bessel_i0(LP_BETA * sqrt(fmax(0.0, 1.0 - r * r))) / i0b;
+        hp[k] = s * w; sum += s * w;
+    }
+    /* polyphase banks: phase p, tap j multiplies the sample j - (len - 1) back from the
+     * newest, so each output is a plain forward dot product */
+    for (int p = 0; p < 3; ++p)
+        for (int j = 0; j < AP_HN_HD; ++j) {
+            int k = p + 3 * (AP_HN_HD - 1 - j);
+            h->dn[p][j] = k < L ? (float)(3.0 * hp[k] / sum) : 0.0f;
+        }
+    for (int p = 0; p < 5; ++p)
+        for (int j = 0; j < AP_HN_HU; ++j) {
+            int k = p + 5 * (AP_HN_HU - 1 - j);
+            h->up[p][j] = k < L ? (float)(5.0 * hp[k] / sum) : 0.0f;
+        }
+    h->wet = 1.0f;
+    h->model = AP_HN_VOICE;
+    ap_hn_reset(h);
+    return 0;
+}
+
+void ap_hn_reset(ap_hn_t *h)
+{
+    denoise_stream_init(ST(h));
+    memset(h->inq, 0, sizeof h->inq); memset(h->outq, 0, sizeof h->outq); h->k = 0;
+    memset(h->hd, 0, sizeof h->hd); memset(h->hu, 0, sizeof h->hu);
+    memset(h->dry, 0, sizeof h->dry);
+    for (int i = 0; i < AP_HN_MDLY + AP_HN_HOP; ++i) h->gd[i] = 1.0f;
+    h->pw = AP_HN_TARGET * AP_HN_TARGET; h->g = 1.0f;
+}
+
+void ap_hn_set(ap_hn_t *h, ap_hn_model_t model, float wet)
+{
+    if (model != h->model) { h->model = model; ap_hn_reset(h); }
+    h->wet = wet < 0.0f ? 0.0f : (wet > 1.0f ? 1.0f : wet);
+}
+
+static float dot(const float *a, const float *b, int n)   /* n a multiple of 4 */
+{
+    float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+    for (int i = 0; i < n; i += 4) {
+        s0 += a[i] * b[i]; s1 += a[i + 1] * b[i + 1]; s2 += a[i + 2] * b[i + 2]; s3 += a[i + 3] * b[i + 3];
+    }
+    return (s0 + s1) + (s2 + s3);
+}
+
+/* one hop at 9.6 kHz through the STFT and the network: the steps of HamNoise's
+ * denoise_stream_process_hop (third_party/hamnoise/src/denoise_audio.c, MIT, e04) with
+ * the int8 network (ap_hamnoise_net.c) in place of the float one. The frame is the
+ * oldest 256 of the 288 samples buffered, so the output is one hop late. */
+static void hn_hop(ap_hn_t *h, const float *in, float *out)
+{
+    denoise_stream_t *s = ST(h);
+    memcpy(s->input_fifo + s->buffered, in, AP_HN_HOP * sizeof(float));
+    s->buffered += AP_HN_HOP;
+    if (s->buffered < DENOISE_FFT_LENGTH) { memset(out, 0, AP_HN_HOP * sizeof(float)); return; }
+    denoise_analyze_frame(s, s->input_fifo, s->magnitude, s->features);
+#if COOEE_HN
+    if (h->model != AP_HN_BYPASS)
+        ap_hn_net_step(h->model == AP_HN_CW ? ap_hn_q8_cw : ap_hn_q8_voice, &s->gru, s->features, s->gains);
+    else
+#endif
+        for (int i = 0; i < DENOISE_INPUT_BINS; ++i) s->gains[i] = 1.0f;
+    denoise_synthesize_frame(s, s->gains, h->fo);
+    for (int i = 0; i < DENOISE_FFT_LENGTH; ++i) {
+        s->ola[i] += h->fo[i];
+        s->ola_norm[i] += s->window[i] * s->window[i];
+    }
+    for (int i = 0; i < AP_HN_HOP; ++i) out[i] = s->ola_norm[i] > 1e-8f ? s->ola[i] / s->ola_norm[i] : 0.0f;
+    const int keep = DENOISE_FFT_LENGTH - AP_HN_HOP;
+    memmove(s->ola, s->ola + AP_HN_HOP, keep * sizeof(float));
+    memmove(s->ola_norm, s->ola_norm + AP_HN_HOP, keep * sizeof(float));
+    memset(s->ola + keep, 0, AP_HN_HOP * sizeof(float));
+    memset(s->ola_norm + keep, 0, AP_HN_HOP * sizeof(float));
+    s->buffered -= AP_HN_HOP;
+    memmove(s->input_fifo, s->input_fifo + AP_HN_HOP, s->buffered * sizeof(float));
+}
+
+/* one model hop: h->inq (240 at 16 kHz) -> h->outq */
+static void hn_block(ap_hn_t *h)
+{
+    float *buf = h->buf, *ub = h->ub, z[AP_HN_HOP], y[AP_HN_HOP];
+
+    /* 16 -> 9.6 kHz: up 3 (zero stuffing), low-pass at 48 kHz, down 5 */
+    memcpy(buf, h->hd, sizeof h->hd);
+    memcpy(buf + AP_HN_HD, h->inq, sizeof h->inq);
+    memcpy(h->hd, buf + AP_HN_BLK, sizeof h->hd);
+    for (int m = 0; m < AP_HN_HOP; ++m) {
+        int t = 5 * m, p = t % 3;
+        z[m] = dot(h->dn[p], buf + AP_HN_HD + (t - p) / 3 - (AP_HN_HD - 1), AP_HN_HD);
+    }
+
+    /* level normaliser, per-sample gain kept for the way back */
+    float ms = 0.0f;
+    for (int m = 0; m < AP_HN_HOP; ++m) ms += z[m] * z[m];
+    ms /= AP_HN_HOP;
+    h->pw += (1.0f - expf(-AP_HN_HOP / (PW_TAU_S * FS_LO))) * (ms - h->pw);
+    float gt = AP_HN_TARGET / sqrtf(h->pw + 1e-20f);
+    gt = gt < G_MIN ? G_MIN : (gt > G_MAX ? G_MAX : gt);
+    const float ga = 1.0f / (G_TAU_S * FS_LO);
+    for (int m = 0; m < AP_HN_HOP; ++m) {
+        h->g += ga * (gt - h->g);
+        z[m] *= h->g;
+        h->dry[AP_HN_MDLY + m] = z[m];
+        h->gd[AP_HN_MDLY + m] = h->g;
+    }
+
+    hn_hop(h, z, y);
+
+    /* wet/dry at the normalised level, then undo the gain the sample went in with */
+    memcpy(ub, h->hu, sizeof h->hu);
+    for (int m = 0; m < AP_HN_HOP; ++m) {
+        float d = h->dry[m];
+        ub[AP_HN_HU + m] = (d + h->wet * (y[m] - d)) / h->gd[m];
+    }
+    memmove(h->dry, h->dry + AP_HN_HOP, AP_HN_MDLY * sizeof(float));
+    memmove(h->gd, h->gd + AP_HN_HOP, AP_HN_MDLY * sizeof(float));
+    memcpy(h->hu, ub + AP_HN_HOP, AP_HN_HU * sizeof(float));
+
+    /* 9.6 -> 16 kHz: up 5, low-pass at 48 kHz, down 3 */
+    for (int n = 0; n < AP_HN_BLK; ++n) {
+        int t = 3 * n, p = t % 5;
+        h->outq[n] = dot(h->up[p], ub + AP_HN_HU + (t - p) / 5 - (AP_HN_HU - 1), AP_HN_HU);
+    }
+}
+
+void ap_hn_process(ap_hn_t *h, float *x, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) {
+        float o = h->outq[h->k];
+        h->inq[h->k] = x[i];
+        x[i] = o;
+        if (++h->k == AP_HN_BLK) { hn_block(h); h->k = 0; }
+    }
+}

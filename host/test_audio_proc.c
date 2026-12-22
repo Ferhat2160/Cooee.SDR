@@ -3,6 +3,10 @@
 #include "audio_proc.h"
 #include "noise_blanker.h"
 #include "fft/kiss_fftr.h"
+#include "ap_hamnoise_net.h"
+#include "denoise_audio.h"
+#include "cw_model_weights.h"            /* HamNoise float models: reference for the int8 port */
+#include "voice_model_weights.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -377,6 +381,174 @@ static void test_nr(void)
     }
 }
 
+/* ============================================================ Neural NR */
+/* keyed CW: 20 wpm (dot 60 ms) random dots and dashes at f Hz, raised-cosine 5 ms edges */
+static void make_cw(float *s, int n, double f, double amp, uint64_t seed)
+{
+    uint64_t r = seed;
+    int i = 0;
+    const int dot = (int)(0.06 * AP_FS), edge = (int)(0.005 * AP_FS);
+    memset(s, 0, (size_t)n * sizeof *s);
+    while (i < n) {
+        r = r * 6364136223846793005ull + 1442695040888963407ull;
+        int on = ((r >> 33) & 3) == 0 ? 3 * dot : dot;          /* 1 in 4 a dash */
+        int off = ((r >> 40) & 7) == 0 ? 3 * dot : dot;         /* 1 in 8 a letter gap */
+        for (int k = 0; k < on && i + k < n; ++k) {
+            double e = k < edge ? 0.5 - 0.5 * cos(M_PI * k / edge)
+                     : (on - k < edge ? 0.5 - 0.5 * cos(M_PI * (on - k) / edge) : 1.0);
+            s[i + k] = (float)(amp * e * sin(2 * M_PI * f * (i + k) / AP_FS));
+        }
+        i += on + off;
+    }
+}
+
+/* run x through a fresh neural NR in 205-sample blocks; returns the waveform SNR gain
+ * (output vs the clean reference delayed AP_HN_DELAY, over the last 3 s) */
+static double hn_run(ap_hn_t *h, ap_hn_model_t m, float wet, const float *s, const float *x, float *y, int n,
+                     double *in_db, double *out_db)
+{
+    const int m0 = n - 3 * AP_FS;
+    ap_hn_reset(h); ap_hn_set(h, m, wet);
+    memcpy(y, x, (size_t)n * sizeof *y);
+    for (int i = 0; i < n; i += 205) ap_hn_process(h, y + i, (size_t)(n - i < 205 ? n - i : 205));
+    *in_db = snr_vs_ref(x + m0, s + m0, n - m0 - AP_HN_DELAY);
+    *out_db = snr_vs_ref(y + m0 + AP_HN_DELAY, s + m0, n - m0 - AP_HN_DELAY);
+    for (int i = 0; i < n; ++i) if (!isfinite(y[i])) return -999.0;
+    return *out_db - *in_db;
+}
+
+static void test_neural(void)
+{
+    printf("Neural NR (HamNoise v2)\n");
+    enum { N = 8 * AP_FS };
+    static float x[N], y[N], s[N], nz[N];
+    static ap_hn_t h;
+    CHECK(ap_hn_init(&h) == 0, "neural NR init (stream memory / model validation)");
+
+    /* bypass (model gains 1): the resamplers and the dry path give back the input, delayed */
+    {
+        /* 34 tones 200..3500 Hz, fixed random phases */
+        g_rng = 11;
+        double ph[34];
+        for (int j = 0; j < 34; ++j) ph[j] = 2 * M_PI * urand();
+        for (int i = 0; i < N; ++i) {
+            double v = 0;
+            for (int j = 0; j < 34; ++j) v += sin(2 * M_PI * (200.0 + 100.0 * j) * i / AP_FS + ph[j]);
+            s[i] = x[i] = (float)(0.02 * v);
+        }
+        double ib, ob;
+        hn_run(&h, AP_HN_BYPASS, 1.0f, s, x, y, N, &ib, &ob);
+        double best = -1; int lag = -1;
+        for (int L = AP_HN_DELAY - 20; L <= AP_HN_DELAY + 20; ++L) {
+            double c = 0;
+            for (int i = 4 * AP_FS; i < 6 * AP_FS; ++i) c += (double)y[i] * x[i - L];
+            if (c > best) { best = c; lag = L; }
+        }
+        printf("  bypass: latency %d samples (AP_HN_DELAY %d), waveform SNR %.1f dB (tones 200..3500 Hz)\n", lag, AP_HN_DELAY, ob);
+        CHECK(lag == AP_HN_DELAY, "neural NR latency %d", lag);
+        CHECK(ob > 30.0, "bypass waveform SNR %.1f dB < 30", ob);
+        /* wet 0 with a model: the dry path alone */
+        hn_run(&h, AP_HN_VOICE, 0.0f, s, x, y, N, &ib, &ob);
+        CHECK(ob > 30.0, "wet 0 waveform SNR %.1f dB < 30", ob);
+    }
+
+    /* int8 network against the float original (denoise_gru_step) on the same frames:
+     * keyed CW and speech-like at 9.6 kHz with noise, through the HamNoise STFT */
+    for (int which = 0; which < 2; ++which) {
+        static denoise_stream_t st;
+        static denoise_gru_state_t gf, gq;
+        denoise_stream_init(&st); denoise_gru_reset(&gf); denoise_gru_reset(&gq);
+        const int n96 = 4 * 9600;
+        static float a[4 * 9600];
+        g_rng = 21;
+        for (int i = 0; i < n96; ++i) {
+            double t = i / 9600.0;
+            double sig = which ? 0.3 * sin(2 * M_PI * 180 * t) * (sin(2 * M_PI * 4 * t) > 0) + 0.2 * sin(2 * M_PI * 540 * t) * (sin(2 * M_PI * 4 * t) > 0)
+                               : 0.3 * sin(2 * M_PI * 700 * t) * (fmod(t, 0.24) < 0.06 || fmod(t, 0.72) < 0.18);
+            a[i] = (float)(0.01 * (sig + 0.2 * gauss()));
+        }
+        float gfl[DENOISE_INPUT_BINS], gq8[DENOISE_INPUT_BINS];
+        double dmax = 0, dsum = 0; int cnt = 0;
+        for (int f = 0; f + DENOISE_FFT_LENGTH <= n96; f += DENOISE_HOP_LENGTH) {
+            denoise_analyze_frame(&st, a + f, st.magnitude, st.features);
+            denoise_gru_step(which ? &k_voice_reduction_model : &k_denoise_model, &gf, st.features, gfl);
+            ap_hn_net_step(which ? ap_hn_q8_voice : ap_hn_q8_cw, &gq, st.features, gq8);
+            for (int k = 0; k < DENOISE_INPUT_BINS; ++k) {
+                double d = fabs(gfl[k] - gq8[k]);
+                if (d > dmax) dmax = d;
+                dsum += d; cnt++;
+            }
+        }
+        printf("  int8 %s model vs float: gain difference mean %.4f, max %.4f (gains 0..1.2)\n",
+               which ? "voice" : "CW", dsum / cnt, dmax);
+        CHECK(dsum / cnt < 0.01 && dmax < 0.1, "int8 %s model departs from float", which ? "voice" : "CW");
+    }
+
+    /* noise for the SNR tests: white, band-limited to 3 kHz (SSB filter) */
+    g_rng = 12;
+    {
+        tbq f1, f2; tbq_lp(&f1, 3000.0); tbq_lp(&f2, 3000.0);
+        for (int i = 0; i < N; ++i) nz[i] = (float)tbq_run(&f2, tbq_run(&f1, gauss()));
+    }
+    double pn = 0;
+    for (int i = 0; i < N; ++i) pn += nz[i] * nz[i];
+
+    /* CW model on keyed CW, at three SNRs and at levels 40 dB apart (the normaliser) */
+    make_cw(s, N, 700.0, 1.0, 5);
+    double ps = 0;
+    for (int i = 0; i < N; ++i) ps += s[i] * s[i];
+    double g_ref = 0;
+    for (double snr = -5; snr <= 5; snr += 5)
+        for (double lvl = 0.3; lvl > 0.002; lvl /= 100.0) {
+            double k = sqrt(ps / pn / pow(10, snr / 10));
+            for (int i = 0; i < N; ++i) x[i] = (float)(lvl * (s[i] + k * nz[i]));
+            static float sl[N];
+            for (int i = 0; i < N; ++i) sl[i] = (float)(lvl * s[i]);
+            double ib, ob, g = hn_run(&h, AP_HN_CW, 1.0f, sl, x, y, N, &ib, &ob);
+            printf("  CW model, keyed 700 Hz + 3 kHz noise, level %5.3f: waveform SNR %5.1f -> %5.1f dB (%+.1f)\n",
+                   lvl, ib, ob, g);
+            CHECK(g > 6.0, "CW model gain %.1f dB < 6 (SNR %.0f, level %.3f)", g, snr, lvl);
+            if (lvl > 0.1) g_ref = g;
+            else CHECK(fabs(g - g_ref) < 2.0, "CW model gain depends on level: %.1f vs %.1f dB", g, g_ref);
+        }
+
+    /* voice model on the speech-like signal */
+    make_speech(s, N, 0.2);
+    ps = 0;
+    for (int i = 0; i < N; ++i) ps += s[i] * s[i];
+    for (double snr = 0; snr <= 10; snr += 5) {
+        double k = sqrt(ps / pn / pow(10, snr / 10));
+        for (int i = 0; i < N; ++i) x[i] = s[i] + (float)(k * nz[i]);
+        double ib, ob, g = hn_run(&h, AP_HN_VOICE, 1.0f, s, x, y, N, &ib, &ob);
+        /* noise left in the gaps between syllables (s == 0), output aligned to the input */
+        double pi_ = 0, po = 0;
+        for (int i = N - 3 * AP_FS; i < N - AP_HN_DELAY; ++i)
+            if (s[i] == 0.0f) { pi_ += (double)x[i] * x[i]; po += (double)y[i + AP_HN_DELAY] * y[i + AP_HN_DELAY]; }
+        printf("  voice model, speech-like + 3 kHz noise: waveform SNR %5.1f -> %5.1f dB (%+.1f), noise in gaps -%.1f dB\n",
+               ib, ob, g, db(pi_ / po));
+        CHECK(g > 1.5, "voice model gain %.1f dB < 1.5 (SNR %.0f)", g, snr);   /* spectral NR: about 0 */
+        CHECK(db(pi_ / po) > 6.0, "voice model noise in gaps only -%.1f dB", db(pi_ / po));
+    }
+
+    /* the whole chain with NR type Neural: runs, finite, within full scale, both models */
+    {
+        static audio_proc_t ap;
+        CHECK(audio_proc_init(&ap) == 0, "audio_proc_init");
+        ap_config_t c; ap_config_default(&c);
+        c.nr_on = 1; c.nr_neural = 1; c.nr_thresh = 10;
+        for (int pass = 0; pass < 2; ++pass) {
+            c.bw_hz = pass ? 500.0f : 2800.0f;
+            audio_proc_config(&ap, &c);
+            CHECK(ap.hn.model == (pass ? AP_HN_CW : AP_HN_VOICE), "chain picks the %s model", pass ? "CW" : "voice");
+            memcpy(y, x, sizeof y);
+            int bad = 0;
+            for (int i = 0; i < N; i += 205) audio_proc_run(&ap, y + i, (size_t)(N - i < 205 ? N - i : 205), -50.0f);
+            for (int i = 0; i < N; ++i) if (!isfinite(y[i]) || fabsf(y[i]) > 1.0f) bad++;
+            CHECK(bad == 0, "chain output: %d bad samples", bad);
+        }
+    }
+}
+
 /* =================================================================== Squelch */
 static void test_squelch(void)
 {
@@ -651,6 +823,7 @@ int main(void)
     test_agc();
     test_nb();
     test_nr();
+    test_neural();
     test_squelch();
     test_eq();
     test_chain();

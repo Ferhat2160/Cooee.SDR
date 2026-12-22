@@ -1,7 +1,7 @@
 # Host-side tests: build the firmware DSP/decoder sources natively and run them.
 FT8 = ../third_party/ft8_lib
 CC ?= cc
-CFLAGS = -O2 -g -std=gnu11 -DCOOEE_NN=1 -Wall -Wextra -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8)
+CFLAGS = -O2 -g -std=gnu11 -DCOOEE_NN=1 -DCOOEE_HN=1 -Wall -Wextra -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) $(HN_INC)
 FT8_SRC = $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
           $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
           $(FT8)/common/monitor.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
@@ -47,7 +47,9 @@ test_msi001: test_msi001.c ../drivers/msi001.c
 test_timesync: test_timesync.c ../decoders/utc_clock.c ../decoders/ft8_timesync.c
 	$(CC) $(CFLAGS) $^ -lm -o $@
 # ap_nr.c is #included by the test (gain hook for shadow filtering)
-AP_SRC  = ../dsp/audio_proc.c ../dsp/noise_blanker.c $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
+HN_INC  = -I../third_party/hamnoise/include -I../third_party/hamnoise/generated
+HN_SRC  = ../dsp/ap_hamnoise.c ../dsp/ap_hamnoise_net.c ../third_party/hamnoise/src/denoise_audio.c ../third_party/hamnoise/src/denoise_gru.c
+AP_SRC  = ../dsp/audio_proc.c ../dsp/noise_blanker.c $(HN_SRC) $(FT8)/fft/kiss_fft.c $(FT8)/fft/kiss_fftr.c
 test_rf_agc: test_rf_agc.c ../dsp/rf_agc.c ../dsp/rf_agc.h
 	$(CC) $(CFLAGS) test_rf_agc.c ../dsp/rf_agc.c -lm -o $@
 test_audio_proc: test_audio_proc.c $(AP_SRC) ../dsp/ap_nr.c ../dsp/audio_proc.h ../dsp/noise_blanker.h
@@ -132,6 +134,13 @@ deepcw_m7: deepcw_golden.bin
 	$(M7CC) -I../decoders $(DEEPCW_DEF) -T m7bench/bench.ld deepcw_m7/bench.c ../decoders/deepcw_net.c ../decoders/deepcw_model.c --specs=nosys.specs -lm -o deepcw_m7/out/bench.elf
 	arm-none-eabi-objcopy -O binary -R .bss deepcw_m7/out/bench.elf deepcw_m7/out/bench.bin
 	$(PYTHON) deepcw_m7/count.py deepcw_m7/out/bench.elf deepcw_m7/out/bench.bin deepcw_golden.bin
+# Cortex-M7 instruction count of the neural NR (dsp/ap_hamnoise.c) in Unicorn (optional)
+hn_m7:
+	mkdir -p hn_m7/out
+	$(M7CC) -I../dsp $(HN_INC) -T m7bench/bench.ld hn_m7/bench.c $(HN_SRC) --specs=nosys.specs -lm -o hn_m7/out/bench.elf
+	arm-none-eabi-objcopy -O binary -R .bss hn_m7/out/bench.elf hn_m7/out/bench.bin
+	$(PYTHON) hn_m7/count.py hn_m7/out/bench.elf hn_m7/out/bench.bin 0
+	$(PYTHON) hn_m7/count.py hn_m7/out/bench.elf hn_m7/out/bench.bin 1
 AIS_SRC = ../dsp/sonde_iq.c ../decoders/ais_rx.c
 test_ais: test_ais.c $(AIS_SRC) ../dsp/sonde_iq.h ../decoders/ais_rx.h
 	$(CC) $(CFLAGS) test_ais.c $(AIS_SRC) -lm -o $@
@@ -267,7 +276,7 @@ mesh_m7: test_mesh
 	arm-none-eabi-objcopy -O binary -R .bss mesh_m7/out/bench.elf mesh_m7/out/bench.bin
 	$(PYTHON) mesh_m7/count.py mesh_m7/out/bench.elf mesh_m7/out/bench.bin mesh_m7/out/lf.s16 0
 	$(PYTHON) mesh_m7/count.py mesh_m7/out/bench.elf mesh_m7/out/bench.bin mesh_m7/out/ls.s16 1
-SOAK_SRC = ../dsp/rx_chain.c ../dsp/rds.c ../dsp/noise_blanker.c ../dsp/audio_proc.c ../dsp/ap_nr.c ../dsp/audio_out.c \
+SOAK_SRC = ../dsp/rx_chain.c ../dsp/rds.c ../dsp/noise_blanker.c ../dsp/audio_proc.c ../dsp/ap_nr.c $(HN_SRC) ../dsp/audio_out.c \
            $(FTX_SRC) ../decoders/cw_rx.c ../decoders/rtty_rx.c $(WSPR_SRC)
 # whole DSP + decoder path under ASan/UBSan on clipped IQ with mode/config churn (~10 s)
 soak: test_soak.c $(SOAK_SRC)
@@ -293,4 +302,4 @@ clean:
 	rm -f m7bench/bench.elf m7bench/bench.bin m7bench/*.f32 test_ftx_sens
 	rm -f test_rf_agc test_geo test_soak test_ui ui_*.ppm test_mirror mirror_stream.bin mirror_expect.rgb565 test_cat test_settings test_console test_input test_display bench_screen.ppm test_frontend test_ftx_chain test_timesync test_msi001 test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_rs41 test_rs41_san test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_ais test_ais_san test_mesh test_mesh_asan
 	rm -rf wspr_m7/out horus_m7/out sstv_m7/out pocsag_m7/out ais_m7/out mesh_m7/out
-.PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7 deepcw_m7 rttynn_m7
+.PHONY: all test clean wspr_m7 horus_m7 sstv_m7 soak m7bench rs41_san pocsag_san pocsag_m7 ais_m7 mesh_m7 deepcw_m7 rttynn_m7 hn_m7

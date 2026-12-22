@@ -154,6 +154,7 @@ static const char *const EQN[]   = { "Off", "Soft", "Live", "Club", "Rock", "Bas
 static const char *const FONTN[] = { "Default", "Cooee" };   /* settings font, GFX_FONT_* */
 static const char *const COLN[]  = { "Inferno", "Turbo", "Rainbow", "Magma", "Okabe-Ito" };
 static const char *const NBC[]   = { "1", "2", "3", "4" };
+static const char *const NRT[]   = { "Spectral", "Neural" };
 static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850", "Auto" };
 static const char *const REVN[]  = { "Off", "On", "Auto" };  /* also LNA/MIX1 GR */
@@ -219,6 +220,7 @@ static const row_t R_AGC[] = {
 };
 static const row_t R_NOISE[] = {
     TOG("Noise reduction", nr_on),
+    ROW("NR type", T_ENUM, 1, nr_type, 0, COOEE_HN ? NR_TYPE_COUNT - 1 : 0, 1, NRT, NULL, 0),
     ROW("NR level", T_INT, 1, nr_thresh, 1, 10, 1, NULL, "", 0),
     TOG("Noise blanker", nb_on),
     ROW("NB threshold", T_INT, 1, nb_thresh, 1, 50, 1, NULL, "", 0),
@@ -1542,7 +1544,7 @@ static void draw_chips(void)
     snprintf(t[CH_MODE], 16, "%s", mode_text());
     snprintf(t[CH_FLT], 16, "%d-%d", S->bw_lo[S->mode], S->bw_hi[S->mode]);
     snprintf(t[CH_AGC], 16, "%s", AGCS[S->agc_mode < AGC_COUNT ? S->agc_mode : 0]);
-    snprintf(t[CH_NR], 16, "NR"); snprintf(t[CH_NB], 16, "NB"); snprintf(t[CH_SQL], 16, "SQL");
+    snprintf(t[CH_NR], 16, "%s", S->nr_type == NR_TYPE_NEURAL ? "NR N" : "NR"); snprintf(t[CH_NB], 16, "NB"); snprintf(t[CH_SQL], 16, "SQL");
     snprintf(t[CH_NOTCH], 16, "NOTCH"); snprintf(t[CH_PRE], 16, "PRE"); snprintf(t[CH_ANT], 16, "HI-Z");
     snprintf(t[CH_ATT], 16, "ATT %d", S->att_db);
     show[CH_MODE] = show[CH_FLT] = show[CH_AGC] = true;

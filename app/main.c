@@ -309,7 +309,7 @@ static void apply_audio(void)
 {
     ap_config_t c;
     ap_config_default(&c);
-    c.nr_on = s_set.nr_on; c.nr_thresh = s_set.nr_thresh;
+    c.nr_on = s_set.nr_on; c.nr_thresh = s_set.nr_thresh; c.nr_neural = s_set.nr_type == NR_TYPE_NEURAL;
     c.bw_hz = (float)(s_set.bw_hi[s_set.mode] - (s_set.mode == DM_USB || s_set.mode == DM_LSB || s_set.mode == DM_CW ? s_set.bw_lo[s_set.mode] : 0));
     c.agc_mode = (ap_agc_mode_t)s_set.agc_mode;
     c.agc_lim_db = 20.0f * log10f(s_set.agc_lim / 100.0f);
@@ -1339,7 +1339,7 @@ static void apply_settings(void)
         rx_set_notch(&s_rx, s_set.notch_on, (float)s_set.notch_hz, 80.0f);
         NVIC_EnableIRQ(DMA2_Stream5_IRQn);
     }
-    if (CH(nr_on) || CH(nr_thresh) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(eq_type) || CH(sql_on) ||
+    if (CH(nr_on) || CH(nr_thresh) || CH(nr_type) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(eq_type) || CH(sql_on) ||
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();

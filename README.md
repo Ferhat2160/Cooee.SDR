@@ -33,8 +33,9 @@ on air. `docs/ROADMAP.md` has the full status.
 - Variable filters. The FILTER screen draws the passband: the knobs set the low and high
   edges (50 Hz a step), a tap on the axis moves the nearer edge, and presets set a
   common width.
-- AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction,
-  squelch and adaptive squelch, EQ presets, manual notch.
+- AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction
+  (spectral, or neural: the HamNoise CW and voice models), squelch and adaptive
+  squelch, EQ presets, manual notch.
 - Gain controls: RF/IF gain, LNA and mixer gain reduction, preamplifier, attenuator,
   frequency correction. LNA/MIX1 GR has an **Auto** setting: on from 1.8 to 4.5 MHz
   (160 and 80 m). Without the optional HF board's band filters, strong medium-wave
@@ -287,6 +288,8 @@ GPL v3 (see `LICENSE`).
   - wsprd, from WSJT-X (GPL v3): ported into the WSPR decoder
   - horusdemodlib (LGPL-2.1, used under GPL v3): ported into the Horus decoder
   - DeepCW (MIT): neural Morse model weights, repacked (third_party/deepcw)
+  - HamNoise (MIT): neural noise reduction, its v2 C code and models (third_party/hamnoise),
+    the weights as int8
   - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
   - Natural Earth map data (public domain)
 

@@ -308,6 +308,7 @@ int audio_proc_init(audio_proc_t *ap)
 {
     memset(ap, 0, sizeof *ap);
     if (ap_nr_init(&ap->nr) != 0) return -1;
+    if (ap_hn_init(&ap->hn) != 0) return -1;
     ap_agc_init(&ap->agc);
     ap_sq_init(&ap->sq);
     ap_config_default(&ap->cfg);
@@ -323,6 +324,11 @@ void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg)
 {
     ap_nr_kind_t kind = cfg->bw_hz <= AP_NR_CW_MAX_BW ? AP_NR_CW : AP_NR_SPEECH;
     if (cfg->nr_on && (!ap->nr_active || kind != ap->nr_kind)) ap_nr_reset(&ap->nr);
+    if (cfg->nr_on && cfg->nr_neural) {
+        if (!ap->nr_active || !ap->cfg.nr_neural) ap_hn_reset(&ap->hn);
+        int t = cfg->nr_thresh < AP_NR_THRESH_MIN ? AP_NR_THRESH_MIN : (cfg->nr_thresh > AP_NR_THRESH_MAX ? AP_NR_THRESH_MAX : cfg->nr_thresh);
+        ap_hn_set(&ap->hn, kind == AP_NR_CW ? AP_HN_CW : AP_HN_VOICE, 0.3f + 0.7f * (t - 1) / 9.0f);
+    }
     ap->nr_active = cfg->nr_on;
     ap->nr_kind = kind;
     ap_nr_set_thresh(&ap->nr, cfg->nr_thresh);
@@ -341,7 +347,8 @@ void audio_proc_run(audio_proc_t *ap, float *x, size_t n, float level_db)
     ap->open = (!c->sql_on || ap->sq.sql_open) && (!c->asq_on || ap->sq.asq_open);
 
     if (ap->nr_active) {
-        if (ap->nr_kind == AP_NR_CW) ap_nr_cw(&ap->nr, x, n);
+        if (c->nr_neural)            ap_hn_process(&ap->hn, x, n);
+        else if (ap->nr_kind == AP_NR_CW) ap_nr_cw(&ap->nr, x, n);
         else                         ap_nr_speech(&ap->nr, x, n);
     }
     ap_agc_process(&ap->agc, x, n);
@@ -364,7 +371,8 @@ void audio_proc_run_stereo(audio_proc_t *ap, float *l, float *r, size_t n, float
     if (c->sql_on) ap_sq_threshold(&ap->sq, level_db, c->sql_thresh_db, c->sql_hyst_db);
     ap->open = (!c->sql_on || ap->sq.sql_open) && (!c->asq_on || ap->sq.asq_open);
     if (ap->nr_active) {
-        if (ap->nr_kind == AP_NR_CW) { ap_nr_cw(&ap->nr, m, n); for (size_t i = 0; i < n; ++i) s[i] = 0.0f; }
+        if (c->nr_neural) { ap_hn_process(&ap->hn, m, n); for (size_t i = 0; i < n; ++i) s[i] = 0.0f; }
+        else if (ap->nr_kind == AP_NR_CW) { ap_nr_cw(&ap->nr, m, n); for (size_t i = 0; i < n; ++i) s[i] = 0.0f; }
         else                         ap_nr_speech_ms(&ap->nr, m, s, n);   /* keeps stereo */
     }
     int dpos = ap->agc.dpos;                        /* the side delay line runs in step */
