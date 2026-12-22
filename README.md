@@ -7,8 +7,8 @@ The Malahit-DSP1 receiver and its original firmware were created by Georgy, RX9C
 his excellent design. Cooee SDR is an independent project by VK3TR: it is not
 affiliated with or endorsed by him.
 
-The goal is be feature complete relative to the stock firmware, with the same look and
-controls, and to add new digital-mode decoders. All of the code is new: the DSP chain, the user interface and the decoders.
+The goal is to be feature complete relative to the stock firmware, with a touch
+interface of its own, and to add new digital-mode decoders. All of the code is new: the DSP chain, the user interface and the decoders.
 The codec start-up settings, which make the codec the receiver's I/Q converter, were
 taken from the original firmware.
 
@@ -30,8 +30,9 @@ on air. `docs/ROADMAP.md` has the full status.
 - 160 kHz I/Q sample rate, as stock, which gives a 160 kHz span and WFM stereo.
 - Modes: AM, SAM (synchronous AM), LSB, USB, CW, NFM, WFM mono/stereo with RDS
   (station name on screen).
-- Variable filters. Tap the FLT box, then set the low and high edges with the knobs, or
-  use AUDIO > Filter BW: the edges with arrows (50 Hz a tap) and the same knobs.
+- Variable filters. The FILTER screen draws the passband: the knobs set the low and high
+  edges (50 Hz a step), a tap on the axis moves the nearer edge, and presets set a
+  common width.
 - AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction,
   squelch and adaptive squelch, EQ presets, manual notch.
 - Gain controls: RF/IF gain, LNA and mixer gain reduction, preamplifier, attenuator,
@@ -44,43 +45,58 @@ on air. `docs/ROADMAP.md` has the full status.
   allows. On the bench.
 
 ### Display and controls
-- Stock-style screen: indicator row, S-meter with SNR, large frequency, spectrum with
-  frequency scale, waterfall and three decoder lines. VISUAL > DC reject (on by
-  default) removes the tuner's noise hump at the centre of the scope at 1x (the LO);
-  a signal there still shows. The scope only: the audio is unaffected.
-- VISUAL > Font: Default (DejaVu Sans Mono) or Cooee (Cooee Mono Regular and Bold,
-  Cooee Display Black on the splash; fonts by VK3TR, in tools/fonts). Both use the
-  same character cells, so the layout does not change.
+- Screen layout of its own: buttons for the screens on the left (BAND, MODE, FILTER,
+  DSP, DECODE, MENU), what each knob and its push do now on the right (with the UTC
+  clock, battery and audio output), and between them the frequency (orange, the step
+  digit underlined), an S-meter to S9+60 with SNR, chips for the mode, filter, AGC and
+  whatever is on, the spectrum with frequency scale, the waterfall and the decoder
+  lines. Text is white for legibility.
+- Screens: BAND (amateur and broadcast bands, and 64 memories on 4 pages of 16; pages
+  3 and 4 preset for NAVTEX and radiofax), MODE with the tuning step, FILTER, DSP and
+  MENU (categories on the left, their settings on the right), DECODE, a keypad for
+  direct frequency entry, Set clock (arrows to set UTC), My locator (arrows to set your
+  6-character Maidenhead locator), HW status (the hardware, with DSP load, memory,
+  battery and uptime, updated every second) and Credits. MENU > Radio > RF gain one
+  step past 59 is **AGC**: the tuner's IF gain then follows the signals, high on a
+  quiet band and down at once when a strong signal would clip (console `gain 60`).
+- MENU > Spectrum > DC reject (on by default) removes the tuner's noise hump at the
+  centre of the scope at 1x (the LO); a signal there still shows. The scope only: the
+  audio is unaffected.
+- MENU > Display > Font: Default (DejaVu Sans Mono) or Cooee (Cooee Mono Regular and
+  Bold, Cooee Display Black on the splash; fonts by VK3TR, in tools/fonts). Both use
+  the same character cells, so the layout does not change.
 - FT8, FT4 and WSPR start on the audio scope: the scope and waterfall show the
   receiver's audio from 0 to 3 kHz (6.25 Hz per pixel, one FT8 tone spacing), as
-  WSJT-X's wide graph does, with the receive filter shaded. A long press (0.8 s) there
-  shows the spot map: a world map centred on the Pacific with the 2-character
-  Maidenhead fields as a grid with labels, your locator (HARD > Set Grid) as a red
-  square, and each station heard with a locator in the last hour as a dot with its
-  great-circle path to you. Tap a field to zoom to its 4-character squares and the
-  stations' call signs; tap again for the world; a long press goes back to the scope.
-  Land: Natural Earth 1:110m (public domain). On the radio: 20 m FT8 stations placed,
-  zoom and both long presses work.
-- Menus as stock: HARD, AUDIO, VISUAL, MODE, BAND (5 pages of memories; pages 4 and 5
-  preset for NAVTEX and radiofax), a keypad for direct frequency entry, and in HARD a
-  Set Clock screen (arrows to set UTC), a Set Grid screen (arrows to set your
-  6-character Maidenhead locator), Haptic (tap feedback: off, click, screen flash
-  or both) and HW Status (the hardware, with DSP load, memory, battery and uptime,
-  updated every second). HARD > RF GAIN one step past 59 is **AGC**: the tuner's IF
-  gain then follows the signals, high on a quiet band and down at once when a strong
-  signal would clip (console `gain 60`).
-- Touch and knob controls follow the stock manual, except on the spectrum: tap the
-  spectrum or waterfall to tune there (to the nearest kHz), and hold it for 2 s to step
-  the zoom 1× / 2× / 4×. Hold both knob buttons to reset the settings. Hold the VISUAL
-  button (0.8 s) to invert the screen's colours; hold it again for normal.
+  WSJT-X's wide graph does, with the receive filter shaded. Two more views, chosen on
+  the info line (or a long press on the scope):
+  - **MAP:** a world map centred on the Pacific with the 2-character Maidenhead fields
+    as a grid with labels, your locator as a square, and each station heard with a
+    locator in the last hour as a dot with its great-circle path to you. Tap a field
+    to zoom to its 4-character squares and the stations' call signs; tap again for the
+    world.
+  - **AZIMUTH:** an azimuthal equidistant map around your locator, north up, with
+    rings every 5000 km and straight beam lines, so each station is at its true
+    bearing and distance. Tap a station: a panel shows its call, locator, SNR,
+    distance, bearing and when it was heard.
+  Up to 1024 spots are kept for the last hour and the newest 64 drawn. Land: Natural
+  Earth 1:110m (public domain). On the radio: 20 m FT8 stations placed, zoom, azimuth
+  and spot selection work.
+- Touch: tap the frequency for the keypad, the S-meter for MENU > Radio, a chip to open
+  or switch it; tap the spectrum or waterfall to tune there (to the nearest kHz), and
+  hold it for 2 s to step the zoom 1× / 2× / 4×. Hold DSP (0.8 s) to switch noise
+  reduction, hold MENU to invert the screen's colours. Hold both knob buttons to reset
+  the settings. With a decoder on, the band buttons go to its usual frequency in the
+  band.
+- Haptic feedback (MENU > System): an audio click, a screen flash, or both, for each
+  tap.
 - Backlight brightness, dimming and sleep timers. Battery percentage; tap the battery
-  icon to see the voltage for 2 s.
+  to see the voltage for 2 s.
 - Power button: a short press turns the display off and on; hold it to save the
   settings and power off.
 
 ### Decoders
-Select a decoder with the **Decoder** tile in the MODE menu: it opens a screen with
-one button per decoder (and **None**); tap one to choose it. Decoded text and
+Select a decoder with **DECODE** on the left: it opens a screen with one button per
+decoder (and **Off**); tap one to choose it. Decoded text and
 positions appear on the screen and in the USB log.
 
 | Decoder | What it receives | Status |
@@ -103,16 +119,16 @@ positions appear on the screen and in the USB log.
 | M17 | M17 digital voice/data (4FSK 4800 Bd), receive only, no voice yet: callsigns, type and CAN of each stream (also when joined mid-stream), its META text, length; SMS packets. Tune the channel in NFM | Host-tested to 6 dB CNR; not yet heard on air |
 
 For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with
-HARD > Set Grid or the `qth` console command. The screen then shows the distance and
+MENU > Decoders > My locator or the `qth` console command. The screen then shows the distance and
 bearing from you.
 Choosing a decoder sets its mode and tunes to its usual frequency (`app/band_plan.c`):
 in the band you are on, else the nearest amateur band, else 20 m. APRS, AIS, MESH and
 HORUS go to their channel, POCSAG to 148.3375 MHz, SONDE to 401.5 MHz (or stays
 if already in 400–406 MHz). NAVTEX and WEFAX go to the nearest frequency in their list.
 
-BAND memory pages 4 and 5 hold the NAVTEX and radiofax frequencies (defaults, and the
-`mem` console command): page 4 is NAVTEX 490, 518 and 4209.5 kHz, then HF MSI 4210,
-6314, 8416.5, 12579, 16806.5, 19680.5 and 22376 kHz. Page 5 is VMC Charleville 2628,
+BAND memory pages 3 and 4 hold the NAVTEX and radiofax frequencies (defaults, and the
+`mem` console command): page 3 is NAVTEX 490, 518 and 4209.5 kHz, then HF MSI 4210,
+6314, 8416.5, 12579, 16806.5, 19680.5 and 22376 kHz. Page 4 is VMC Charleville 2628,
 5100, 11030, 13920 and 20469 kHz, then VMW Wiluna 5755, 7535, 10555, 15615 and
 18060 kHz. The memories hold the USB dial frequency, so they read 1 kHz (NAVTEX) or
 1.9 kHz (WEFAX) below the published frequency. The radiofax frequencies are from NOAA's
@@ -126,7 +142,7 @@ Bureau of Meteorology's current schedule.
 - **CAT control:** a second serial port emulates a Kenwood TS-480 and replies as stock
   does. It works with logging and digital-mode programs.
 - **USB audio (UAC1):** two streams, 16 kHz receiver audio and 160 kHz stereo I/Q, for
-  SDR programs on the PC. Turn it on in the HARD menu, or for one boot with the
+  SDR programs on the PC. Turn it on in MENU > System, or for one boot with the
   `usbaudio` command.
 - **Screen on a PC:** a third serial port shows the radio's screen in a web browser,
   where you can also operate the radio. See [Screen on a PC](#screen-on-a-pc) below.
@@ -160,7 +176,7 @@ Controls:
 
 Audio:
 - **Listen** plays the radio's audio on the computer. Turn on **USB audio** in the radio's
-  HARD menu first (it takes effect at the next power-on), and allow the microphone when
+  MENU > System first (it takes effect at the next power-on), and allow the microphone when
   Chrome asks: that is how a page gets any audio input. The audio is taken before the
   radio's volume control, so use the page's volume slider. Expect a short delay behind
   the screen.
@@ -178,7 +194,7 @@ On the bench: the screen copy arrives complete and without errors, Listen plays 
 audio, and the speaker mute works. Touch and knob input from the browser is host-tested only.
 
 ### Storage and reliability
-- Settings and 50 memory channels are kept in the FRAM. They save 4 s after a change
+- Settings and 64 memory channels are kept in the FRAM. They save 4 s after a change
   and at power-off. The firmware uses its own area of the FRAM and never overwrites
   data that is not its own.
 - The real-time clock runs on the 32 kHz crystal and keeps the time across reboots.

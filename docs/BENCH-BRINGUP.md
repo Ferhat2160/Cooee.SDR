@@ -116,45 +116,50 @@ empty text area at the bottom.
 
 Tap the decoder text area to clear it.
 
-## 4. Controls (full build, 2026-12-12)
-Screen layout as the stock manual's photos: indicator row, S-meter + frequency,
-info strip (zoom, step, decoder, STEREO/RDS, UTC), spectrum, frequency scale,
-waterfall, three decoder lines (when a decoder is on), buttons
-HARD / AUDIO / VISUAL / NR / MODE / BAND.
+## 4. Controls (new UI, 2026-12-22)
+Screen layout: navigation rail on the left (BAND / MODE / FILTER / DSP / DECODE / MENU),
+knob rail on the right (UTC, battery, what each knob and its push do on the current
+screen, output, saved dot), and between them the frequency, S-meter with SNR, chips
+(mode, filter, AGC, then only what is on: NR NB SQL NOTCH PRE HI-Z ATT), info line
+(zoom and span, decoder, STEREO/RDS, SCOPE / MAP / AZIMUTH with FT8/FT4/WSPR),
+spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on).
 
 | Control | Action |
 |---|---|
-| Tuning knob | Tune by the step; fast turns ×10. In BAND: next/previous page |
-| Volume knob | Volume. In a menu with a tile selected: change that tile's value |
-| FLT box tapped (yellow) | Knobs edit the filter: tuning = low edge, volume = high edge |
+| Tuning knob | Tune by the step; fast turns ×10. On a screen: as the knob rail says (MENU/DSP: the row; BAND: tabs and memory pages; FILTER: low edge) |
+| Volume knob | Volume. On a screen: as the knob rail says (MENU/DSP: the selected row's value; FILTER: high edge; DECODE: steps the decoders) |
 | Tuning-knob button short / long | Next tuning step / AM → USB → LSB |
 | Volume-knob button short / long | Output SPK → HP → BOTH / save settings now |
 | Both knob buttons held | Reset all settings to defaults (manual §6.1) |
-| Any knob button in a menu | Close the menu |
-| Indicator boxes SQL NB NR AGC ANT PRE | Toggle / cycle; MODE box opens SELECT MODE |
-| S-meter tap | HARD menu (stock) |
+| Any knob button on a screen | Back to the main screen |
+| Rail button tap | Open that screen; tap again for the main screen |
+| DSP held 0.8 s | Noise reduction on/off |
+| MENU held 0.8 s | Inverted colours on/off |
+| Chip tap | Mode → MODE, filter → FILTER, AGC → next AGC mode; any other chip switches it off |
+| S-meter tap | MENU > Radio |
 | Frequency tap | Keypad: digits, ".", then MHz or kHz |
-| Output icon tap | SPK → HP → BOTH |
+| Output (SPK/HP/BOTH) tap | SPK → HP → BOTH |
 | Spectrum / waterfall tap | Tune to that spot, rounded to the nearest kHz |
 | Spectrum / waterfall hold 2 s | Zoom 1× / 2× / 4× |
-| Battery icon tap | The FLT box shows the battery voltage for 2 s |
+| Battery tap | Its voltage for 2 s |
 | Decoder text tap | Clear it |
-| HARD > Set Clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the green field), Set / Back |
-| HARD > Set Grid | Set the home Maidenhead locator (as `qth`): arrows above/below six characters, A-R A-R 0-9 0-9 a-x a-x, each wrapping (or the volume knob on the green field); the subsquare's centre shows below. Set / Back. The tile shows the locator. Set keeps an 8-character `qth` whose first six match |
-| HARD > LNA/MIX1 GR | Tap steps Disable / Enable / Auto (console `lna on\|off\|auto`). Auto: on from 1.8 to 4.5 MHz only. Without the optional HF board, the whole MW band reaches the tuner below 12 MHz; at night strong MW stations mix into false AM "stations" on 80 m. Bench 2026-12-16 at 3.6 MHz LSB: with GR off the I/Q peaks hit full scale (rms 5200-8000) and the false stations show; Auto or Enable gives rms 330-1250 and removes them |
-| HARD > RF GAIN at VHF | No VHF gain boost (a +20 dB boost from 30 MHz up was tried in a6a7759 and removed). Bench 2026-12-21, VHF antenna, 145.9 MHz NFM quiet channel, LNA/MIX1 GR on: I/Q noise rms 51 / 163 / 504 / 1662 at IF gain 20 / 30 / 40 / 50 (+10 dB per 10 dB), SNR 4-7 dB at every gain: the antenna and tuner noise is above the codec's from IF 20 up, so more IF gain adds no sensitivity. 59 clipped on the quiet channel; 104.3 MHz WFM (-65 dBm) backed off from 59 to 26 |
+| FILTER | Passband on an axis (low edge teal, high amber); knobs move the edges 50 Hz a detent (500 in WFM), a tap on the axis moves the nearer edge, presets per mode |
+| MENU > System > Set clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the selected field, the tuning knob moves between fields), Set / Back |
+| MENU > Decoders > My locator | Set the home Maidenhead locator (as `qth`): arrows above/below six characters, A-R A-R 0-9 0-9 a-x a-x, each wrapping (or the volume knob on the selected field); the subsquare's centre shows below. Set / Back. Set keeps an 8-character `qth` whose first six match |
+| MENU > Radio > LNA gain red. | Off / On / Auto (console `lna on\|off\|auto`). Auto: on from 1.8 to 4.5 MHz only. Without the optional HF board, the whole MW band reaches the tuner below 12 MHz; at night strong MW stations mix into false AM "stations" on 80 m. Bench 2026-12-16 at 3.6 MHz LSB: with GR off the I/Q peaks hit full scale (rms 5200-8000) and the false stations show; Auto or Enable gives rms 330-1250 and removes them |
+| MENU > Radio > RF gain at VHF | No VHF gain boost (a +20 dB boost from 30 MHz up was tried in a6a7759 and removed). Bench 2026-12-21, VHF antenna, 145.9 MHz NFM quiet channel, LNA/MIX1 GR on: I/Q noise rms 51 / 163 / 504 / 1662 at IF gain 20 / 30 / 40 / 50 (+10 dB per 10 dB), SNR 4-7 dB at every gain: the antenna and tuner noise is above the codec's from IF 20 up, so more IF gain adds no sensitivity. 59 clipped on the quiet channel; 104.3 MHz WFM (-65 dBm) backed off from 59 to 26 |
 | Overload back-off | Manual RF GAIN: -3 dB on >40 clipped samples in 250 ms, or 5 or more in the last 2 s (sparse clipping, issue #7: 13-135 clips per 5 s at 17.650 MHz stayed at full scale under the 250 ms rule alone); +3 dB after 3 s with no clipping and the peak below -12 dBFS. Bench 2026-12-21: 104.3 MHz WFM from 59 to 26 in about 3 s, peak -1.2 dBFS, no clipping |
-| HARD > RF GAIN AGC | RF GAIN one step past 59 (console `gain 60`). dsp/rf_agc.c every 250 ms on the I/Q peak: clipped -15 dB, peak > -3 dBFS -9 dB, > -9 dBFS -3 dB; +3 dB after 1 s with the held peak (decays 1 dB/s, cleared by a retune beyond 80 kHz) below -21 dBFS. Bench 2026-12-18: 162 MHz NFM (bursty) settles at 25-28 dB, no clipping in 75 s (it hunted 27-45 and clipped without the held peak); 14.074 MHz USB climbs 28 to 49 in 30 s, peak -16..-20 dBFS; 104.3 MHz WFM drops to 4 at once, settles at 10, no clipping (manual 30 clipped there). S-meter -65/-66 dBm at manual gains 10-40 on the same station |
-| HARD > HW Status | Opens a screen: firmware, MCU and revision, CPU clock, flash, SRAM, tuner, codec, display and touch chip, reference oscillator; DSP load (I/Q interrupt share of the CPU), heap and stack in use, firmware size against the 1 MB DFU limit, I/Q rate and blocks/s, audio underruns, battery, USB audio state, uptime; refreshed every second. A tap goes back. Bench 2026-12-17: DSP load 29.5 %, heap 1 of 345 KB, stack 4.7 of 16 KB, 77-78 blocks/s |
-| HARD > Haptic | Tap steps Off / Audio (a click) / Flash (screen inverts ~60 ms) / Both; feedback on any button tap |
-| VISUAL > DC reject | Tap steps Enable / Disable (default Enable). The tuner's low-frequency noise makes a hump at the LO: bench 2026-12-17, 160 kHz I/Q at 50.125 MHz, 15 dB over the floor at 0 Hz, 7.5 dB at ±300 Hz, 3.5 dB at ±1 kHz, 1.5 dB at ±3 kHz, symmetric within 0.5 dB (the I/Q mean is already ~0: the codec's high-pass is on). Enable: the scope learns it over ~1.6 s within ±2.5 kHz and removes its excess (lower of each mirror pair, at most 20 dB), so a signal on one side still shows. Checked on the radio: spike gone, waterfall centre clean |
-| VISUAL > FFT color | Tap steps the waterfall palette: Rainbow / Turbo / Inferno / Magma / Okabe-Ito (colour-blind safe) |
-| BAND: tap / long press a cell | Recall / store the memory (50 cells, 5 pages) |
+| MENU > Radio > RF gain AGC | RF gain one step past 59 (console `gain 60`). dsp/rf_agc.c every 250 ms on the I/Q peak: clipped -15 dB, peak > -3 dBFS -9 dB, > -9 dBFS -3 dB; +3 dB after 1 s with the held peak (decays 1 dB/s, cleared by a retune beyond 80 kHz) below -21 dBFS. Bench 2026-12-18: 162 MHz NFM (bursty) settles at 25-28 dB, no clipping in 75 s (it hunted 27-45 and clipped without the held peak); 14.074 MHz USB climbs 28 to 49 in 30 s, peak -16..-20 dBFS; 104.3 MHz WFM drops to 4 at once, settles at 10, no clipping (manual 30 clipped there). S-meter -65/-66 dBm at manual gains 10-40 on the same station |
+| MENU > System > HW status | Opens a screen: firmware, MCU and revision, CPU clock, flash, SRAM, tuner, codec, display and touch chip, reference oscillator; DSP load (I/Q interrupt share of the CPU), heap and stack in use, firmware size against the 1 MB DFU limit, I/Q rate and blocks/s, audio underruns, battery, USB audio state, uptime; refreshed every second. A tap goes back to MENU. Bench 2026-12-17: DSP load 29.5 %, heap 1 of 345 KB, stack 4.7 of 16 KB, 77-78 blocks/s |
+| MENU > System > Haptic | Off / Audio (a click) / Flash (screen inverts ~60 ms) / Both; feedback on any button tap. The click is 3 dB louder since 2026-12-22 |
+| MENU > Spectrum > DC reject | On / Off (default On). The tuner's low-frequency noise makes a hump at the LO: bench 2026-12-17, 160 kHz I/Q at 50.125 MHz, 15 dB over the floor at 0 Hz, 7.5 dB at ±300 Hz, 3.5 dB at ±1 kHz, 1.5 dB at ±3 kHz, symmetric within 0.5 dB (the I/Q mean is already ~0: the codec's high-pass is on). On: the scope learns it over ~1.6 s within ±2.5 kHz and removes its excess (lower of each mirror pair, at most 20 dB), so a signal on one side still shows. Checked on the radio: spike gone, waterfall centre clean |
+| MENU > Spectrum > Colours | The waterfall palette: Inferno / Turbo / Rainbow / Magma / Okabe-Ito (colour-blind safe) |
+| BAND | AMATEUR and BROADCAST tabs (a tap tunes there; with a decoder on, an amateur band goes to its usual frequency), MEMORIES: tap / long press a cell to recall / store (64 cells, 4 pages of 16) |
 | Power button short / hold 1.5 s | Display off-on / save settings and power off |
 | Volume-knob button held at power-on | USB DFU bootloader (as stock) |
 
 Settings are saved to the FRAM 4 s after the last change (orange dot under the
-output icon = unsaved, green flash = saved) and at power-off.
+output = unsaved, green flash = saved) and at power-off.
 
 ### Console commands (USB serial port if00, `make dfu`/`make settime` use it)
 `help`, `ver`, `status` (boot report, last reset cause, stack use), `save`,
@@ -166,7 +171,7 @@ output icon = unsaved, green flash = saved) and at power-off.
 The CAT port (if02) answers Kenwood TS-480 commands as stock (ID, FA, MD, IF, …).
 
 ### USB audio
-HARD menu "USB audio" = Enable (takes effect at the next power-on), or console
+MENU > System > USB audio on (takes effect at the next power-on), or console
 `usbaudio` for one boot only. Two capture devices appear: "USB Audio" 16 kHz mono
 (what the speaker plays) and "USB Audio #1" 160 kHz stereo I/Q (L = Q, R = I).
 Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 16000`,
@@ -198,11 +203,14 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   serial/frame (BK = burst-kill set), lat/lon/alt/climb, range/bearing/elevation and the
   frequency offset. Log: one `RS41 ...` line per frame, `sonde: LOCKED|searching ...`
   every 5 s. Host-tested only (synthetic frames, threshold Eb/N0 10 dB).
+- **Neural decoders (CW-DEEP, RTTY-DEEP, nnbench):** only in a firmware built with
+  `make NN=1`; the default build and the released images leave them out (535 KB
+  instead of 957 KB). The host tests always build them.
 - **CW-DEEP** (decoders/deepcw_*.c, DeepCW's narrow neural model with int8 weights, 242 KB
   of flash, 286 KB of heap while on; console `dec cwdeep` / `dec cw`): searches the passband (CW/USB/LSB,
   within 200-1500 Hz) for the tone, runs the model on up to 8 s of audio about once a
   second, and prints a word at a time 1.5-3 s behind (the last word of an over 2-4 s
-  after it ends). Decoder tile "CW-DEEP *" while a tone is tracked. Log every 5 s:
+  after it ends). Decoder label "CW-DEEP *" while a tone is tracked. Log every 5 s:
   `CW-DEEP: locked|searching <pitch> Hz, SNR, pending, runs, commits, CPU %`. Bench
   2026-12-16, locked on a broadcast carrier (8 s pending, the worst case): CPU 53-70 %.
   Host test: matches the ONNX graph with the int8 matrices (log-prob 2e-5; int8 moves it
@@ -219,7 +227,7 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   the model starts when a 45.45 Bd / 170 Hz signal is found, on the found centre and
   polarity, restarts when either moves (centre by > 10 Hz), and hands back to classic
   RTTY when the signal is something else. Runs the model on the last 8 s every 4 s and prints the characters
-  2-6 s behind. Decoder tile "RTTY-DEEP *" while text comes. Log every 5 s:
+  2-6 s behind. Decoder label "RTTY-DEEP *" while text comes. Log every 5 s:
   `RTTY-DEEP: text|quiet, runs, codes, unsure, overruns, noise, CPU %`. Bench
   2026-12-15 (80 m, no RTTY signal): CPU 22 % (one run in the 5 s) to 36 % (two), no
   overruns; band noise gave ~1 character a minute after the 0.5 confidence cut ("unsure"
@@ -288,33 +296,40 @@ Bench 2026-12-12: both record without gaps (`arecord -D hw:N,0 -f S16_LE -r 1600
   simulation shows ~2.5 dB less sensitivity than a full receiver. Default channel key
   only. Log: `MESH ...` per packet, `mesh: detects/syncs/crc ...` every 5 s.
   Decodes on air (reported 2026-12-16).
-- **NAVTEX:** USB, dial 1 kHz below the published frequency (BAND page 4: 489.0 for
+- **NAVTEX:** USB, dial 1 kHz below the published frequency (BAND memory page 3: 489.0 for
   490, 517.0 for 518, ...). Text as it is decoded; `*` marks a character lost in both
   copies. Polarity and bit order are found from the signal (the phasing at the start of
   each message sets the bit order). No NAVTEX station in Australia: 518 kHz needs DX
   conditions; the HF MSI frequencies carry more. Host-tested only.
-- **WEFAX:** USB, dial 1.9 kHz below the published frequency (BAND page 5: VMC, VMW).
+- **WEFAX:** USB, dial 1.9 kHz below the published frequency (BAND memory page 4: VMC, VMW).
   The chart replaces the panorama, scaled to 320 pixels wide at the chart's own aspect,
   and scrolls when it is longer than the picture. The start tone (or phasing) begins a
   new chart and lines it up; the stop tone keeps it until the next. Log: `WEFAX: new
   chart ...`, `WEFAX: stop tone after N lines`. Decodes on air (reported 2026-12-16).
-- **`mem N HZ MODE`** (console) sets BAND memory N (1..50); `mem N off` clears it.
+- **`mem N HZ MODE`** (console) sets BAND memory N (1..64); `mem N off` clears it.
 - **Choosing a decoder retunes** (not at power-on): FT8/FT4/WSPR/CW/RTTY/SSTV go to their
   usual frequency in the current band, else in the nearest amateur band, else on 20 m
   (else stay); APRS 145.175, AIS 162.000, MESH 919.875, HORUS 434.1985 USB, POCSAG
   148.3375 NFM, SONDE 401.5 NFM (stays if already in 400-406 MHz); NAVTEX and WEFAX to the
   nearest frequency of their list. Log: `decoder preset: <Hz> <mode>, <band>`. Table: app/band_plan.c.
-- `qth LOCATOR` (console, saved) or HARD > Set Grid sets home for range/bearing/elevation.
+- `qth LOCATOR` (console, saved) or MENU > Decoders > My locator sets home for range/bearing/elevation.
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
-- MODE menu "Decoder" tile opens SELECT DECODER: one button each for None, CW, RTTY,
-  FT8, FT4, WSPR, SONDE, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap
-  chooses and returns to the main screen (the volume knob steps through them there); SONDE opens a
-  second screen, SELECT RADIOSONDE: RS41, iMet-4, C50 and HORUS (amateur balloons; the
-  SONDE button is lit for it too); a tap on CW while CW is
-  the decoder switches between CW and CW-DEEP (the button and the Decoder tile show which),
-  and RTTY the same way between RTTY and RTTY-DEEP;
-  "Min SNR" filters FT8/FT4/WSPR lines. `status` shows heap use.
+- DECODE (rail) opens the decoder screen: one button each for Off, CW, RTTY, FT8, FT4,
+  WSPR, SONDE >, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap chooses and
+  returns to the main screen (the volume knob steps through them there); SONDE > opens
+  a second screen: RS41, iMet-4, C50 and HORUS (amateur balloons; the SONDE button is
+  lit for it too), and Back. In an `NN=1` build, a tap on CW while CW is the decoder
+  switches between CW and CW-DEEP, and RTTY the same way between RTTY and RTTY-DEEP.
+  MENU > Decoders > Min SNR filters FT8/FT4/WSPR lines. `status` shows heap use.
+- **Spot map (FT8/FT4/WSPR):** the info line's SCOPE / MAP / AZIMUTH switches (a long
+  press on the scope gives MAP, on a map the scope). AZIMUTH: 284 px azimuthal
+  equidistant disc around the home locator, rings every 5000 km, its own title line
+  (decoder, frequency: tap for the keypad; SCOPE / MAP) and a panel (the selected spot:
+  call, locator, SNR, km, bearing, time heard; spot count, home). Land cached 1 bit a
+  pixel in D2 SRAM. Bench 2026-12-22: a tap on a spot (VK2PW, 751 km, bearing 47)
+  selects it; a printf `%lld` in the panel (not in newlib-nano) had restarted the radio
+  on that tap, fixed in f4bfd81.
 
 ## 6. Morning checklist (2026-12-12 overnight build)
 1. **The radio hung at about 02:45 local** (no USB task, no CAT answer) while

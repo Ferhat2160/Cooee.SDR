@@ -29,7 +29,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   18 bpp, DMA1 S2 strips; frame-buffer-less gfx with anti-aliased DejaVu fonts
 - ✅ Touch: FocalTech FT6236/FT6336U @0x38 identified from stock; init, rotation mapping,
   jitter filter as stock; bench: coordinates correct
-- ✅ Backlight TIM4 CH3 62.5 kHz as stock; VISUAL brightness min/max, reduce/sleep timers
+- ✅ Backlight TIM4 CH3 62.5 kHz as stock; MENU > Display brightness min/max, dim/sleep timers
 - ✅ Encoders + knob buttons (ADC ladder on PA1, bench-verified), encoder reverse from settings
 - ✅ Power button: short = display off/on, hold = save settings + power off as stock: MCU Standby,
   woken by the button (bench 2026-12-14; releasing PC6 alone left the CPU running on the battery)
@@ -38,12 +38,12 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 
 ## M4 — receiver feature parity
 - ✅ NFM, WFM mono/stereo + RDS (PS on the info strip), SAM/SAM-U/SAM-L, variable filters
-  (FLT box + knobs), manual notch: host-tested (`host/test_rx_modes`), in the firmware;
+  (FILTER screen + knobs), manual notch: host-tested (`host/test_rx_modes`), in the firmware;
   🔶 bench: WFM/NFM need an FM antenna (WFM stereo now reaches the speaker/headphones: L/R slot order unverified)
 - ✅ AGC OFF/FAST/MEDIUM/SLOW/LONG, NB (IQ blanker), NR (spectral / CW LMS), squelch +
   adaptive SQL, EQ presets (WFM): host-tested (`host/test_audio_proc`), in the firmware.
   Value ranges and time constants are ours (stock's not recovered)
-- ✅ HARD menu: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
+- ✅ MENU > Radio / System: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
 - 🔶 ATT/preselector: protocol as stock; needs the optional HF board, not fitted on the owner's radio (untested). SW antenna (50 Ω / Hi-Z relay) not implemented: pins not found yet
 - ✅ Stock's LO offset (tune struct +0x30) investigated: 0 at boot, no writer found, so stock
@@ -61,7 +61,7 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ M17 phase 1 (receive): LSF callsigns/type/CAN, late join from the LICH, META text,
   SMS packets; host-tested (spec transmitter, AWGN, +-1 kHz, +-100 ppm). Phase 2:
   Codec 2 voice. Not yet heard on air
-- ✅ POCSAG (512/1200/2400), WEFAX (120/576, picture view, BoM VMC/VMW in BAND page 5),
+- ✅ POCSAG (512/1200/2400), WEFAX (120/576, picture view, BoM VMC/VMW in BAND memory page 4),
   Meshtastic LongFast receive (LoRa through the ~145 kHz I/Q band, ~2.5 dB penalty in
   simulation): decode on air (2026-12-16)
 - ✅ NAVTEX (SITOR-B): host-tested, in the firmware; 🔶 on air
@@ -69,11 +69,11 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   console `mycall`), signal subtraction, 2 passes. Host: 50 % point FT8 −18 → −20 dB, FT4
   −13 → −16 dB; crowded band +30 % (FT8) / +80 % (FT4); 0 false decodes in 2000 noise slots.
   🔶 decode time on the radio (estimate 1.1–2.0 s per crowded FT8 slot; 1.5 s budget set)
-- ✅ Decoder UI: MODE menu Decoder tile cycles OFF/CW/RTTY/FT8/FT4/WSPR/SONDE/HORUS, Min SNR, tap clears
+- ✅ Decoder UI: DECODE screen (one button per decoder, SONDE > for the types and HORUS), Min SNR, tap clears
 
 ## M6 — USB, storage, system
 - ✅ USB: console + TS-480 CAT (replies as stock) + UAC1 audio (16 kHz audio, 160 kHz I/Q;
-  HARD menu or one-shot `usbaudio`), bench: both streams record cleanly. Stock's audio-OUT
+  MENU > System or one-shot `usbaudio`), bench: both streams record cleanly. Stock's audio-OUT
   stream and RNDIS/ECM are not offered
 - 🔶 Screen mirror: third CDC port + `web/index.html` (Web Serial) shows the screen on a PC
   and sends touch, knob turns and knob presses back. RLE RGB565 of every strip drawn, the
@@ -85,12 +85,15 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ Screen page audio: Listen plays the UAC1 audio input (voice processing off; from a file
   page, the default input), Mute radio speaker ('M' frame, PE1 off while the page is
   connected). Bench 2026-12-14: audio heard, mute on/off/close-unmutes in the log
-- ✅ FRAM settings + 50 BAND memories (bench: save/load across reboot)
+- ✅ FRAM settings + 64 BAND memories (4 pages of 16; older records load unchanged) (bench: save/load across reboot)
 - ✅ RTC on LSE (bench: keeps time across reboots); battery % (divider 1:2, confirmed by the schematic)
 - ✅ Crash/hang recovery: fault capture to backup registers, IWDG ~8 s, reset cause in the log
 
-## M7 — UI parity
-- ✅ HARD / AUDIO / VISUAL / MODE / BAND (5 pages) / CLOCK menus, frequency keypad, all
-  top-row indicators, S-meter + SNR, output icon, save dot, stock tap grammar
-  (`host/test_ui` renders every screen to `host/ui_*.ppm`)
-- 🔶 Pixel-level look vs the real stock screens (built from the manual's photos)
+## M7 — UI
+- ✅ Own layout (2026-12-22, replaces the stock-style screens): navigation rail (BAND,
+  MODE, FILTER, DSP, DECODE, MENU), knob rail, header with frequency, S-meter + SNR and
+  chips; BAND with amateur/broadcast tabs and 64 memories, MODE with the tuning step,
+  FILTER passband screen, two-pane DSP and MENU lists, decoder screen, keypad, clock,
+  locator, HW status, credits (`host/test_ui` renders every screen to `host/ui_*.ppm`)
+- ✅ Spot map views: world map with zoom, azimuth map with spot selection; on the radio
+- ✅ Neural decoders out of the default build (`make NN=1` adds them); image 535 KB

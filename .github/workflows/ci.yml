@@ -43,6 +43,8 @@ jobs:
           make -j"$(nproc)" all
       - name: make smoke
         run: make smoke
+      - name: make NN=1 (the neural decoders, not in the image, still build)
+        run: make -j"$(nproc)" BUILD=build-nn NN=1 all
       - name: Package images
         run: |
           rev="$(git describe --always --dirty)"
