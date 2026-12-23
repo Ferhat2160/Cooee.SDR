@@ -19,6 +19,16 @@ int main(void)
     memset(fram, 0x00, sizeof fram);
     CHECK(settings_load(&s, rd) == SET_BLANK, "blank 00");
     CHECK(s.freq_hz == 774000u && s.mode == DM_AM, "defaults");
+    {   /* a record from the 7-step table: its 100k (index 6) becomes index 8, 1k stays */
+        settings_t o; settings_defaults(&o);
+        CHECK(o.step_tab == 1, "defaults use the 9-step table");
+        o.step_tab = 0; o.step_i = 6; settings_sanitize(&o);
+        CHECK(o.step_i == 8 && o.step_tab == 1, "old 100k step -> index %d", o.step_i);
+        o.step_tab = 0; o.step_i = 2; settings_sanitize(&o);
+        CHECK(o.step_i == 2, "old 1k step -> index %d", o.step_i);
+        o.step_i = 6; settings_sanitize(&o);
+        CHECK(o.step_i == 6, "new 12.5k step stays (%d)", o.step_i);
+    }
     settings_t d; settings_defaults(&d); t = d; settings_sanitize(&t);
     CHECK(memcmp(&d, &t, sizeof d) == 0, "defaults survive sanitize");
 

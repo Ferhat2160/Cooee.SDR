@@ -30,6 +30,7 @@ void settings_defaults(settings_t *s)
     memset(s, 0, sizeof *s);
     s->freq_hz = 774000u; s->mode = DM_AM;           /* owner's choice (bench 2026-12-12) */
     s->step_i = 2;                                    /* 1 kHz */
+    s->step_tab = 1;                                  /* the 9-step table */
     s->volume = 0x30; s->out = OUT_SPK;
     s->tc_kx = s->tc_ky = 4096;                       /* touch: no correction */
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
@@ -95,7 +96,11 @@ void settings_sanitize(settings_t *s)
 {
     CLAMP(s->freq_hz, 50000u, 2000000000u);
     if (s->mode >= DM_COUNT) s->mode = DM_AM;
-    CLAMP(s->step_i, 0, 6);
+    if (s->step_tab == 0) {                           /* the 7-step table: 100k was 6 */
+        if (s->step_i == 6) s->step_i = 8;
+        s->step_tab = 1;
+    }
+    CLAMP(s->step_i, 0, 8);
     CLAMP(s->volume, 0, 63);
     if (s->out > OUT_BOTH) s->out = OUT_SPK;
     for (int m = 0; m < DM_COUNT; ++m) {
@@ -174,6 +179,9 @@ set_load_t settings_load(settings_t *s, set_read_fn rd)
     if (h.version != SET_VERSION) {                  /* only version 1 exists: keep defaults */
         return SET_BAD_CRC;
     }
+    /* a record from before the 9-step table: its length (or its zero padding) does not
+     * hold step_tab; 0 makes settings_sanitize move its 100k step to the new index */
+    if (h.len < offsetof(settings_t, step_tab) + sizeof tmp.step_tab) tmp.step_tab = 0;
     /* a record from before the AM presets: its length (or its trailing padding) does
      * not hold them, so put the defaults back; an AM filter still at the old default
      * width (0..4500) becomes the broadcast preset's 0..6000 */

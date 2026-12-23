@@ -57,7 +57,9 @@ gfx_color_t spec_palette(uint8_t v)
     return RGB(a[0] + (b[0] - a[0]) * f / 255, a[1] + (b[1] - a[1]) * f / 255, a[2] + (b[2] - a[2]) * f / 255);
 }
 
-typedef struct { const spec_t *s; int h; uint8_t top[SPEC_W]; } trace_ctx;
+/* The trace: one solid green line, 2 px thick. Each column draws from its own level to
+ * its left neighbour's, so steep slopes stay joined (no fill under it). */
+typedef struct { const spec_t *s; int h; uint8_t top[SPEC_W], lo[SPEC_W], hi[SPEC_W]; } trace_ctx;
 
 static void row_trace(int row, uint8_t *p, int w, void *vctx)
 {
@@ -68,7 +70,7 @@ static void row_trace(int row, uint8_t *p, int w, void *vctx)
         gfx_color_t c = RGB(12, 18, 26);                           /* the Cooee look (ui/ui.c) */
         if (grid || x % 76 == 0) c = RGB(24, 33, 43);
         if (x >= t->s->band_x0 && x <= t->s->band_x1) c = RGB(16, 38, 44);
-        if (from_bottom <= t->top[x]) c = (from_bottom == t->top[x]) ? RGB(226, 234, 240) : RGB(34, 58, 70);
+        if (from_bottom >= t->lo[x] && from_bottom <= t->hi[x]) c = RGB(64, 224, 96);
         if (x == t->s->marker_x) c = RGB(53, 214, 192);
         gfx_put(p, c);
     }
@@ -93,6 +95,12 @@ void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
     static trace_ctx t;
     t.s = s; t.h = h_spec;
     for (int i = 0; i < SPEC_W; ++i) t.top[i] = (uint8_t)(level(s, s->avg_db[i]) * (h_spec - 1) / 255);
+    for (int i = 0; i < SPEC_W; ++i) {
+        int a = t.top[i], b = i ? t.top[i - 1] : a;
+        int lo = a < b ? a : b, hi = a < b ? b : a;
+        if (hi == lo) lo = lo > 0 ? lo - 1 : 0;              /* flat: 2 px thick */
+        t.lo[i] = (uint8_t)lo; t.hi[i] = (uint8_t)hi;
+    }
     gfx_rows(x, y, SPEC_W, h_spec, row_trace, &t);
     static wf_ctx w; static int pal_ready;
     w.s = s;

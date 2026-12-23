@@ -46,7 +46,7 @@ typedef struct {
     /* receiver */
     uint32_t freq_hz;
     uint8_t  mode;                           /* DM_* */
-    uint8_t  step_i;                         /* index into the step table */
+    uint8_t  step_i;                         /* index into ui_steps[UI_NSTEPS] */
     uint8_t  volume;                         /* 0..63 codec */
     uint8_t  out;                            /* OUT_* */
     int16_t  bw_lo[DM_COUNT], bw_hi[DM_COUNT];
@@ -105,6 +105,10 @@ typedef struct {
      * axis is mirrored). Older records hold 0 here (padding, or past their length with the
      * defaults): settings_sanitize makes that 4096 / 0, no correction. */
     int16_t  tc_kx, tc_ox, tc_ky, tc_oy;
+    /* 1: step_i indexes the 9-step table (12.5k and 25k added). Older records hold 0
+     * (zero padding, or settings_load sets it when their length stops short):
+     * settings_sanitize moves their 100k (6) to 8 and sets 1. */
+    uint8_t  step_tab;
 } settings_t;
 #define TC_K_MIN  2867             /* |k|: 0.7 .. 1.4 */
 #define TC_K_MAX  5734

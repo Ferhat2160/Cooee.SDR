@@ -51,7 +51,7 @@
 #define DEC_LH    15
 #define DEC_W     53                         /* characters per decode line (font_tiny) */
 
-const uint32_t ui_steps[7] = { 10, 100, 1000, 5000, 9000, 10000, 100000 };
+const uint32_t ui_steps[UI_NSTEPS] = { 10, 100, 1000, 5000, 9000, 10000, 12500, 25000, 100000 };
 
 static const char *const MODE_NAMES[DM_COUNT] = { "AM", "LSB", "USB", "NFM", "WFM", "CW", "SAM" };
 const char *ui_mode_name(int dm) { return dm >= 0 && dm < DM_COUNT ? MODE_NAMES[dm] : "?"; }
@@ -484,16 +484,20 @@ static const char *dec_name(void)                /* the decoder as shown: SONDE 
 
 /* ---------------------------------------------------------------- MODE
  * The seven modes (a tap chooses and goes back to the main screen; AM in AM swaps
- * its presets), then the tuning step (a tap chooses, stays). */
+ * its presets), then the tuning step (a tap chooses, stays): two rows of five and four. */
 #define MD_Y0   (CONT_Y + 22)
 #define MD_H    46
 #define MD_DY   52
 #define ST_Y    (CONT_Y + 150)
-#define ST_W    48
-#define ST_DX   54
+#define ST_W    70
+#define ST_DX   75
 #define ST_H    36
+#define ST_DY   42
+#define ST_COLS 5
+#define ST_X(i) (52 + ((i) % ST_COLS) * ST_DX)
+#define ST_YI(i) (ST_Y + ((i) / ST_COLS) * ST_DY)
 static const uint8_t MODE_ORDER[DM_COUNT] = { DM_USB, DM_LSB, DM_AM, DM_SAM, DM_CW, DM_NFM, DM_WFM };
-static const char *const STEPN[7] = { "10", "100", "1k", "5k", "9k", "10k", "100k" };
+static const char *const STEPN[UI_NSTEPS] = { "10", "100", "1k", "5k", "9k", "10k", "12.5k", "25k", "100k" };
 static void mode_rect(int i, int *x, int *y) { *x = GB_X(i % 4); *y = MD_Y0 + (i / 4) * MD_DY; }
 static void draw_mode(void)
 {
@@ -505,7 +509,7 @@ static void draw_mode(void)
         button(x, y, GB_W, MD_H, &font_small, m == DM_AM ? ui_am_name() : ui_mode_name(m), S->mode == m);
     }
     gfx_text(52, ST_Y - 18, &font_tiny, "TUNING STEP (Hz)", FG, BG);
-    for (int i = 0; i < 7; ++i) button(52 + i * ST_DX, ST_Y, ST_W, ST_H, &font_small, STEPN[i], S->step_i == i);
+    for (int i = 0; i < UI_NSTEPS; ++i) button(ST_X(i), ST_YI(i), ST_W, ST_H, &font_small, STEPN[i], S->step_i == i);
 }
 static void to_main(void);
 static ui_action_t tap_mode(int x, int y)
@@ -521,8 +525,8 @@ static ui_action_t tap_mode(int x, int y)
         to_main();
         return a;
     }
-    for (int i = 0; i < 7; ++i) {
-        if (!in(x, y, 52 + i * ST_DX, ST_Y, ST_W, ST_H)) continue;
+    for (int i = 0; i < UI_NSTEPS; ++i) {
+        if (!in(x, y, ST_X(i), ST_YI(i), ST_W, ST_H)) continue;
         s_haptic = true;
         S->step_i = (uint8_t)i;
         s_content_dirty = true;
@@ -1522,8 +1526,9 @@ static bool freq_digit_pos(uint32_t p, int *x, int *w)
 }
 static uint32_t step_place(void)
 {
-    uint32_t st = ui_steps[S->step_i];
-    return st == 5000u || st == 9000u ? 1000u : st;
+    uint32_t st = ui_steps[S->step_i], p = 1u;       /* the digit it moves most: 5k, 9k -> 1k; 12.5k, 25k -> 10k */
+    while (p * 10u <= st) p *= 10u;
+    return p;
 }
 
 static void draw_freq(void)
@@ -1699,7 +1704,8 @@ static void knob_jobs(char *l1, char *v1, char *p1, char *l2, char *v2, char *p2
 {
     uint32_t st = ui_steps[S->step_i];
     snprintf(l1, 16, "TUNE");
-    if (st >= 1000) snprintf(v1, 16, "%luk", (unsigned long)(st / 1000)); else snprintf(v1, 16, "%lu Hz", (unsigned long)st);
+    if (st >= 1000 && st % 1000) snprintf(v1, 16, "%lu.%luk", (unsigned long)(st / 1000), (unsigned long)(st % 1000 / 100));
+    else if (st >= 1000) snprintf(v1, 16, "%luk", (unsigned long)(st / 1000)); else snprintf(v1, 16, "%lu Hz", (unsigned long)st);
     snprintf(p1, 16, "step"); snprintf(l2, 16, "VOL"); snprintf(v2, 16, "%d", S->volume); snprintf(p2, 16, "output");
     int wstep = S->mode == DM_WFM ? 500 : 50;
     switch (s_view) {
@@ -2466,7 +2472,7 @@ ui_action_t ui_knob_button(int knob, ui_btn_t ev)
         return a;
     }
     if (knob == 1) {
-        if (ev == UIB_SHORT) S->step_i = (uint8_t)((S->step_i + 1) % 7);
+        if (ev == UIB_SHORT) S->step_i = (uint8_t)((S->step_i + 1) % UI_NSTEPS);
         else if (ev == UIB_LONG) {                                     /* AM -> USB -> LSB -> AM (bench) */
             S->mode = S->mode == DM_AM ? DM_USB : S->mode == DM_USB ? DM_LSB : DM_AM;
         }

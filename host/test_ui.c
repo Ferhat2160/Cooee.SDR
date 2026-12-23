@@ -225,7 +225,7 @@ int main(void)
     }
     NAV(1); CHECK(ui_in_menu(), "MODE opens"); ppm("mode");
     MODEB(6); CHECK(S.mode == DM_WFM && !ui_in_menu(), "MODE: WFM, back to the main screen");
-    NAV(1); tapxy(52 + 2 * 54 + 24, 214 + 18); CHECK(S.step_i == 2 && ui_in_menu(), "step 1k, MODE stays (%d)", S.step_i);
+    NAV(1); tapxy(52 + 2 * 75 + 24, 214 + 18); CHECK(S.step_i == 2 && ui_in_menu(), "step 1k, MODE stays (%d)", S.step_i);
     NAV(1);
     #define DECSCR() NAV(4)
     DECSCR();
