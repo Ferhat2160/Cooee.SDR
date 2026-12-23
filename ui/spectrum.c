@@ -22,9 +22,13 @@ void spec_push(spec_t *s, const float *col_db)
 {
     s->wf_head = (s->wf_head + WF_ROWS - 1) % WF_ROWS;    /* newest row on top */
     s->wf_seq++;
+    for (int i = 0; i < SPEC_W; ++i) s->avg_db[i] += s->avg_k * (col_db[i] - s->avg_db[i]);
+    /* waterfall: the time-averaged level (FFT ave sets how much), softened 1-2-1 across the frequency. The raw FFT of
+     * noise swings by several dB from bin to bin and frame to frame, and drawn as it is the picture looks like
+     * sandpaper. (From GALENA SDR by Selenium2106.) */
     for (int i = 0; i < SPEC_W; ++i) {
-        s->avg_db[i] += s->avg_k * (col_db[i] - s->avg_db[i]);
-        s->wf[s->wf_head][i] = level(s, col_db[i] + s->wf_gain_db);
+        const float l = s->avg_db[i > 0 ? i - 1 : i], c = s->avg_db[i], r = s->avg_db[i < SPEC_W - 1 ? i + 1 : i];
+        s->wf[s->wf_head][i] = level(s, 0.25f * l + 0.5f * c + 0.25f * r + s->wf_gain_db);
     }
 }
 

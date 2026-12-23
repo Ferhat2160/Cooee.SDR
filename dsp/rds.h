@@ -8,7 +8,10 @@
  *        offsets (early / on time / late) for timing, half-bit slip detector
  *     -> carrier phase loop at the bit rate (decision directed, BPSK)
  *     -> differential decoding -> 26-bit blocks, syndrome check against the
- *        offset words A, B, C, C', D (no error correction) -> groups.
+ *        offset words A, B, C, C', D -> groups. A C or D block with exactly one wrong bit is
+ *        repaired when the link is otherwise good (A and B never are: they say which station
+ *        and which kind of group this is); text from a repaired block is only used once it
+ *        has been seen twice alike (the repair is ported from GALENA SDR by Selenium2106).
  *
  * Portable C99, no allocation, no platform headers. Not thread safe: the strings
  * may be read by the UI while the ISR updates them (a torn character at worst);
@@ -51,9 +54,11 @@ typedef struct {
     uint8_t  pty, tp, ta, ms;
     char     ps[9];                               /* last complete PS, NUL terminated */
     char     ps_buf[9]; uint8_t ps_mask;
+    uint8_t  ps_conf;                             /* PS segments confirmed: received clean, or twice alike when a bit had to be repaired */
     char     rt[65];                              /* last complete RadioText */
     char     rt_buf[65]; uint32_t rt_mask; int rt_ab, rt_len;
-    uint32_t groups, blocks_ok, blocks_bad, seq;
+    uint32_t rt_conf;                             /* the same for RadioText segments */
+    uint32_t groups, blocks_ok, blocks_bad, blocks_fixed, seq;   /* blocks_fixed: C/D blocks saved by the 1-bit repair (also counted in blocks_ok) */
 } rds_t;
 
 void rds_init(rds_t *s);

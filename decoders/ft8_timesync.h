@@ -8,10 +8,12 @@
 
 typedef enum { TS_UNSYNCED, TS_ACQUIRING, TS_LOCKED } ts_state_t;
 
-#define TS_MIN_DECODES  3      /* decodes needed in a slot to act */
-#define TS_MAX_STEP_MS  400    /* largest correction queued per slot */
+#define TS_MIN_DECODES  3      /* decodes for a confident slot: full correction, immediate lock, RTC write */
+#define TS_MIN_ACQ      1      /* fewest decodes that still steer the clock (CRC-checked): half the correction */
+#define TS_MAX_STEP_MS  700    /* largest correction queued per slot (10 % slew: 7 s, inside a 15 s slot) */
 #define TS_LOCK_MS      100    /* |median| below this => locked */
 #define TS_DEADBAND_MS  20     /* don't chase noise */
+#define TS_GOOD_SLOTS   2      /* thin slots (1-2 decodes) in a row inside TS_LOCK_MS => locked */
 
 void       ts_init(void);
 ts_state_t ts_state(void);

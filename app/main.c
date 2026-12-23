@@ -2345,5 +2345,9 @@ int main(void)
             static uint32_t nb;
             if ((nb++ % 12) == 0) rtt_printf("battery: raw %u (%lu mV)\n", battery_adc_read(), (unsigned long)battery_mv(battery_adc_read()));
         }
+        /* nothing left this pass: sleep the core until the next interrupt (SysTick at 1 kHz at the latest; the SAI DMA,
+         * USB, touch and encoder lines earlier). DMA and peripherals keep running in Sleep, so audio and the decoders are
+         * not affected; the loop used to spin flat out. (From GALENA SDR by Selenium2106.) */
+        __WFI();
     }
 }

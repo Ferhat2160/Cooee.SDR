@@ -31,6 +31,21 @@ int main(void)
     int64_t final = utc_now_ms() - truth;
     if (final > 60 || final < -60) { printf("FAIL: did not converge (%lld ms)\n", (long long)final); fails++; }
     if (ts_state() != TS_LOCKED) { printf("FAIL: not locked\n"); fails++; }
+
+    /* a quiet band: one or two decodes per slot (used to be ignored for ever) */
+    ts_init();
+    truth = 5000000; utc_init(truth - 1100);                    /* clock 1.1 s behind */
+    for (int slot = 0; slot < 16; ++slot) {
+        for (int ms = 0; ms < 15000; ++ms) { utc_tick_1khz(); truth++; }
+        int64_t err = utc_now_ms() - truth;
+        if (err < 2000 && err > -2000)
+            for (int k = 0; k < 1 + slot % 2; ++k) ts_add_dt((err + (rand() % 101 - 50)) / 1000.0f);
+        int32_t c = ts_end_slot();
+        printf("thin slot %2d: clock error %+5lld ms, correction %+4d ms, state %d\n", slot, (long long)err, c, ts_state());
+    }
+    final = utc_now_ms() - truth;
+    if (final > 100 || final < -100) { printf("FAIL: thin slots did not converge (%lld ms)\n", (long long)final); fails++; }
+    if (ts_state() != TS_LOCKED) { printf("FAIL: thin slots not locked\n"); fails++; }
     printf(fails ? "FAILED\n" : "PASSED\n");
     return fails;
 }
