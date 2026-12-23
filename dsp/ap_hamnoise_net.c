@@ -8,7 +8,7 @@
 #include <arm_acle.h>
 #endif
 
-const ap_hn_q8_model_t *const ap_hn_q8_cw = &k_hn_cw, *const ap_hn_q8_voice = &k_hn_voice;
+const ap_hn_q8_model_t *const ap_hn_q8_cw = &k_hn_cw;
 
 static float sigm(float x)
 {

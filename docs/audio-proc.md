@@ -180,8 +180,10 @@ panel says so. It goes off rather than to the spectral NR, so the rail box's cyc
 - **Size:** about 50 k weights, int8 with a scale per row (`tools/hamnoise_q8.py`).
 - **Latency:** 559 samples (35 ms).
 
-The HamNoise voice model is still in the build (`ap_hn_net_step`, tested in
-`test_audio_proc`) but the wrapper does not use it.
+Only the CW model is in the build. HamNoise's voice model was dropped from
+`ap_hamnoise_q8.h` (`tools/hamnoise_q8.py` writes the CW model alone), which saved 50 KB of
+flash; a build with HamNoise but without the Cooee NR network (`COOEE_CNR=0`) stops with an
+error. The float voice weights stay in `third_party/hamnoise` as HamNoise ships them.
 
 **Wrapper:**
 

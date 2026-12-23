@@ -21,7 +21,7 @@ typedef struct {
     const float *fc2_s; const int8_t *fc2_q; const float *fc2_b;
 } ap_hn_q8_model_t;
 
-extern const ap_hn_q8_model_t *const ap_hn_q8_cw, *const ap_hn_q8_voice;
+extern const ap_hn_q8_model_t *const ap_hn_q8_cw;   /* voice: the Cooee NR network (ap_cnr.c) */
 
 /* one frame: features (log1p |X|, DENOISE_INPUT_BINS) -> gains; state->hidden carries over */
 void ap_hn_net_step(const ap_hn_q8_model_t *m, denoise_gru_state_t *state,

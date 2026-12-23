@@ -126,7 +126,7 @@ static void hn_hop(ap_hn_t *h, const float *in, float *out)
     denoise_analyze_frame(s, s->input_fifo, s->magnitude, s->features);
 #if COOEE_HN
     if (h->model != AP_HN_BYPASS)
-        ap_hn_net_step(h->model == AP_HN_CW ? ap_hn_q8_cw : ap_hn_q8_voice, &s->gru, s->features, s->gains);
+        ap_hn_net_step(ap_hn_q8_cw, &s->gru, s->features, s->gains);   /* only CW comes here: voice is ap_cnr */
     else
 #endif
         for (int i = 0; i < DENOISE_INPUT_BINS; ++i) s->gains[i] = 1.0f;

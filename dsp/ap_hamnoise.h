@@ -26,6 +26,9 @@
 #ifndef COOEE_CNR
 #define COOEE_CNR COOEE_HN          /* voice: the Cooee NR network (dsp/ap_cnr.c) in place of HamNoise's */
 #endif
+#if COOEE_HN && !COOEE_CNR
+#error "HamNoise's voice model is no longer linked: voice needs the Cooee NR network (COOEE_CNR=1)"
+#endif
 #if COOEE_CNR
 #include "ap_cnr.h"
 #endif

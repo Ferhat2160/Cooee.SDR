@@ -498,8 +498,9 @@ static void test_neural(void)
     }
 
     /* int8 network against the float original (denoise_gru_step) on the same frames:
-     * keyed CW and speech-like at 9.6 kHz with noise, through the HamNoise STFT */
-    for (int which = 0; which < 2; ++which) {
+     * keyed CW at 9.6 kHz with noise, through the HamNoise STFT (the CW model only: voice is
+     * the Cooee NR network, tested in test_cnr) */
+    for (int which = 0; which < 1; ++which) {
         static denoise_stream_t st;
         static denoise_gru_state_t gf, gq;
         denoise_stream_init(&st); denoise_gru_reset(&gf); denoise_gru_reset(&gq);
@@ -517,7 +518,7 @@ static void test_neural(void)
         for (int f = 0; f + DENOISE_FFT_LENGTH <= n96; f += DENOISE_HOP_LENGTH) {
             denoise_analyze_frame(&st, a + f, st.magnitude, st.features);
             denoise_gru_step(which ? &k_voice_reduction_model : &k_denoise_model, &gf, st.features, gfl);
-            ap_hn_net_step(which ? ap_hn_q8_voice : ap_hn_q8_cw, &gq, st.features, gq8);
+            ap_hn_net_step(ap_hn_q8_cw, &gq, st.features, gq8);
             for (int k = 0; k < DENOISE_INPUT_BINS; ++k) {
                 double d = fabs(gfl[k] - gq8[k]);
                 if (d > dmax) dmax = d;
