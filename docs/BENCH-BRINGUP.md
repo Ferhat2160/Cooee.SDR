@@ -169,7 +169,7 @@ output = unsaved, green flash = saved) and at power-off.
 `help`, `ver`, `status` (boot report, last reset cause, stack use), `save`,
 `tune kHz`, `mode am|usb|lsb|nfm|wfm|cw|sam`, `dec off|cw|rtty|ft8|ft4|wspr`, `mycall CALL`,
 `gain`, `lna`, `mixer`, `preamp`, `att`, `out`, `tone`, `spk`, `codec`, `presel`,
-`utc` (`make settime`), `fram ADDR`, `framscan` (read only), `usbaudio`
+`utc MS [DAY]` (`make settime` sends both: ms since midnight, days since 1970), `fram ADDR`, `framscan` (read only), `usbaudio`
 (one boot with USB audio), `dfu`.
 
 The CAT port (if02) answers Kenwood TS-480 commands as stock (ID, FA, MD, IF, …).
@@ -204,7 +204,7 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
   on the waterfall was a clock off by over 2 s, fixed by `make settime`.
 - **RDS clock time:** on WFM, a station that sends group 4A logs `clock set from RDS clock
   time` (clock unset), `date set from RDS clock time ... time of day kept` (clock dated
-  before 2024: make settime sets only the time of day, the bench RTC said 2001-01-11), or
+  before 2024: Set clock sets only the time of day, as make settime did before it sent the day; the bench RTC said 2001-01-11), or
   `RDS clock time (PI ...): our clock is ±N s from it` (over 2 s, once per station).
   Melbourne: Triple M 105.1 sends 4A once a minute; triple j, Nova and ABC Classic do not.
 - **Touch filter:** a contact shorter than the filter logs `touch ignored: N ms`.

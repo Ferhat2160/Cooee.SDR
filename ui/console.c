@@ -32,7 +32,8 @@ const char CONSOLE_HELP[] =
     "  qth LOCATOR   your Maidenhead locator (balloon distance/bearing), e.g. PF95hb\r\n"
     "  presel N      force HF-board filter bits (0x1c LPF 500k, 0x16 0.5-1.5M,\r\n"
     "                0x02 1.5-4.5M, 0x08 HPF 4.5M, 0 none) until the next tune\r\n"
-    "  utc MS        set the clock: UTC milliseconds since midnight (make settime)\r\n"
+    "  utc MS [DAY]  set the clock: UTC ms since midnight, and the date as days since\r\n"
+    "                1970-01-01 (make settime sends both; without DAY the date is kept)\r\n"
     "  status        boot report again: FRAM, settings, RTC, battery, receiver\r\n"
     "  flashinfo     flash size, option bytes, bank protection (read only)\r\n"
 #if COOEE_NN
@@ -227,6 +228,17 @@ static cmd_t parse(cline_t *c)
         if (!eq(w, T[i].name)) continue;
         if (!argp) return CMD_BADARG;
         char *a2 = NULL;
+        if (T[i].cmd == CMD_UTC) {                       /* a second number, the day, is optional */
+            char *q = (char *)argp;
+            while (*q && *q != ' ') q++;
+            c->arg2 = -1;
+            if (*q) {
+                *q = 0; char *d = q + 1; while (*d == ' ') d++;
+                int32_t day;                             /* 2024-01-01 .. 2099-12-31 */
+                if (!number(d, &day) || day < 19723 || day > 47481) return CMD_BADARG;
+                c->arg2 = day;
+            }
+        }
         if (T[i].cmd == CMD_CODEC) {                     /* two numbers */
             char *q = (char *)argp;
             while (*q && *q != ' ') q++;

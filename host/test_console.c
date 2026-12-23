@@ -107,6 +107,10 @@ int main(void)
     CHECK(feed(&c, "mode fm\r") == CMD_BADARG, "mode bad");
     CHECK(feed(&c, "utc 86399999\r") == CMD_UTC && c.arg == 86399999, "utc max");
     CHECK(feed(&c, "utc 86400000\r") == CMD_BADARG, "utc range");
+    CHECK(feed(&c, "utc 1000\r") == CMD_UTC && c.arg == 1000 && c.arg2 == -1, "utc without a day keeps the date");
+    CHECK(feed(&c, "utc 13435000 20810\r") == CMD_UTC && c.arg == 13435000 && c.arg2 == 20810, "utc with the day");
+    CHECK(feed(&c, "utc 1000 11333\r") == CMD_BADARG, "utc day before 2024");
+    CHECK(feed(&c, "utc 1000 x\r") == CMD_BADARG, "utc day not a number");
 
     printf("console: %s\n", fails ? "FAILED" : "ring + commands OK");
     return fails != 0;

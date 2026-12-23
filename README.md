@@ -235,7 +235,7 @@ make test         # host tests: drivers vs stock golden vectors, DSP, every deco
 make smoke        # boot the firmware in Unicorn and compare its hardware set-up with stock
 make dfu          # ask the running open firmware to enter DFU
 make flash-dfu    # write build/malahit.bin over USB DFU
-make settime      # set the radio's clock from the PC
+make settime      # set the radio's clock and date from the PC
 ```
 
 **First flash from stock:** switch the radio off. Hold the volume-knob button, connect

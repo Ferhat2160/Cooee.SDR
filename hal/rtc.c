@@ -84,8 +84,8 @@ bool rtc_write_ms(int64_t utc_ms)
     uint32_t tod = (uint32_t)(sec % 86400), frac_ms = (uint32_t)(utc_ms % 1000);
     int y; unsigned mo, d;
     civil_from_days(days, &y, &mo, &d);
-    /* A clock without a date (set by time of day only, `make settime` or the CLOCK
-     * menu): 2001-01-01, not 2000. INITS ("calendar set") reads 1 only when the year
+    /* A clock without a date (set by time of day only: the CLOCK menu, `utc MS`, or
+     * `make settime` before it sent the day): 2001-01-01, not 2000. INITS ("calendar set") reads 1 only when the year
      * field is not 0, so with year 2000 the next boot found the RTC "not set". */
     if (y < 2001 || y > 2099) { y = 2001; mo = 1; d = 1; days = days_from_civil(y, mo, d); }
     unsigned wd = (unsigned)((days + 3) % 7) + 1;              /* 1 = Monday */

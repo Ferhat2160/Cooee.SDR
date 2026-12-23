@@ -117,12 +117,12 @@ dfu:
 	stty -F "$(DFU_TTY)" raw -echo 115200 && { sleep 0.5; printf 'dfu\r'; sleep 0.5; } > "$(DFU_TTY)"; \
 	for i in $$(seq 20); do dfu-util -l 2>/dev/null | grep -q 0483:df11 && { echo "radio is in DFU (0483:df11)"; exit 0; }; sleep 0.5; done; \
 	echo "no DFU device appeared"; exit 1
-# Set the radio's clock from this PC (keep the PC NTP-synced). The time is taken
+# Set the radio's clock and date from this PC (keep the PC NTP-synced). The time is taken
 # after the port's 250 ms quiet window, just before the command is written.
 settime:
 	@if [ -z "$(DFU_TTY)" ]; then echo "open-firmware serial port not found"; exit 1; fi; \
 	stty -F "$(DFU_TTY)" raw -echo 115200 && { sleep 0.5; \
-	  printf 'utc %s\r' $$(( $$(date -u +%s%3N) % 86400000 )); sleep 0.3; } > "$(DFU_TTY)"; \
+	  t=$$(date -u +%s%3N); printf 'utc %s %s\r' $$(( t % 86400000 )) $$(( t / 86400000 )); sleep 0.3; } > "$(DFU_TTY)"; \
 	echo "clock sent: $$(date -u +%H:%M:%S.%3N) UTC"
 rtt:
 	openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \

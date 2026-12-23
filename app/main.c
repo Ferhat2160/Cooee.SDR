@@ -1277,8 +1277,8 @@ static bool pocsag_start(void)
  * Melbourne: Triple M does, triple j, Nova and ABC Classic do not).
  * - Clock not set (no RTC time, no make settime, no Set clock): set it, date and time, to about
  *   0.1 s without a PC, close enough for FT8 to take over.
- * - Clock set but dated before 2024: make settime and Set clock set only the time of day, so the
- *   RTC's date may never have been set (bench: 2001-01-11). Take the date from RDS and keep our
+ * - Clock set but dated before 2024: Set clock sets only the time of day (make settime did too
+ *   until it sent the day), so the RTC's date may never have been set (bench: 2001-01-11). Take the date from RDS and keep our
  *   time of day, which FT8 or the PC made more accurate than a broadcaster's.
  * - Otherwise leave it (some stations' clocks are off by seconds or minutes); a difference over
  *   2 s is logged once per station.
@@ -1668,15 +1668,20 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     case CMD_TONE:  s_tone = ra != 0; rtt_printf("tone %s (1 kHz, -6 dBFS)\n", ra ? "on" : "off"); break;
     case CMD_SPK:   board_speaker(ra != 0); rtt_printf("PE1 speaker enable %s\n", ra ? "high" : "low"); break;
     case CMD_CODEC: codec_write((uint8_t)ra, (uint16_t)ra2); rtt_printf("codec R%ld = 0x%03lx\n", (long)ra, (long)ra2); break;
-    case CMD_UTC: {
+    case CMD_UTC: {                            /* ra: ms since midnight; ra2: days since 1970, or -1 (keep the date) */
         const int64_t DAY = 86400000;
         int64_t now = utc_now_ms(), t = now - now % DAY + ra;
-        if (t - now >  DAY / 2) t -= DAY;
-        if (now - t >  DAY / 2) t += DAY;
-        if (t < 0) t += DAY;
+        if (ra2 >= 0) t = (int64_t)ra2 * DAY + ra;
+        else {
+            if (t - now >  DAY / 2) t -= DAY;
+            if (now - t >  DAY / 2) t += DAY;
+            if (t < 0) t += DAY;
+        }
         utc_set_ms(t); s_clock_set = true;     /* applied at the next 1 kHz tick: write t, not utc_now_ms() */
         bool r = rtc_write_ms(t);
-        rtt_printf("clock set from host (was %+ld ms off)%s\n", (long)(now - t), r ? ", RTC updated" : ", no RTC");
+        const int64_t off = now - t;           /* newlib-nano printf: no %lld; a date change is days off */
+        if (off > DAY || off < -DAY) rtt_printf("clock and date set from host (was %+ld days off)%s\n", (long)(off / DAY), r ? ", RTC updated" : ", no RTC");
+        else rtt_printf("clock set from host (was %+ld ms off)%s\n", (long)off, r ? ", RTC updated" : ", no RTC");
         break; }
     case CMD_PRESEL: fe_force_lf((uint8_t)ra); rtt_printf("preselector forced to 0x%02lx\n", (long)ra); break;
     case CMD_STATUS:
