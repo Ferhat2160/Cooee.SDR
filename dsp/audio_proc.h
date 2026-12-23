@@ -111,6 +111,26 @@ void ap_nr_cw(ap_nr_t *nr, float *x, size_t n);      /* no added delay */
  * same per-bin gains, so the image stays where it was; both delayed AP_NR_DELAY */
 void ap_nr_speech_ms(ap_nr_t *nr, float *m, float *s, size_t n);
 
+/* ---- Auto notch (ANF) ---------------------------------------------------- */
+/* NLMS predictor with a decorrelation delay (from GALENA SDR by Selenium2106): it predicts what
+ * repeats (steady tones, heterodynes, switch-mode supply lines) from the past and subtracts it;
+ * speech and noise are not predictable at that delay, so they pass. Mode 1 Light (32 taps, delay
+ * 24) follows a few tones; mode 2 Strong (128 taps, delay 48) also takes a comb of supply lines.
+ * Not for CW (it would remove the tone) or WFM (music): the chain keeps it off there. */
+#define AP_ANF_TAPS_MAX 128
+#define AP_ANF_RING     256         /* power of two >= taps + delay (128 + 48) */
+typedef struct {
+    int   mode;                     /* 0 off, 1 light, 2 strong */
+    int   taps, dly;                /* taps: even */
+    float mu, leak;
+    float w[AP_ANF_TAPS_MAX];       /* w[j] weighs the j-th oldest sample of the window */
+    float r[2 * AP_ANF_RING];       /* history, written twice (i and i + RING): any window is contiguous */
+    unsigned wr;
+} ap_anf_t;
+void ap_anf_init(ap_anf_t *a);
+void ap_anf_set(ap_anf_t *a, int mode);          /* 0..2; a change of mode restarts the filter */
+void ap_anf_process(ap_anf_t *a, float *x, size_t n);
+
 /* ---- Equalizer ---------------------------------------------------------- */
 #define AP_EQ_BANDS 5               /* LS 100 Hz, PK 300 Hz, PK 1 kHz, PK 3 kHz, HS 6 kHz */
 
@@ -168,6 +188,7 @@ typedef struct {
     int   nr_on;
     int   nr_thresh;                /* 1..10 (speech NR; Neural: floor -3..-30 dB, 10 = model alone) */
     int   nr_neural;                /* 1: the neural NR (ap_hamnoise) instead of spectral / LMS */
+    int   anf_mode;                 /* auto notch 0 off, 1 light, 2 strong (off when bw_hz <= AP_NR_CW_MAX_BW) */
     float bw_hz;                    /* demod audio bandwidth: <= 1000 Hz selects the CW NR */
     /* AGC */
     ap_agc_mode_t agc_mode;
@@ -191,6 +212,7 @@ typedef struct {
     ap_eq_t  eq;
     ap_sq_t  sq;
     ap_nr_kind_t nr_kind;
+    ap_anf_t anf;                   /* auto notch, before the NR */
     int      nr_active;
     ap_hn_t *hn;                    /* neural NR: heap, only while it is on (audio_proc_attach_hn); NULL = none */
     int      open;                  /* combined gate state after the last block */

@@ -59,7 +59,19 @@ typedef struct {
     char     rt_buf[65]; uint32_t rt_mask; int rt_ab, rt_len;
     uint32_t rt_conf;                             /* the same for RadioText segments */
     uint32_t groups, blocks_ok, blocks_bad, blocks_fixed, seq;   /* blocks_fixed: C/D blocks saved by the 1-bit repair (also counted in blocks_ok) */
+    /* clock time (group 4A, from clean C and D blocks only; from GALENA SDR by Selenium2106). A station
+     * sends it at the start of each minute; cleared on a PI change and by rds_reset. */
+    uint8_t  ct_valid, ct_h, ct_m;                /* UTC hour and minute */
+    int8_t   ct_off;                              /* local offset, half hours (UTC-5 = -10) */
+    int32_t  ct_mjd;                              /* modified Julian day */
+    uint32_t ct_seq;                              /* +1 for every valid 4A group: a minute has just begun */
 } rds_t;
+
+/* UTC of a 4A clock time: milliseconds since 1970 at the start of that minute (MJD 40587 = 1970-01-01) */
+static inline int64_t rds_ct_utc_ms(int32_t mjd, int h, int m)
+{
+    return ((int64_t)(mjd - 40587) * 86400 + h * 3600 + m * 60) * 1000;
+}
 
 void rds_init(rds_t *s);
 /* Clear the receiver and decoded data, keep the LO table (cheap enough for an ISR). */

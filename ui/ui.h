@@ -63,7 +63,7 @@ typedef enum {
     UIA_SET_GRID,                  /* the UI wrote settings.qth (HARD > Set Grid) */
     UIA_CLEAR_DECODES,
     UIA_SAVE_NOW,
-    UIA_TOUCH_CAL,                 /* MENU > Display > Touch calibration done: save the settings */
+    UIA_TOUCH_CAL,                 /* MENU > Touch > Touch calibration done: save the settings */
 } ui_action_kind_t;
 typedef struct { ui_action_kind_t kind; int32_t arg; } ui_action_t;
 

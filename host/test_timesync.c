@@ -46,6 +46,34 @@ int main(void)
     final = utc_now_ms() - truth;
     if (final > 100 || final < -100) { printf("FAIL: thin slots did not converge (%lld ms)\n", (long long)final); fails++; }
     if (ts_state() != TS_LOCKED) { printf("FAIL: thin slots not locked\n"); fails++; }
+
+    /* one decode a slot from stations whose own clocks are up to 250 ms out: a right clock is
+     * left alone (no wobble), and a lock is kept */
+    {
+        int64_t moved = 0;
+        for (int slot = 0; slot < 30; ++slot) {
+            for (int ms = 0; ms < 15000; ++ms) { utc_tick_1khz(); truth++; }
+            int64_t err = utc_now_ms() - truth;
+            ts_add_dt((err + (rand() % 501 - 250)) / 1000.0f);
+            int32_t c = ts_end_slot();
+            moved += c < 0 ? -c : c;
+            if (ts_state() != TS_LOCKED) { printf("FAIL: single decodes dropped the lock (slot %d)\n", slot); fails++; break; }
+        }
+        printf("single-decode slots, a right clock: corrections total %lld ms\n", (long long)moved);
+        if (moved != 0) { printf("FAIL: single decodes within %d ms moved the clock\n", TS_SINGLE_MS); fails++; }
+    }
+    /* ... but one decode a slot still pulls in a clock that is well out */
+    ts_init();
+    truth = 9000000; utc_init(truth + 1500);                        /* 1.5 s ahead */
+    for (int slot = 0; slot < 12; ++slot) {
+        for (int ms = 0; ms < 15000; ++ms) { utc_tick_1khz(); truth++; }
+        int64_t err = utc_now_ms() - truth;
+        ts_add_dt((err + (rand() % 101 - 50)) / 1000.0f);
+        ts_end_slot();
+    }
+    final = utc_now_ms() - truth;
+    printf("single-decode slots from 1.5 s ahead: clock error %+lld ms\n", (long long)final);
+    if (final > TS_SINGLE_MS + 60 || final < -(TS_SINGLE_MS + 60)) { printf("FAIL: single decodes did not pull the clock in (%lld ms)\n", (long long)final); fails++; }
     printf(fails ? "FAILED\n" : "PASSED\n");
     return fails;
 }

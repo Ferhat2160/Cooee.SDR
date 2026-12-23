@@ -31,6 +31,14 @@ int32_t ts_end_slot(void)
     /* Few decodes (quiet band, weak signals) used to leave the clock unsynced for ever: a slot with
      * 1-2 decodes now steers at half gain and locks after TS_GOOD_SLOTS agreeing slots in a row. */
     const bool thin = n < TS_MIN_DECODES;
+    if (n == 1 && a <= TS_SINGLE_MS) {
+        /* One decode within TS_SINGLE_MS is no evidence against our clock (that station's own
+         * clock may be off as much): no correction, and LOCKED stays. It still counts towards a
+         * lock when it is inside TS_LOCK_MS. */
+        if (a <= TS_LOCK_MS && ++s_good >= TS_GOOD_SLOTS) s_state = TS_LOCKED;
+        else if (s_state == TS_UNSYNCED) s_state = TS_ACQUIRING;
+        return 0;
+    }
     s_good = (a <= TS_LOCK_MS) ? s_good + 1 : 0;
     if (a <= TS_LOCK_MS && (!thin || s_good >= TS_GOOD_SLOTS)) s_state = TS_LOCKED;
     else if (a > TS_LOCK_MS || s_state == TS_UNSYNCED) s_state = TS_ACQUIRING;

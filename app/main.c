@@ -352,6 +352,7 @@ static void apply_audio(void)
     if (s_set.nr_on && s_set.nr_type == NR_TYPE_NEURAL) { if (!hn_acquire()) hn_give_up("no heap for its 47 KB"); }
     else hn_release();
     c.nr_on = s_set.nr_on; c.nr_thresh = s_set.nr_thresh; c.nr_neural = s_set.nr_type == NR_TYPE_NEURAL;
+    c.anf_mode = (s_set.mode == DM_WFM || s_set.mode == DM_CW) ? 0 : s_set.anf_mode;   /* it would eat the CW note / the music */
     c.bw_hz = (float)(s_set.bw_hi[s_set.mode] - (s_set.mode == DM_USB || s_set.mode == DM_LSB || s_set.mode == DM_CW ? s_set.bw_lo[s_set.mode] : 0));
     c.agc_mode = (ap_agc_mode_t)s_set.agc_mode;
     c.agc_lim_db = 20.0f * log10f(s_set.agc_lim / 100.0f);
@@ -1272,6 +1273,49 @@ static bool pocsag_start(void)
     return true;
 }
 
+/* RDS clock time (group 4A): an FM station sends UTC at the start of each minute (bench 2026-12-23,
+ * Melbourne: Triple M does, triple j, Nova and ABC Classic do not).
+ * - Clock not set (no RTC time, no make settime, no Set clock): set it, date and time, to about
+ *   0.1 s without a PC, close enough for FT8 to take over.
+ * - Clock set but dated before 2024: make settime and Set clock set only the time of day, so the
+ *   RTC's date may never have been set (bench: 2001-01-11). Take the date from RDS and keep our
+ *   time of day, which FT8 or the PC made more accurate than a broadcaster's.
+ * - Otherwise leave it (some stations' clocks are off by seconds or minutes); a difference over
+ *   2 s is logged once per station.
+ * Polled every main-loop pass, so the age of a new 4A group is the group itself (88 ms) plus the
+ * audio path. (From GALENA SDR by Selenium2106.) */
+#define RDS_CT_LATENCY_MS 100
+static void rds_clock_poll(void)
+{
+    static uint32_t seen; static uint16_t warned_pi;
+    if (s_set.mode != DM_WFM) return;
+    const rds_t *r = rx_rds(&s_rx);
+    if (!r->ct_valid) { seen = r->ct_seq; return; }
+    if (r->ct_seq == seen) return;
+    seen = r->ct_seq;
+    if (r->ct_mjd < 60310 || r->ct_mjd > 80000) return;           /* before 2024 or far ahead: a bad clock */
+    const int64_t t = rds_ct_utc_ms(r->ct_mjd, r->ct_h, r->ct_m) + RDS_CT_LATENCY_MS;
+    const int64_t now = utc_now_ms(), d = now - t, DAY = 86400000;
+    if (!s_clock_set) {
+        utc_set_ms(t); s_clock_set = true;
+        const bool rtc = rtc_write_ms(t);
+        rtt_printf("clock set from RDS clock time (PI %04X)%s\n", (unsigned)r->pi, rtc ? ", RTC updated" : "");
+        ui_decode_line("Clock set from the FM station's RDS time");
+    } else if (now < 1704067200000LL) {                             /* before 2024-01-01: no date was ever set */
+        int64_t t2 = t - t % DAY + now % DAY;                       /* RDS date, our time of day */
+        if (t2 - t > DAY / 2) t2 -= DAY;
+        if (t - t2 > DAY / 2) t2 += DAY;                            /* across midnight: the nearer day */
+        utc_set_ms(t2);
+        const bool rtc = rtc_write_ms(t2);
+        rtt_printf("date set from RDS clock time (PI %04X), time of day kept%s\n", (unsigned)r->pi, rtc ? ", RTC updated" : "");
+        ui_decode_line("Date set from the FM station's RDS time");
+    } else if ((d > 2000 || d < -2000) && r->pi != warned_pi) {
+        warned_pi = (uint16_t)r->pi;
+        rtt_printf("RDS clock time (PI %04X): our clock is %+ld s from it; left as it is\n", (unsigned)r->pi,
+                   (long)(d / 1000));                               /* newlib-nano printf: no %lld */
+    }
+}
+
 /* FT8/FT4/WSPR decode only within about 2 s (FT4: 1 s) of the right time */
 static void clock_warning(int dec)
 {
@@ -1428,7 +1472,7 @@ static void apply_settings(void)
         rx_set_notch(&s_rx, s_set.notch_on, (float)s_set.notch_hz, 80.0f);
         NVIC_EnableIRQ(DMA2_Stream5_IRQn);
     }
-    if (CH(nr_on) || CH(nr_thresh) || CH(nr_type) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(eq_type) || CH(sql_on) ||
+    if (CH(nr_on) || CH(nr_thresh) || CH(nr_type) || CH(anf_mode) || CH(agc_mode) || CH(agc_lim) || CH(agc_gain) || CH(eq_type) || CH(sql_on) ||
         CH(sql_thresh) || CH(asql_on) || CH(nb_on) || CH(nb_thresh) || CH(nb_config) || CH(mode) || CH(bw_lo) || CH(bw_hi) ||
         CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(preamp))
         apply_audio();
@@ -1928,6 +1972,8 @@ int main(void)
         uint32_t now_ms = board_millis();
         s_st.now_ms = now_ms;
 
+        rds_clock_poll();
+
         /* decoder ring -> active decoder */
         uint32_t seq, w; int64_t w_utc;
         do { seq = s_dw_seq; w = s_dw; w_utc = s_dw_utc; } while (seq != s_dw_seq || (seq & 1u));
@@ -2175,20 +2221,29 @@ int main(void)
                 else do_action(ui_touch(vx, vy, vdown));
             }
             else if (tid) {
-                static int up_polls; static bool was_down;
+                static int up_polls, held; static bool was_down;
                 bool raw = ft6x36_poll(&tp);
-                int tx = tp.x, ty = tp.y;                 /* MENU > Display > Touch calibration */
+                int tx = tp.x, ty = tp.y;                 /* MENU > Touch > Touch calibration */
                 if (!ui_touch_raw()) ui_touch_map(&tx, &ty);
+                /* MENU > Touch > Touch filter (from GALENA SDR by Selenium2106): a contact reaches the UI only
+                 * once it has lasted 2 / 3 / 4 polls (40 / 60 / 80 ms); a shorter one is a ghost touch */
+                const int need = s_set.touch_filter ? 1 + s_set.touch_filter : 0;
+                if (raw) held++;
+                else {
+                    if (held > 0 && held < need && !was_down) rtt_printf("touch ignored: %d ms\n", held * 20);
+                    held = 0;
+                }
+                const bool armed = raw && held >= need;
                 up_polls = raw ? 0 : up_polls + 1;
-                bool down = raw || (was_down && up_polls < 3);
+                bool down = armed || (was_down && up_polls < 3);
                 if (down) last_activity = now_ms;
-                if (lcd_off && raw) {
+                if (lcd_off && armed) {
                     lcd_off = false;
                     ui_splash_show(); splash = true; splash_at = now_ms;
                     lcd_backlight(s_set.bright_max);
                 }
                 else do_action(ui_touch(tx, ty, down));
-                if (raw && !was_down) rtt_printf("touch %d,%d (raw %d,%d)\n", tx, ty, tp.x, tp.y);
+                if (armed && !was_down) rtt_printf("touch %d,%d (raw %d,%d)\n", tx, ty, tp.x, tp.y);
                 was_down = down;
             }
         }

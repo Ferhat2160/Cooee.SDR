@@ -115,7 +115,7 @@ int main(void)
     #define SONDEB(i)   tapxy(52 + (i) * 76 + 35, 86 + 22)       /* RS41 iMet-4 C50 HORUS Back */
     #define BANDC(i)    (98 + ((i) / 4) * 50 + 22)
     #define KEY(i)      tapxy(GBX((i) % 4), 90 + ((i) / 4) * 52 + 23)
-    enum { MENU_RADIO, MENU_DISPLAY, MENU_SPECTRUM, MENU_DECODERS, MENU_SYSTEM };
+    enum { MENU_RADIO, MENU_DISPLAY, MENU_SPECTRUM, MENU_DECODERS, MENU_SYSTEM, MENU_TOUCH, MENU_CREDITS };
     const int SET_X = 382, SET_Y = 114, BACK_Y = 214, F_UP = 112, F_VAL = 164, F_DN = 216;
 
     /* the rail opens and closes screens */
@@ -139,6 +139,12 @@ int main(void)
         ui_encoders(0, 1); CHECK(S.nr_type == NR_TYPE_NEURAL, "NR type: knob -> Neural (%d)", S.nr_type);
         ui_encoders(0, 1); CHECK(S.nr_type == NR_TYPE_SPECTRAL, "NR type: knob wraps to Spectral (%d)", S.nr_type);
         S.nr_type = t0;
+    }
+    {   /* DSP > Tone > Auto notch (row 4): Off, Light, Strong, Off */
+        CAT(3); uint8_t a0 = S.anf_mode;
+        for (int i = 1; i <= 3; ++i) { ROWT(4); CHECK(S.anf_mode == (a0 + i) % 3, "Auto notch tap %d: %d", i, S.anf_mode); }
+        ppm("dsp_tone");
+        S.anf_mode = a0; CAT(1);
     }
     NAV(3);
     {   /* FILTER: the knobs move the edges 50 Hz; a tap on the axis moves the nearer edge; presets */
@@ -176,12 +182,17 @@ int main(void)
         S.font = f0; ui_draw(); ui_splash_show(); ppm("splash"); ui_splash_end(); ui_draw();
         CHECK(gfx_font_get() == f0, "font back to %d", f0);
     }
-    {   /* Touch calibration (Display, below Inverted): a panel that reads x 0.9 x + 30, y 1.1 y - 20 */
+    {   /* MENU > Touch > Touch filter (row 0): Low (default), Mid, High, Off, Low */
+        CAT(MENU_TOUCH); CHECK(S.touch_filter == 1, "Touch filter default Low (%d)", S.touch_filter);
+        for (int i = 1; i <= 4; ++i) { ROWT(0); CHECK(S.touch_filter == (1 + i) % 4, "Touch filter tap %d: %d", i, S.touch_filter); }
+        ppm("menu_touch");
+    }
+    {   /* Touch calibration (MENU > Touch, row 1): a panel that reads x 0.9 x + 30, y 1.1 y - 20 */
         #define RAWX(x) ((x) * 9 / 10 + 30)
         #define RAWY(y) ((y) * 11 / 10 - 20)
         static const int TX[4] = { 40, 440, 440, 40 }, TY[4] = { 40, 40, 280, 280 };
         #define TCB(i)  tapxy(52 + (i) * 132 + 56, 196 + 26)       /* Done Retry Reset */
-        ROWT(7); CHECK(ui_touch_raw(), "Touch calibration opens: raw positions"); ppm("touch_cal");
+        ROWT(1); CHECK(ui_touch_raw(), "Touch calibration opens: raw positions"); ppm("touch_cal");
         for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]) + (i == 2 ? 80 : 0), RAWY(TY[i]));
         CHECK(ui_touch_raw() && S.tc_kx == 4096 && S.tc_ox == 0, "a cross missed: refused, the crosses again"); ppm("touch_cal_bad");
         for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]), RAWY(TY[i]));
@@ -198,14 +209,14 @@ int main(void)
         ui_knob_button(1, UIB_SHORT); ui_draw();
         CHECK(!ui_touch_raw() && ui_in_menu() && S.tc_kx == 4096 && S.tc_ox == 0 && S.tc_ky == 4096 && S.tc_oy == 0,
               "a knob press cancels: the old values, back to MENU");
-        ROWT(7);
+        ROWT(1);
         for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]), RAWY(TY[i]));
         TCB(2); CHECK(S.tc_kx == 4096 && S.tc_oy == 0 && !ui_touch_raw(), "Reset: no correction, still checking");
         TCB(1); for (int i = 0; i < 4; ++i) tapxy(RAWX(TX[i]), RAWY(TY[i]));
         ui_action_t d = TCB(0);
         CHECK(d.kind == UIA_TOUCH_CAL && ui_in_menu() && !ui_touch_raw() && S.tc_kx > 4500 && S.tc_kx < 4600,
               "Done: saved (action %d), back to MENU, kx %d", d.kind, S.tc_kx);
-        ui_draw(); ppm("menu_display");
+        CAT(MENU_DISPLAY); ui_draw(); ppm("menu_display");
         S.tc_kx = S.tc_ky = 4096; S.tc_ox = S.tc_oy = 0;
     }
     CAT(MENU_DECODERS);
@@ -419,7 +430,7 @@ int main(void)
         #undef GRIDSCR
     }
     {   /* MENU > Credits: text, no rows; taps and the knobs change nothing but the volume */
-        CAT(5); ppm("credits");
+        CAT(MENU_CREDITS); ppm("credits");
         settings_t before = S;
         ROWT(0); ROWT(3); ui_encoders(2, 0);
         CHECK(!memcmp(&before, &S, sizeof S) && ui_in_menu(), "Credits: taps and the tuning knob change nothing");

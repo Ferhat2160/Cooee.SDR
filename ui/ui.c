@@ -168,6 +168,8 @@ static const char *const SHIFTN[] = { "85", "170", "425", "450", "850", "Auto" }
 static const char *const REVN[]  = { "Off", "On", "Auto" };  /* also LNA/MIX1 GR */
 static const char *const DCN[]   = { "On", "Off" };
 static const char *const HAPN[]  = { "Off", "Audio", "Flash", "Both" };
+static const char *const ANFN[]  = { "Off", "Light", "Strong" };
+static const char *const TFN[]   = { "Off", "Low", "Mid", "High" };       /* 40 / 60 / 80 ms */
 
 #define ACT_CLOCK 1000
 #define ACT_GRID  1001
@@ -195,6 +197,9 @@ static const row_t R_DISPLAY[] = {
     TOG("LCD sleep", lcd_sleep),
     ROW("Font", T_ENUM, 1, font, 0, GFX_FONT_COUNT - 1, 1, FONTN, NULL, 0),
     TOG("Inverted", invert),
+};
+static const row_t R_TOUCH[] = {
+    ROW("Touch filter", T_ENUM, 1, touch_filter, 0, 3, 1, TFN, NULL, 0),   /* ghost touches: a touch counts after 40/60/80 ms */
     ACTN("Touch calibration", ACT_TCAL),
 };
 static const row_t R_SPECTRUM[] = {
@@ -247,12 +252,13 @@ static const row_t R_TONE[] = {
     ROW("Notch freq", T_INT, 3, notch_hz, 100, 4000, 10, NULL, "Hz", 0),
     ROW("EQ", T_ENUM, 1, eq_type, 0, 8, 1, EQN, NULL, 0),
     TOG("WFM stereo", wfm_stereo),
+    ROW("Auto notch", T_ENUM, 1, anf_mode, 0, 2, 1, ANFN, NULL, 0),        /* steady tones, heterodynes; not CW or WFM */
 };
 
 typedef struct { const char *name; const row_t *rows; int n; } cat_t;
 #define CAT(nm, r) { nm, r, (int)(sizeof r / sizeof r[0]) }
 static const cat_t C_SETUP[] = { CAT("Radio", R_RADIO), CAT("Display", R_DISPLAY), CAT("Spectrum", R_SPECTRUM),
-                                 CAT("Decoders", R_DECODERS), CAT("System", R_SYSTEM), { "Credits", NULL, 0 } };
+                                 CAT("Decoders", R_DECODERS), CAT("System", R_SYSTEM), CAT("Touch", R_TOUCH), { "Credits", NULL, 0 } };
 static const cat_t C_DSP[] = { CAT("AGC", R_AGC), CAT("Noise", R_NOISE), CAT("Squelch", R_SQUELCH), CAT("Tone", R_TONE) };
 #define NCAT_SETUP ((int)(sizeof C_SETUP / sizeof C_SETUP[0]))
 #define NCAT_DSP   ((int)(sizeof C_DSP / sizeof C_DSP[0]))
@@ -2178,7 +2184,7 @@ static ui_action_t long_press(int x, int y)
 }
 
 /* ---------------------------------------------------------------- touch calibration
- * MENU > Display > Touch calibration. The FT6336U comes calibrated from the factory, but
+ * MENU > Touch > Touch calibration. The FT6336U comes calibrated from the factory, but
  * not every Malahit's panel matches the screen (a report 2026-12-23: the side tiles took a
  * tap only at their left edge, Squelch only at its top edge). Four crosses near the
  * corners, each tapped with a fingertip, give the raw position the panel reports there

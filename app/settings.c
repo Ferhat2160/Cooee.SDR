@@ -31,6 +31,8 @@ void settings_defaults(settings_t *s)
     s->freq_hz = 774000u; s->mode = DM_AM;           /* owner's choice (bench 2026-12-12) */
     s->step_i = 2;                                    /* 1 kHz */
     s->step_tab = 1;                                  /* the 9-step table */
+    s->anf_mode = 0;
+    s->touch_filter = 1;                              /* Low: 40 ms */
     s->volume = 0x30; s->out = OUT_SPK;
     s->tc_kx = s->tc_ky = 4096;                       /* touch: no correction */
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
@@ -95,6 +97,8 @@ void settings_am_recall(settings_t *s, int lo, int hi)
 void settings_sanitize(settings_t *s)
 {
     CLAMP(s->freq_hz, 50000u, 2000000000u);
+    if (s->anf_mode > 2) s->anf_mode = 0;
+    if (s->touch_filter > 3) s->touch_filter = 1;
     if (s->mode >= DM_COUNT) s->mode = DM_AM;
     if (s->step_tab == 0) {                           /* the 7-step table: 100k was 6 */
         if (s->step_i == 6) s->step_i = 8;

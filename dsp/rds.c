@@ -112,7 +112,7 @@ static void decode_group(rds_t *s)
 {
     const uint16_t *g = s->grp;
     const uint8_t *ok = s->grp_ok;
-    if (ok[0] == 1 && g[0] != s->pi) { s->pi = g[0]; s->seq++; }   /* PI only from a clean block */
+    if (ok[0] == 1 && g[0] != s->pi) { s->pi = g[0]; s->seq++; s->ct_valid = 0; }   /* PI only from a clean block; another station's clock */
     if (!ok[1]) return;
     s->groups++;
     unsigned type = g[1] >> 12, ver_b = (g[1] >> 11) & 1u;
@@ -131,6 +131,14 @@ static void decode_group(rds_t *s)
             if (memcmp(s->ps, s->ps_buf, 8) != 0) { memcpy(s->ps, s->ps_buf, 8); s->seq++; }
             s->ps_mask = 0; s->ps_conf = 0;
         }
+    } else if (type == 4) {                            /* 4A: clock time and date */
+        if (ver_b || ok[2] != 1 || ok[3] != 1) return;     /* the clock only from clean blocks */
+        unsigned h = ((g[2] & 1u) << 4) | (g[3] >> 12), m = (g[3] >> 6) & 63u, off = g[3] & 31u;
+        if (h > 23u || m > 59u) return;
+        s->ct_mjd = (int32_t)(((uint32_t)(g[1] & 3u) << 15) | (g[2] >> 1));
+        s->ct_h = (uint8_t)h; s->ct_m = (uint8_t)m;
+        s->ct_off = (int8_t)((g[3] & 0x20u) ? -(int)off : (int)off);
+        s->ct_valid = 1; s->ct_seq++;
     } else if (type == 2) {                            /* 2A / 2B: RadioText */
         int ab = (g[1] >> 4) & 1u;
         unsigned seg = g[1] & 0xFu;

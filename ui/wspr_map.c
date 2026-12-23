@@ -44,7 +44,7 @@ static char s_field[3];
 
 static const uint32_t PAL[WMC_N] = {             /* the Cooee look (ui/ui.c colours) */
     [WMC_SEA] = 0x0d1724, [WMC_LAND] = 0x4a8a80, [WMC_GRID] = 0x222c38, [WMC_LABEL] = 0x93a1b0,
-    [WMC_PATH] = 0x2a8c82, [WMC_SPOT] = 0x35d6c0, [WMC_HOME] = 0xf2b33d, [WMC_TEXT] = 0xe8eef4,
+    [WMC_PATH] = 0xffffff, [WMC_SPOT] = 0x35d6c0, [WMC_HOME] = 0xf2b33d, [WMC_TEXT] = 0xe8eef4,
     [WMC_EDGE] = 0x0a0e13, [WMC_STRIP] = 0x0a0e13, [WMC_DIM] = 0xe8eef4, [WMC_SEL] = 0xf2b33d,
     [WMC_RING] = 0x6b7a8a,                        /* azimuth: range rings, bearing lines, rim */
 };

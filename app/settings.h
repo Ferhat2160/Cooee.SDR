@@ -101,7 +101,7 @@ typedef struct {
     uint8_t  invert;               /* 1: the panel shows inverted colours (a long press on MENU toggles) */
     mem_cell_t mem_b[SET_NMEM - SET_NMEM_A];   /* BAND memories 51..64 (older records: unused) */
     uint8_t  nr_type;              /* NR_TYPE_*: 0 Spectral (spectral / LMS, older records), 1 Neural (HamNoise) */
-    /* MENU > Display > Touch calibration: screen = raw * k / 4096 + o per axis (k < 0: the
+    /* MENU > Touch > Touch calibration: screen = raw * k / 4096 + o per axis (k < 0: the
      * axis is mirrored). Older records hold 0 here (padding, or past their length with the
      * defaults): settings_sanitize makes that 4096 / 0, no correction. */
     int16_t  tc_kx, tc_ox, tc_ky, tc_oy;
@@ -109,6 +109,12 @@ typedef struct {
      * (zero padding, or settings_load sets it when their length stops short):
      * settings_sanitize moves their 100k (6) to 8 and sets 1. */
     uint8_t  step_tab;
+    /* DSP > Tone > Auto notch: 0 Off, 1 Light (32 taps), 2 Strong (128 taps). Older records hold
+     * 0 here (the struct's trailing padding): Off. */
+    uint8_t  anf_mode;
+    /* MENU > Touch > Touch filter: 0 Off, 1 Low, 2 Mid, 3 High: a touch reaches the UI only after
+     * 40 / 60 / 80 ms (ghost touches). Older records stop short: the default, Low. */
+    uint8_t  touch_filter;
 } settings_t;
 #define TC_K_MIN  2867             /* |k|: 0.7 .. 1.4 */
 #define TC_K_MAX  5734
