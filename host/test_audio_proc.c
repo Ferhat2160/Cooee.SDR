@@ -535,13 +535,22 @@ static void test_neural(void)
     /* the whole chain with NR type Neural: runs, finite, within full scale, both models */
     {
         static audio_proc_t ap;
+        static ap_hn_t hn;
         CHECK(audio_proc_init(&ap) == 0, "audio_proc_init");
         ap_config_t c; ap_config_default(&c);
         c.nr_on = 1; c.nr_neural = 1; c.nr_thresh = 10;
+        /* no neural memory attached: the spectral NR stands in, and nothing touches a NULL model */
+        c.bw_hz = 2800.0f;
+        audio_proc_config(&ap, &c);
+        memcpy(y, x, sizeof y);
+        for (int i = 0; i < N; i += 205) audio_proc_run(&ap, y + i, (size_t)(N - i < 205 ? N - i : 205), -50.0f);
+        CHECK(ap.hn == NULL && isfinite(y[N - 1]), "neural NR without memory falls back");
+        CHECK(ap_hn_init(&hn) == 0, "ap_hn_init");
+        audio_proc_attach_hn(&ap, &hn);
         for (int pass = 0; pass < 2; ++pass) {
             c.bw_hz = pass ? 500.0f : 2800.0f;
             audio_proc_config(&ap, &c);
-            CHECK(ap.hn.model == (pass ? AP_HN_CW : AP_HN_VOICE), "chain picks the %s model", pass ? "CW" : "voice");
+            CHECK(ap.hn->model == (pass ? AP_HN_CW : AP_HN_VOICE), "chain picks the %s model", pass ? "CW" : "voice");
             memcpy(y, x, sizeof y);
             int bad = 0;
             for (int i = 0; i < N; i += 205) audio_proc_run(&ap, y + i, (size_t)(N - i < 205 ? N - i : 205), -50.0f);

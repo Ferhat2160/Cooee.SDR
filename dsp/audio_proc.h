@@ -192,7 +192,7 @@ typedef struct {
     ap_sq_t  sq;
     ap_nr_kind_t nr_kind;
     int      nr_active;
-    ap_hn_t  hn;                    /* neural NR */
+    ap_hn_t *hn;                    /* neural NR: heap, only while it is on (audio_proc_attach_hn); NULL = none */
     int      open;                  /* combined gate state after the last block */
     /* stereo (WFM): side channel S = (L-R)/2 follows the mid channel's AGC gain,
      * look-ahead delay and squelch fade, with its own EQ state */
@@ -204,6 +204,11 @@ void ap_config_default(ap_config_t *c);
 /* Returns 0, or -1 if the NR FFT could not be set up. Applies ap_config_default(). */
 int  audio_proc_init(audio_proc_t *ap);
 float ap_hn_wet_for_level(int level);   /* Neural NR level 1..10 -> model share (dB-spaced floor) */
+/* Neural NR memory (47 KB, too much to keep in AXI SRAM next to FT8's 328 KB heap block):
+ * the caller allocates and ap_hn_init()s it while neural NR is wanted and attaches it here,
+ * or passes NULL to detach before freeing it. Not from the audio interrupt; call it with that
+ * interrupt masked. Without it, cfg.nr_neural falls back to the spectral NR. */
+void audio_proc_attach_hn(audio_proc_t *ap, ap_hn_t *hn);
 /* Apply a new configuration. Cheap (EQ redesign only on preset change); call it from
  * the context that runs audio_proc_run, or between blocks. */
 void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg);

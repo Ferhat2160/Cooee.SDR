@@ -308,10 +308,49 @@ static float front_gain_db(void)
            + (s_set.preamp ? 15.0f : 0.0f);
 }
 
+/* Neural NR memory (ap_hn_t, 47 KB): heap, only while NR N is on. Kept in AXI SRAM it left FT8
+ * (328 KB in one block) no room to start. Attached and detached with the audio interrupt masked:
+ * that interrupt is the only user. */
+static ap_hn_t *s_hn;
+
+static void hn_release(void)
+{
+    if (!s_hn) return;
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+    audio_proc_attach_hn(&s_ap, NULL);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    free(s_hn); s_hn = NULL;
+}
+
+static bool hn_acquire(void)
+{
+    if (s_hn) return true;
+    ap_hn_t *h = malloc(sizeof *h);
+    if (!h || ap_hn_init(h) != 0) { free(h); return false; }
+    NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+    audio_proc_attach_hn(&s_ap, h);
+    NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+    s_hn = h;
+    return true;
+}
+
+/* NR N cannot get its memory (a big decoder holds the heap): NR off, and say so. Off rather than
+ * the spectral NR, so the rail box's cycle (off, NR, NR N) still comes back round to off. */
+static void hn_give_up(const char *why)
+{
+    hn_release();
+    if (s_set.nr_type != NR_TYPE_NEURAL) return;
+    s_set.nr_type = NR_TYPE_SPECTRAL; s_set.nr_on = 0;
+    ui_decode_line("NR N: no room next to this decoder (NR off)");
+    rtt_printf("NR N: %s; NR off\n", why);
+}
+
 static void apply_audio(void)
 {
     ap_config_t c;
     ap_config_default(&c);
+    if (s_set.nr_on && s_set.nr_type == NR_TYPE_NEURAL) { if (!hn_acquire()) hn_give_up("no heap for its 47 KB"); }
+    else hn_release();
     c.nr_on = s_set.nr_on; c.nr_thresh = s_set.nr_thresh; c.nr_neural = s_set.nr_type == NR_TYPE_NEURAL;
     c.bw_hz = (float)(s_set.bw_hi[s_set.mode] - (s_set.mode == DM_USB || s_set.mode == DM_LSB || s_set.mode == DM_CW ? s_set.bw_lo[s_set.mode] : 0));
     c.agc_mode = (ap_agc_mode_t)s_set.agc_mode;
@@ -1315,8 +1354,10 @@ static void start_decoder(int dec)
         navtex_rx_init(&s_navtex, &c, on_text, NULL);
     }
     if (dec == DEC_FT8 || dec == DEC_FT4) {
-        if (!ftx_rx_start(dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4, RX_FS_OUT, 200.0f, 3000.0f))
-            rtt_printf("decoder: start failed (heap)\n");
+        const ftx_rx_proto_t p = dec == DEC_FT8 ? FTX_RX_FT8 : FTX_RX_FT4;
+        bool ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f);
+        if (!ok && s_hn) { hn_give_up("FT8/FT4 needs the heap"); ok = ftx_rx_start(p, RX_FS_OUT, 200.0f, 3000.0f); }
+        if (!ok) rtt_printf("decoder: start failed (heap)\n");
     }
     if (dec == DEC_HORUS && !horus_start()) rtt_printf("decoder: HORUS start failed (heap)\n");
     if (dec == DEC_SONDE && !sonde_start()) rtt_printf("decoder: SONDE start failed (heap)\n");
@@ -1761,6 +1802,10 @@ static void hw_fill(uint32_t now)
 
 int main(void)
 {
+    {   /* ITCM working buffers (linker .itcm_bss, NOLOAD): zero them like .bss */
+        extern uint32_t _sitcm[], _eitcm[];
+        for (volatile uint32_t *p = _sitcm; p < _eitcm; ++p) *p = 0;
+    }
     dfu_boot_check();                 /* stock: volume-encoder button held at power-on -> USB DFU */
     clock_init();
     mpu_cache_init();

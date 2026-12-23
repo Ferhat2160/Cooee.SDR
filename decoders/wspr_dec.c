@@ -6,10 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Big scratch goes to AXI SRAM on the target (NOLOAD: always written before use). */
+/* Big scratch (about 26 KB) goes to ITCM on the target: CPU only, and it leaves AXI SRAM to
+ * the heap (NOLOAD, zeroed at boot; always written before use). */
 #ifndef WSPR_RAM_SECTION
 #if defined(__arm__)
-#define WSPR_RAM_SECTION __attribute__((section(".axisram")))
+#define WSPR_RAM_SECTION __attribute__((section(".itcm_bss")))
 #else
 #define WSPR_RAM_SECTION
 #endif

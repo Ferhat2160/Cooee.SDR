@@ -23,9 +23,10 @@ typedef struct {
 
 static const int k_widths[CNR_K] = CNR_WIDTHS;
 
-/* scratch (about 30 KB) in AXI SRAM on the radio: DTCM is full */
+/* scratch (about 22 KB) in ITCM on the radio: DTCM is full, and AXI SRAM is the heap the
+ * big decoders need (FT8 takes 328 KB of it in one piece) */
 #if defined(__arm__)
-#define CNR_RAM __attribute__((section(".axisram")))
+#define CNR_RAM __attribute__((section(".itcm_bss")))
 #else
 #define CNR_RAM
 #endif

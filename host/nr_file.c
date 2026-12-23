@@ -50,11 +50,14 @@ int main(int argc, char **argv)
     rx_apply_mode(&rx, &m);
     rx_set_shift(&rx, off);
     if (audio_proc_init(&ap)) { fprintf(stderr, "audio_proc_init failed\n"); return 1; }
+    static ap_hn_t hn;
+    if (ap_hn_init(&hn)) { fprintf(stderr, "ap_hn_init failed\n"); return 1; }
+    audio_proc_attach_hn(&ap, &hn);
     ap_config_t c; ap_config_default(&c);
     c.nr_on = strcmp(nr, "off") != 0; c.nr_neural = !strcmp(nr, "neural"); c.nr_thresh = level; c.bw_hz = bw - 100;
     c.agc_mode = getenv("NOAGC") ? AP_AGC_OFF : AP_AGC_MEDIUM;   /* NOAGC=1: the NR stage alone, fixed gain */ c.agc_lim_db = -3; c.agc_gain_db = 60; c.manual_gain_db = 20;
     audio_proc_config(&ap, &c);
-    if (getenv("HNWET")) ap.hn.wet = (float)atof(getenv("HNWET"));   /* experiments: the model's share */
+    if (getenv("HNWET")) ap.hn->wet = (float)atof(getenv("HNWET"));   /* experiments: the model's share */
 
     enum { FR = 410 };                                   /* one SAI block (390 a second) */
     static int16_t iq[FR * 2];
