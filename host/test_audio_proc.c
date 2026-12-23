@@ -237,8 +237,52 @@ static void test_nb(void)
             printf("  %s pulses, Config %d: impulse error suppressed %.1f dB (%u pulses, %u samples blanked)\n",
                    pass ? "ringing" : "sharp  ", cfg, sup, (unsigned)nb.pulses, (unsigned)nb.blanked);
             /* config 1/3 (short window) are not meant for ringing pulses */
-            if (pass == 0 || cfg == 2 || cfg == 4) CHECK(sup > 20.0, "NB suppression %.1f dB < 20", sup);
+            if (pass == 0 || cfg == 2 || cfg == 4 || cfg == 6) CHECK(sup > 20.0, "NB suppression %.1f dB < 20", sup);
         }
+    }
+    /* Fill at the dial (nb_set_shift): a strong carrier 12 kHz up in the I/Q, where the dial sits
+     * on HF, with sharp pulses. Unshifted, a 12 kHz signal turns through a cycle in a long gap and
+     * no line or cubic follows it (config 4: 4.8 dB). Shifted, the line holds a carrier at the dial,
+     * and the cubic also one 2.8 kHz off it (SSB audio), where the line falls short. */
+    {
+        static int16_t cl[2 * N];
+        const double tone[2] = { 12000.0, 14800.0 };
+        double sup[2][NB_NCONFIG + 1];
+        for (int tt = 0; tt < 2; ++tt) {
+            g_rng = 11;
+            for (int i = 0; i < N; ++i) {
+                const double w = 2 * M_PI * tone[tt] * i / 160000.0;
+                double I = 3000 * cos(w) + 30 * gauss(), Q = 3000 * sin(w) + 30 * gauss();
+                cl[2 * i] = (int16_t)lrint(Q); cl[2 * i + 1] = (int16_t)lrint(I);
+                if (i >= 1000 && i % 1600 == 0) { I += 20000; Q -= 9000; }
+                orig[2 * i] = (int16_t)lrint(fmin(fmax(Q, -32768), 32767));
+                orig[2 * i + 1] = (int16_t)lrint(fmin(fmax(I, -32768), 32767));
+            }
+            double eb = 0;
+            for (int i = 20000; i < N; ++i) {
+                const double dq = orig[2 * i] - cl[2 * i], di = orig[2 * i + 1] - cl[2 * i + 1];
+                eb += dq * dq + di * di;
+            }
+            for (int cfg = 3; cfg <= NB_NCONFIG; ++cfg) {
+                for (int sh = 0; sh < 2; ++sh) {
+                    static nb_t nb;
+                    nb_init(&nb); nb_set(&nb, 1, 5.0f, cfg); nb_set_shift(&nb, sh ? 12000.0f : 0.0f);
+                    memcpy(lr, orig, sizeof lr);
+                    for (int i = 0; i < N; i += 2048) nb_process_iq16(&nb, lr + 2 * i, (size_t)(N - i < 2048 ? N - i : 2048));
+                    double ea = 0;
+                    for (int i = 20000; i < N; ++i) {
+                        const double dq = lr[2 * i] - cl[2 * (i - NB_DELAY)], di = lr[2 * i + 1] - cl[2 * (i - NB_DELAY) + 1];
+                        ea += dq * dq + di * di;
+                    }
+                    if (sh) sup[tt][cfg] = db(eb / ea);
+                    else printf("  carrier %.1f kHz, Config %d: %.1f dB unshifted, ", tone[tt] / 1000, cfg, db(eb / ea));
+                    if (sh) printf("%.1f dB at the dial\n", sup[tt][cfg]);
+                }
+            }
+        }
+        CHECK(sup[0][3] > 35.0 && sup[0][4] > 30.0, "NB fill at the dial: line %.1f / %.1f dB", sup[0][3], sup[0][4]);
+        CHECK(sup[1][5] > sup[1][3] + 5.0, "NB cubic off the dial %.1f dB, line %.1f", sup[1][5], sup[1][3]);
+        CHECK(sup[1][5] > 30.0, "NB cubic off the dial %.1f dB", sup[1][5]);
     }
     /* no pulses: few false triggers; NB off: exact delay line */
     {

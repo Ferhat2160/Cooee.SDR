@@ -160,7 +160,7 @@ static const char *const AGCN[]  = { "Off", "Fast", "Medium", "Slow", "Long" };
 static const char *const EQN[]   = { "Off", "Soft", "Live", "Club", "Rock", "Bass", "Jazz", "Pop", "Voice" };
 static const char *const FONTN[] = { "Default", "Cooee" };   /* settings font, GFX_FONT_* */
 static const char *const COLN[]  = { "Inferno", "Turbo", "Rainbow", "Magma", "Okabe-Ito" };
-static const char *const NBC[]   = { "1", "2", "3", "4" };
+static const char *const NBC[]   = { "1", "2", "3", "4", "5 cubic", "6 cubic" };
 static const char *const NRT[]   = { "Spectral", "Neural" };
 static const char *const OUTN_LONG[] = { "Headphones", "Speaker", "Both" };   /* OUT_HP, OUT_SPK, OUT_BOTH */
 static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
@@ -233,6 +233,7 @@ static const row_t R_AGC[] = {
     ROW("AGC", T_ENUM, 1, agc_mode, 0, AGC_COUNT - 1, 1, AGCN, NULL, 0),
     ROW("AGC limit", T_INT, 1, agc_lim, 10, 100, 1, NULL, "%", 0),
     ROW("AGC max gain", T_INT, 1, agc_gain, 0, 100, 1, NULL, "dB", 0),
+    ROW("Manual gain", T_INT, 2, man_gain, -60, 60, 1, NULL, "dB", 0),   /* the audio gain with AGC off */
 };
 static const row_t R_NOISE[] = {
     TOG("Noise reduction", nr_on),
@@ -240,7 +241,7 @@ static const row_t R_NOISE[] = {
     ROW("NR level", T_INT, 1, nr_thresh, 1, 10, 1, NULL, "", 0),
     TOG("Noise blanker", nb_on),
     ROW("NB threshold", T_INT, 1, nb_thresh, 1, 50, 1, NULL, "", 0),
-    ROW("NB config", T_ENUM, 1, nb_config, 0, 3, 1, NBC, NULL, 0),
+    ROW("NB config", T_ENUM, 1, nb_config, 0, 5, 1, NBC, NULL, 0),
 };
 static const row_t R_SQUELCH[] = {
     TOG("Squelch", sql_on),

@@ -115,6 +115,11 @@ typedef struct {
     /* MENU > Touch > Touch filter: 0 Off, 1 Low, 2 Mid, 3 High: a touch reaches the UI only after
      * 40 / 60 / 80 ms (ghost touches). Older records stop short: the default, Low. */
     uint8_t  touch_filter;
+    /* DSP > AGC > Manual gain: the audio gain with AGC off, dB (-60..+60; it was a fixed +20).
+     * man_gain_ok marks it set: the bytes after touch_filter were zero padding in older records,
+     * which would read as 0 dB, so settings_load puts +20 back where man_gain_ok is 0. */
+    int8_t   man_gain;
+    uint8_t  man_gain_ok;
 } settings_t;
 #define TC_K_MIN  2867             /* |k|: 0.7 .. 1.4 */
 #define TC_K_MAX  5734

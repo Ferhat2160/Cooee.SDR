@@ -1,18 +1,31 @@
 /* noise_blanker.c — see noise_blanker.h. */
 #include "noise_blanker.h"
 #include <string.h>
+#include <math.h>
 
 #define NB_AVG_ALPHA (1.0f / 2048.0f)               /* 12.8 ms at 160 kHz */
 #define NB_WARM      2048
 
 static const struct { int pre, post, interp; } k_cfg[NB_NCONFIG] = {
-    { 2, 6, 0 }, { 4, 24, 0 }, { 2, 6, 1 }, { 4, 24, 1 },
+    { 2, 6, 0 }, { 4, 24, 0 }, { 2, 6, 1 }, { 4, 24, 1 }, { 2, 6, 2 }, { 4, 24, 2 },
 };
 
 void nb_init(nb_t *nb)
 {
     memset(nb, 0, sizeof *nb);
+    nb->rot_r = 1.0f;
     nb_set(nb, 0, 6.0f, 1);
+}
+
+void nb_set_shift(nb_t *nb, float hz)
+{
+    const float w = 6.2831853f * hz / 160000.0f;
+    nb->rot_r = cosf(w); nb->rot_i = sinf(w);
+}
+
+static inline void cmul(float ar, float ai, float br, float bi, float *r, float *i)
+{
+    const float t = ar * br - ai * bi; *i = ar * bi + ai * br; *r = t;
 }
 
 void nb_set(nb_t *nb, int on, float thresh, int config)
@@ -66,24 +79,52 @@ void nb_process_iq16(nb_t *nb, int16_t *lr, size_t frames)
                 if (nb->gap_left == 0) {
                     int k;
                     for (k = 1; k <= NB_DELAY; ++k) if (!nb->mark[(pos + k) % NB_DELAY]) break;
+                    nb->ph_r = 1.0f; nb->ph_i = 0.0f;   /* the last good sample is n = 0 */
                     if (k <= NB_DELAY) {
                         int t = (pos + k) % NB_DELAY;
-                        nb->sr = (nb->dr[t] - nb->last_r) / (float)(k + 1);
-                        nb->si = (nb->di[t] - nb->last_i) / (float)(k + 1);
+                        /* the next good sample (n = k + 1) turned back to 0 Hz: times e^{-j w (k + 1)} */
+                        float br = 1.0f, bi = 0.0f;
+                        for (int n = 0; n <= k; ++n) cmul(br, bi, nb->rot_r, -nb->rot_i, &br, &bi);
+                        float c1r, c1i;
+                        cmul(nb->dr[t], nb->di[t], br, bi, &c1r, &c1i);
+                        nb->sr = (c1r - nb->last_r) / (float)(k + 1);
+                        nb->si = (c1i - nb->last_i) / (float)(k + 1);
                         nb->ir = nb->last_r; nb->ii = nb->last_i;
                         nb->gap_left = k;
+                        nb->cub = 0;
+                        if (nb->interp == 2) {                  /* Hermite: ends and slopes from the good samples around the gap */
+                            const int t2 = (t + 1) % NB_DELAY;
+                            const int ok2 = k < NB_DELAY && !nb->mark[t2];
+                            const float tw = k + 1 <= 10 ? 1.0f : 10.0f / (float)(k + 1);   /* long gap: trust the (noisy) slopes less */
+                            float pr, pi, c2r, c2i;
+                            cmul(nb->prev_r, nb->prev_i, nb->rot_r, nb->rot_i, &pr, &pi);          /* n = -1: times e^{+j w} */
+                            cmul(br, bi, nb->rot_r, -nb->rot_i, &br, &bi);                         /* n = k + 2 */
+                            cmul(nb->dr[t2], nb->di[t2], br, bi, &c2r, &c2i);
+                            nb->cub = 1; nb->gap_n = k + 1; nb->gap_j = 0;
+                            nb->c0r = nb->last_r; nb->c0i = nb->last_i; nb->c1r = c1r; nb->c1i = c1i;
+                            nb->m0r = tw * (nb->last_r - pr); nb->m0i = tw * (nb->last_i - pi);
+                            nb->m1r = ok2 ? tw * (c2r - c1r) : nb->m0r; nb->m1i = ok2 ? tw * (c2i - c1i) : nb->m0i;
+                        }
                     } else {                    /* burst longer than the look-ahead */
                         nb->sr = -nb->last_r / 8.0f; nb->si = -nb->last_i / 8.0f;
                         nb->ir = nb->last_r; nb->ii = nb->last_i;
-                        nb->gap_left = 8;           /* ramp to zero, then re-scan */
+                        nb->gap_left = 8; nb->cub = 0;   /* ramp to zero, then re-scan */
                     }
                 }
-                nb->ir += nb->sr; nb->ii += nb->si; nb->gap_left--;
-                outr = nb->ir; outi = nb->ii;
+                if (nb->cub) {
+                    const float N = (float)nb->gap_n, s = (float)(++nb->gap_j) / N, s2 = s * s, s3 = s2 * s;
+                    const float h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+                    nb->ir = h00 * nb->c0r + h10 * N * nb->m0r + h01 * nb->c1r + h11 * N * nb->m1r;
+                    nb->ii = h00 * nb->c0i + h10 * N * nb->m0i + h01 * nb->c1i + h11 * N * nb->m1i;
+                    nb->gap_left--;
+                } else { nb->ir += nb->sr; nb->ii += nb->si; nb->gap_left--; }
+                cmul(nb->ph_r, nb->ph_i, nb->rot_r, nb->rot_i, &nb->ph_r, &nb->ph_i);   /* back up to the dial's offset */
+                cmul(nb->ir, nb->ii, nb->ph_r, nb->ph_i, &outr, &outi);
             }
         } else if (nb->gap_left > 0) {          /* planned gap but sample is good: stop */
             nb->gap_left = 0;
         }
+        nb->prev_r = nb->last_r; nb->prev_i = nb->last_i;
         nb->last_r = outr; nb->last_i = outi;
         lr[2 * i] = sat16(outi);
         lr[2 * i + 1] = sat16(outr);

@@ -147,6 +147,22 @@ int main(void)
                             "M64 round trip");
         CHECK(settings_mem(&u, 64) == NULL, "no cell 65");
     }
+    {   /* Manual gain: a record saved before it, whole length with zero padding where man_gain sits,
+         * loads the old fixed +20 dB, not 0 dB; one saved with -45 dB keeps it */
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        settings_t o; settings_defaults(&o);
+        o.man_gain = 0; o.man_gain_ok = 0; o.touch_filter = 2;
+        memset(fram, 0xA5, sizeof fram);
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, sizeof o);
+        hdr_t h = { SET_MAGIC, SET_VERSION, (uint32_t)sizeof o, settings_crc32(&o, sizeof o) };
+        memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
+        CHECK(settings_load(&t, rd) == SET_LOADED && t.man_gain == 20 && t.man_gain_ok == 1 && t.touch_filter == 2,
+              "record from before Manual gain: +20 dB (%d), later fields kept", t.man_gain);
+        t.man_gain = -45;
+        CHECK(settings_save(&t, wr, rd), "save with Manual gain");
+        settings_t u; CHECK(settings_load(&u, rd) == SET_LOADED && u.man_gain == -45, "Manual gain -45 dB round trip (%d)", u.man_gain);
+        u.man_gain = -100; settings_sanitize(&u); CHECK(u.man_gain == 20, "Manual gain out of range -> +20 (%d)", u.man_gain);
+    }
     {   /* touch calibration: a record from before it (zeros in its place) means no correction */
         settings_t o; settings_defaults(&o);
         CHECK(o.tc_kx == 4096 && o.tc_ky == 4096 && o.tc_ox == 0 && o.tc_oy == 0, "touch: defaults no correction");

@@ -47,7 +47,7 @@ typedef struct {
 } ap_agc_t;
 
 /* lim_db: output peak, dBFS (-40..0). gain_db: AGC max gain, dB (0..100).
- * manual_db: gain when mode == OFF, dB (-20..+80). */
+ * manual_db: gain when mode == OFF, dB (-60..+80). */
 void  ap_agc_init(ap_agc_t *a);
 void  ap_agc_set(ap_agc_t *a, ap_agc_mode_t mode, float lim_db, float gain_db, float manual_db);
 void  ap_agc_process(ap_agc_t *a, float *x, size_t n);
@@ -194,7 +194,7 @@ typedef struct {
     ap_agc_mode_t agc_mode;
     float agc_lim_db;               /* AGC LIM: output peak, dBFS (-40..0) */
     float agc_gain_db;              /* AGC GAIN: max gain, dB (0..100) */
-    float manual_gain_db;           /* MANUAL GAIN (AGC OFF), dB (-20..80) */
+    float manual_gain_db;           /* MANUAL GAIN (AGC OFF), dB (-60..80) */
     /* EQ (caller sets AP_EQ_OFF outside WFM) */
     ap_eq_preset_t eq;
     /* squelch */

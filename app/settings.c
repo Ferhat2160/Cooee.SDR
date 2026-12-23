@@ -33,6 +33,7 @@ void settings_defaults(settings_t *s)
     s->step_tab = 1;                                  /* the 9-step table */
     s->anf_mode = 0;
     s->touch_filter = 1;                              /* Low: 40 ms */
+    s->man_gain = 20; s->man_gain_ok = 1;             /* the old fixed manual gain */
     s->volume = 0x30; s->out = OUT_SPK;
     s->tc_kx = s->tc_ky = 4096;                       /* touch: no correction */
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
@@ -99,6 +100,7 @@ void settings_sanitize(settings_t *s)
     CLAMP(s->freq_hz, 50000u, 2000000000u);
     if (s->anf_mode > 2) s->anf_mode = 0;
     if (s->touch_filter > 3) s->touch_filter = 1;
+    if (s->man_gain < -60 || s->man_gain > 60) s->man_gain = 20;
     if (s->mode >= DM_COUNT) s->mode = DM_AM;
     if (s->step_tab == 0) {                           /* the 7-step table: 100k was 6 */
         if (s->step_i == 6) s->step_i = 8;
@@ -123,7 +125,7 @@ void settings_sanitize(settings_t *s)
     CLAMP(s->fcorr_hz, -20000, 20000);
     if (s->agc_mode >= AGC_COUNT) s->agc_mode = AGC_MEDIUM;
     CLAMP(s->agc_lim, 10, 100); CLAMP(s->agc_gain, 0, 100);
-    s->nb_on &= 1; CLAMP(s->nb_thresh, 1, 50); CLAMP(s->nb_config, 0, 3);
+    s->nb_on &= 1; CLAMP(s->nb_thresh, 1, 50); CLAMP(s->nb_config, 0, 5);
     s->nr_on &= 1; CLAMP(s->nr_thresh, 1, 10); if (s->nr_type >= NR_TYPE_COUNT || !COOEE_HN) s->nr_type = NR_TYPE_SPECTRAL;
     s->sql_on &= 1; CLAMP(s->sql_thresh, 0, 100); s->asql_on &= 1;
     CLAMP(s->eq_type, 0, 8);
@@ -212,6 +214,10 @@ set_load_t settings_load(settings_t *s, set_read_fn rd)
     /* a record from before 64 memories: the 14 new cells start empty (the defaults
      * would put a second WEFAX list there; its own lists are in cells 30..49) */
     if (h.len <= offsetof(settings_t, mem_b)) memset(tmp.mem_b, 0, sizeof tmp.mem_b);
+    /* a record from before Manual gain (its padding, or its length, holds man_gain_ok 0) */
+    if (h.len < offsetof(settings_t, man_gain_ok) + sizeof tmp.man_gain_ok || !tmp.man_gain_ok) {
+        tmp.man_gain = 20; tmp.man_gain_ok = 1;
+    }
     *s = tmp;
     settings_sanitize(s);
     return SET_LOADED;

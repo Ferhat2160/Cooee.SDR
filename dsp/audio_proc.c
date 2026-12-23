@@ -52,7 +52,7 @@ void ap_agc_set(ap_agc_t *a, ap_agc_mode_t mode, float lim_db, float gain_db, fl
     a->mode = mode;
     a->lim  = db2lin(clampf(lim_db, -40.0f, 0.0f));
     a->gmax = db2lin(clampf(gain_db, 0.0f, 100.0f));
-    a->gman = db2lin(clampf(manual_db, -20.0f, 80.0f));
+    a->gman = db2lin(clampf(manual_db, -60.0f, 80.0f));
     float at, hg, dc;
     ap_agc_mode_times(mode, &at, &hg, &dc);
     a->atk  = 1.0f - expf(-1000.0f / (at * AP_FS));

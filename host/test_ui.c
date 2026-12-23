@@ -146,6 +146,21 @@ int main(void)
         ppm("dsp_tone");
         S.anf_mode = a0; CAT(1);
     }
+    {   /* DSP > Noise > NB config (row 5): 1..4, 5 cubic, 6 cubic, back to 1 */
+        uint8_t c0 = S.nb_config;
+        for (int i = 1; i <= 6; ++i) { ROWT(5); CHECK(S.nb_config == (c0 + i) % 6, "NB config tap %d: %d", i, S.nb_config); }
+        while (S.nb_config != 4) ROWT(5);                  /* "5 cubic" */
+        ppm("dsp_noise_cubic");
+        S.nb_config = c0;
+    }
+    {   /* DSP > AGC > Manual gain (row 3): default +20 dB; the volume knob down to -60 and no further */
+        CAT(0);
+        CHECK(S.man_gain == 20, "Manual gain default +20 dB (%d)", S.man_gain);
+        ROWT(3); ui_encoders(0, -100); CHECK(S.man_gain == -60, "Manual gain stops at -60 dB (%d)", S.man_gain);
+        ppm("dsp_agc");
+        ui_encoders(0, 80); CHECK(S.man_gain == 20, "Manual gain back to +20 dB (%d)", S.man_gain);
+        CAT(1);
+    }
     NAV(3);
     {   /* FILTER: the knobs move the edges 50 Hz; a tap on the axis moves the nearer edge; presets */
         int m = S.mode; int16_t lo0 = S.bw_lo[m], hi0 = S.bw_hi[m];
