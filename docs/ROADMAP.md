@@ -51,6 +51,11 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   slots with 1-2 decodes (half the correction, locks after 2 agreeing slots), `__WFI()`
   idle sleep in the main loop (DSP load 29.5 → 27.7 %), RDS one-bit repair of C/D blocks
   with text confirmed twice, waterfall from the averaged level smoothed 1-2-1
+- ✅ More from GALENA SDR (2026-12-23): DSP > Tone > Auto notch (NLMS, Light 1.7 % /
+  Strong 6.2 % DSP load, 28-34 dB off a tone), MENU > Touch > Touch filter (40/60/80 ms),
+  RDS clock time (4A) sets an unset clock, or only the date when the RTC has none
+  (bench: Triple M 105.1 Melbourne). FT8: a slot with one decode corrects only beyond
+  300 ms. Map paths to the QTH are white
 - ✅ FT8/FT4 heap (2026-12-23): the NR voice network and the 208-row waterfall had left
   264 KB of heap, short of FT8's 328 KB, so FT8/FT4 did not start (c44ed0e to ab0eb7c).
   The neural NR state is now on the heap only while NR N is on, and CPU-only scratch is in

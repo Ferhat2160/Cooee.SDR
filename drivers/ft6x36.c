@@ -44,7 +44,7 @@ bool ft6x36_poll(touch_t *t)
     if (t->points < 1 || t->points > 2) return false;
     if (!touch_i2c_read(0x05, &yh) || !touch_i2c_read(0x06, &yl) ||
         !touch_i2c_read(0x03, &xh) || !touch_i2c_read(0x04, &xl)) return false;
-    /* Not clamped to the screen: a panel off by some pixels (MENU > Display > Touch
+    /* Not clamped to the screen: a panel off by some pixels (MENU > Touch > Touch
      * calibration corrects it, ui_touch_map) must keep its full range for the fit. */
     int sx = ((yh & 0x0f) << 8) | yl;                     /* panel Y -> screen x */
     int px = ((xh & 0x0f) << 8) | xl;                     /* panel X -> screen y = 320 - X */

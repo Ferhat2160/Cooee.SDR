@@ -200,8 +200,14 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
   (images c44ed0e to ab0eb7c: the heap was 264 KB, FT8 needs 328 KB in one block; fixed
   in a3a5169). A slot with 1-2 decodes steers at half the correction (GALENA SDR, 5545eee):
   on a quiet 20 m (2026-12-23, one station a slot) it wobbled about ±0.2 s and stayed
-  "acquiring". The RTC can drift by more than FT8 accepts: no decodes at all with signals
+  "acquiring", so since 7d614e8 a slot with one decode corrects only beyond 300 ms. The RTC can drift by more than FT8 accepts: no decodes at all with signals
   on the waterfall was a clock off by over 2 s, fixed by `make settime`.
+- **RDS clock time:** on WFM, a station that sends group 4A logs `clock set from RDS clock
+  time` (clock unset), `date set from RDS clock time ... time of day kept` (clock dated
+  before 2024: make settime sets only the time of day, the bench RTC said 2001-01-11), or
+  `RDS clock time (PI ...): our clock is ±N s from it` (over 2 s, once per station).
+  Melbourne: Triple M 105.1 sends 4A once a minute; triple j, Nova and ABC Classic do not.
+- **Touch filter:** a contact shorter than the filter logs `touch ignored: N ms`.
 - **WSPR:** dial 1.5 kHz below the WSPR window (14.0956 MHz USB on 20 m); decodes
   after each even minute + 114 s.
 - **CW / RTTY:** text streams into the decoder lines. RTTY: baud, shift and reverse
