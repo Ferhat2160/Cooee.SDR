@@ -403,16 +403,17 @@ static void make_cw(float *s, int n, double f, double amp, uint64_t seed)
 }
 
 /* run x through a fresh neural NR in 205-sample blocks; returns the waveform SNR gain
- * (output vs the clean reference delayed AP_HN_DELAY, over the last 3 s) */
+ * (output vs the clean reference delayed by the model's latency, over the last 3 s) */
 static double hn_run(ap_hn_t *h, ap_hn_model_t m, float wet, const float *s, const float *x, float *y, int n,
                      double *in_db, double *out_db)
 {
     const int m0 = n - 3 * AP_FS;
     ap_hn_reset(h); ap_hn_set(h, m, wet);
+    const int D = ap_hn_delay(h);
     memcpy(y, x, (size_t)n * sizeof *y);
     for (int i = 0; i < n; i += 205) ap_hn_process(h, y + i, (size_t)(n - i < 205 ? n - i : 205));
-    *in_db = snr_vs_ref(x + m0, s + m0, n - m0 - AP_HN_DELAY);
-    *out_db = snr_vs_ref(y + m0 + AP_HN_DELAY, s + m0, n - m0 - AP_HN_DELAY);
+    *in_db = snr_vs_ref(x + m0, s + m0, n - m0 - D);
+    *out_db = snr_vs_ref(y + m0 + D, s + m0, n - m0 - D);
     for (int i = 0; i < n; ++i) if (!isfinite(y[i])) return -999.0;
     return *out_db - *in_db;
 }
@@ -522,8 +523,9 @@ static void test_neural(void)
         double ib, ob, g = hn_run(&h, AP_HN_VOICE, 1.0f, s, x, y, N, &ib, &ob);
         /* noise left in the gaps between syllables (s == 0), output aligned to the input */
         double pi_ = 0, po = 0;
-        for (int i = N - 3 * AP_FS; i < N - AP_HN_DELAY; ++i)
-            if (s[i] == 0.0f) { pi_ += (double)x[i] * x[i]; po += (double)y[i + AP_HN_DELAY] * y[i + AP_HN_DELAY]; }
+        const int D = ap_hn_delay(&h);
+        for (int i = N - 3 * AP_FS; i < N - D; ++i)
+            if (s[i] == 0.0f) { pi_ += (double)x[i] * x[i]; po += (double)y[i + D] * y[i + D]; }
         printf("  voice model, speech-like + 3 kHz noise: waveform SNR %5.1f -> %5.1f dB (%+.1f), noise in gaps -%.1f dB\n",
                ib, ob, g, db(pi_ / po));
         CHECK(g > 1.5, "voice model gain %.1f dB < 1.5 (SNR %.0f)", g, snr);   /* spectral NR: about 0 */

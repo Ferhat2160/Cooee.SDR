@@ -47,6 +47,9 @@
 #include "mesh_rx.h"
 #include "horus_rx.h"
 #include "audio_proc.h"
+#if COOEE_CNR
+#include "ap_cnr.h"
+#endif
 #include "noise_blanker.h"
 #include "rds.h"
 #include "ft8_timesync.h"
@@ -727,6 +730,51 @@ static void rtty_work(void)
     }
 #endif
 }
+
+#if COOEE_CNR
+/* console "nrbench": the voice NR network (dsp/ap_cnr.c) on 200 hops (2 s) of noise and a
+ * tone, timed per slice with the cycle counter. The audio interrupt keeps running, so the
+ * smallest time of each slice is the clean figure; the mean includes preemption. */
+static uint32_t nr_cyc(void) { return DWT->CYCCNT; }
+static void nr_bench(void)
+{
+    ap_cnr_t *c = malloc(sizeof *c);
+    if (!c || ap_cnr_init(c)) { rtt_printf("nrbench: no heap (%lu bytes)\n", (unsigned long)sizeof *c); free(c); return; }
+    uint32_t mn[CNR_STEPS]; uint64_t tot = 0; uint32_t st = 1;
+    for (int s = 0; s < CNR_STEPS; ++s) mn[s] = 0xFFFFFFFFu;
+    float in[CNR_HOP], ph = 0.0f;
+    const int H = 200;
+    for (int h = 0; h < H; ++h) {
+        for (int i = 0; i < CNR_HOP; ++i) {
+            st = st * 1664525u + 1013904223u;
+            ph += 0.3076f; if (ph > 6.2832f) ph -= 6.2832f;
+            in[i] = 0.1f * sinf(ph) + 0.05f * ((float)(st >> 8) / 16777216.0f - 0.5f);
+        }
+        ap_cnr_begin(c, in);
+        for (int s = 0; s < CNR_STEPS; ++s) {
+            uint32_t c0 = DWT->CYCCNT;
+            ap_cnr_work(c, 1);
+            uint32_t dc = DWT->CYCCNT - c0;
+            tot += dc; if (dc < mn[s]) mn[s] = dc;
+        }
+        wdg_kick();
+    }
+    float mhz = (float)clock_cpu_hz() / 1e6f;
+    uint32_t sum = 0, big = 0;
+    for (int s = 0; s < CNR_STEPS; ++s) { sum += mn[s]; if (mn[s] > big) big = mn[s]; }
+    rtt_printf("nrbench: %s (%d int8 weights), per 10 ms hop: %.2f M cycles clean (%.1f %% of the CPU), mean %.2f M; largest slice %.2f ms\n  slices (k cycles):",
+               CNR_MODEL_NAME, CNR_PARAMS_Q8, (double)(sum / 1e6f), (double)(sum * 100.0f / (mhz * 1e4f)),
+               (double)((float)tot / H / 1e6f), (double)(big / mhz / 1000.0f));
+    for (int s = 0; s < CNR_STEPS; ++s) rtt_printf(" %lu", (unsigned long)(mn[s] / 1000));
+    rtt_printf("\n");
+    uint32_t pt[6];
+    ap_cnr_bench_parts(c, nr_cyc, pt);
+    rtt_printf("  time slice parts (k cycles): t_ih %lu, t_hh %lu, t_fc %lu, GRU update %lu, layer norm %lu; t_ih matrix loop only %lu\n",
+               (unsigned long)(pt[0] / 1000), (unsigned long)(pt[1] / 1000), (unsigned long)(pt[2] / 1000),
+               (unsigned long)(pt[3] / 1000), (unsigned long)(pt[4] / 1000), (unsigned long)(pt[5] / 1000));
+    free(c);
+}
+#endif
 
 #if COOEE_NN
 /* console "nnbench": one run of each neural network on a fixed 8 s input, timed with the
@@ -1560,6 +1608,9 @@ static void console_request(int rc, int32_t ra, int32_t ra2)
     case CMD_SAVE: save_settings("console"); rtt_printf("> "); return;
 #if COOEE_NN
     case CMD_NNBENCH: nn_bench(); start_decoder(s_set.decoder); rtt_printf("> "); return;
+#endif
+#if COOEE_CNR
+    case CMD_NRBENCH: nr_bench(); rtt_printf("> "); return;
 #endif
     case CMD_FLASHINFO: {                            /* registers only: nothing is erased or written */
         uint32_t id = DBGMCU->IDCODE, os = FLASH->OPTSR_CUR;

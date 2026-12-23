@@ -320,6 +320,18 @@ int audio_proc_init(audio_proc_t *ap)
     return 0;
 }
 
+/* Neural NR level -> the model's share. Mixing in the dry signal sets a floor under the
+ * model's gain (out = (1 - w + w g) X), so the levels are spaced as floors in dB: level 1
+ * takes at most 3 dB off, each step about 3.4 dB more, level 9 about 30 dB, and level 10
+ * is the model alone. */
+float ap_hn_wet_for_level(int t)
+{
+    if (t >= 10) return 1.0f;
+    if (t < 1) t = 1;
+    float floor_db = -(3.0f + (float)(t - 1) * 27.0f / 8.0f);
+    return 1.0f - powf(10.0f, floor_db / 20.0f);
+}
+
 void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg)
 {
     ap_nr_kind_t kind = cfg->bw_hz <= AP_NR_CW_MAX_BW ? AP_NR_CW : AP_NR_SPEECH;
@@ -327,7 +339,7 @@ void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg)
     if (cfg->nr_on && cfg->nr_neural) {
         if (!ap->nr_active || !ap->cfg.nr_neural) ap_hn_reset(&ap->hn);
         int t = cfg->nr_thresh < AP_NR_THRESH_MIN ? AP_NR_THRESH_MIN : (cfg->nr_thresh > AP_NR_THRESH_MAX ? AP_NR_THRESH_MAX : cfg->nr_thresh);
-        ap_hn_set(&ap->hn, kind == AP_NR_CW ? AP_HN_CW : AP_HN_VOICE, 0.3f + 0.7f * (t - 1) / 9.0f);
+        ap_hn_set(&ap->hn, kind == AP_NR_CW ? AP_HN_CW : AP_HN_VOICE, ap_hn_wet_for_level(t));
     }
     ap->nr_active = cfg->nr_on;
     ap->nr_kind = kind;

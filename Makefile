@@ -34,7 +34,7 @@ LDFLAGS = $(MCU) -T linker/STM32H743VITx_FLASH.ld -Wl,--gc-sections -Wl,-Map=$(B
           -specs=nano.specs -u _printf_float -Wl,--print-memory-usage
 
 SRC = $(wildcard app/*.c hal/*.c drivers/*.c decoders/*.c ui/*.c) dsp/rx_chain.c dsp/rds.c dsp/audio_out.c dsp/spec_fft.c dsp/wide_iq.c \
-      dsp/audio_proc.c dsp/ap_nr.c dsp/ap_hamnoise.c dsp/ap_hamnoise_net.c dsp/noise_blanker.c dsp/sonde_iq.c dsp/rf_agc.c \
+      dsp/audio_proc.c dsp/ap_nr.c dsp/ap_hamnoise.c dsp/ap_hamnoise_net.c dsp/ap_cnr.c dsp/noise_blanker.c dsp/sonde_iq.c dsp/rf_agc.c \
       $(TP)/hamnoise/src/denoise_audio.c $(TP)/hamnoise/src/denoise_gru.c \
       $(FT8)/ft8/constants.c $(FT8)/ft8/crc.c $(FT8)/ft8/decode.c $(FT8)/ft8/encode.c \
       $(FT8)/ft8/ldpc.c $(FT8)/ft8/message.c $(FT8)/ft8/text.c \
@@ -58,9 +58,9 @@ HN     ?= 0
 else
 HN     ?= 1
 endif
-DEFS   += -DCOOEE_HN=$(HN)
+DEFS   += -DCOOEE_HN=$(HN) -DCOOEE_CNR=$(HN)
 ifeq ($(HN),0)
-SRC := $(filter-out dsp/ap_hamnoise_net.c,$(SRC))
+SRC := $(filter-out dsp/ap_hamnoise_net.c dsp/ap_cnr.c,$(SRC))
 endif
 OBJ = $(addprefix $(BUILD)/,$(SRC:.c=.o)) $(addprefix $(BUILD)/,$(ASM:.s=.o))
 

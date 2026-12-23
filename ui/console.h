@@ -37,6 +37,7 @@ typedef enum {
     CMD_CAT_FREQ, CMD_CAT_MODE, CMD_CAT_AF,     /* from the CAT port: arg = Hz / TS-480 mode / 0..255 */
     CMD_FLASHINFO,                              /* read-only: flash size, option bytes, bank status */
     CMD_NNBENCH,                                /* time one 8 s run of each neural decoder's network */
+    CMD_NRBENCH,                                /* time the voice NR network */
 } cmd_t;
 
 typedef struct {

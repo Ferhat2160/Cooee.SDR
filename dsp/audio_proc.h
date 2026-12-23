@@ -166,7 +166,7 @@ void  ap_sq_gate(ap_sq_t *s, int open, float *x, size_t n);
 typedef struct {
     /* NR */
     int   nr_on;
-    int   nr_thresh;                /* 1..10 (speech NR; Neural: model share 30..100 %) */
+    int   nr_thresh;                /* 1..10 (speech NR; Neural: floor -3..-30 dB, 10 = model alone) */
     int   nr_neural;                /* 1: the neural NR (ap_hamnoise) instead of spectral / LMS */
     float bw_hz;                    /* demod audio bandwidth: <= 1000 Hz selects the CW NR */
     /* AGC */
@@ -203,6 +203,7 @@ typedef struct {
 void ap_config_default(ap_config_t *c);
 /* Returns 0, or -1 if the NR FFT could not be set up. Applies ap_config_default(). */
 int  audio_proc_init(audio_proc_t *ap);
+float ap_hn_wet_for_level(int level);   /* Neural NR level 1..10 -> model share (dB-spaced floor) */
 /* Apply a new configuration. Cheap (EQ redesign only on preset change); call it from
  * the context that runs audio_proc_run, or between blocks. */
 void audio_proc_config(audio_proc_t *ap, const ap_config_t *cfg);

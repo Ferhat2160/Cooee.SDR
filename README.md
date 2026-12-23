@@ -34,7 +34,7 @@ on air. `docs/ROADMAP.md` has the full status.
   edges (50 Hz a step), a tap on the axis moves the nearer edge, and presets set a
   common width.
 - AGC (off, fast, medium, slow, long), noise blanker on the I/Q, noise reduction
-  (spectral, or neural: the HamNoise CW and voice models), squelch and adaptive
+  (spectral, or neural: the Cooee NR voice network and the HamNoise CW model), squelch and adaptive
   squelch, EQ presets, manual notch.
 - Gain controls: RF/IF gain, LNA and mixer gain reduction, preamplifier, attenuator,
   frequency correction. LNA/MIX1 GR has an **Auto** setting: on from 1.8 to 4.5 MHz
@@ -289,7 +289,9 @@ GPL v3 (see `LICENSE`).
   - horusdemodlib (LGPL-2.1, used under GPL v3): ported into the Horus decoder
   - DeepCW (MIT): neural Morse model weights, repacked (third_party/deepcw)
   - HamNoise (MIT): neural noise reduction, its v2 C code and models (third_party/hamnoise),
-    the weights as int8
+    the weights as int8; HamNoise v3 (its WASM) was a teacher for the Cooee NR voice network
+  - LibriSpeech (CC BY 4.0, V. Panayotov et al.): the speech the Cooee NR voice network
+    was trained on (`tools/nr_train`)
   - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
   - Natural Earth map data (public domain)
 
