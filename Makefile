@@ -50,7 +50,8 @@ DEFS   += -DCOOEE_NN=$(NN)
 ifeq ($(NN),0)
 SRC := $(filter-out decoders/deepcw_% decoders/rttynn_%,$(SRC))
 endif
-# HN=1 builds the neural noise reduction (NR type Neural: HamNoise int8 models, 103 KB). It is
+# HN=1 builds the neural noise reduction (NR type Neural: the Cooee NR voice network and the
+# HamNoise models, int8; about 185 KB). It is
 # on by default and off with NN=1 (both would pass the 1 MB the ROM DFU loader can write);
 # without it the NR type stays Spectral
 ifeq ($(NN),1)

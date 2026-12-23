@@ -50,12 +50,12 @@ on air. `docs/ROADMAP.md` has the full status.
   DSP, DECODE, MENU), what each knob and its push do now on the right (with the UTC
   clock, battery and audio output), and between them the frequency (orange, the step
   digit underlined), an S-meter to S9+60 with SNR, chips for the mode, filter, AGC and
-  whatever is on, the spectrum with frequency scale, the waterfall and the decoder
-  lines. Text is white for legibility.
+  whatever is on, the spectrum (a green line) with frequency scale, the waterfall and
+  the decoder lines. Text is white for legibility.
 - Screens: BAND (amateur and broadcast bands, and 64 memories on 4 pages of 16; pages
-  3 and 4 preset for NAVTEX and radiofax), MODE with the tuning step, FILTER, DSP and
-  MENU (categories on the left, their settings on the right), DECODE, a keypad for
-  direct frequency entry, Set clock (arrows to set UTC), My locator (arrows to set your
+  3 and 4 preset for NAVTEX and radiofax), MODE with the tuning step (10 Hz to 100 kHz,
+  including 9, 12.5 and 25 kHz), FILTER, DSP and MENU (categories on the left, their
+  settings on the right), DECODE, a keypad for direct frequency entry, Set clock (arrows to set UTC), My locator (arrows to set your
   6-character Maidenhead locator), HW status (the hardware, with DSP load, memory,
   battery and uptime, updated every second) and Credits. MENU > Radio > RF gain one
   step past 59 is **AGC**: the tuner's IF gain then follows the signals, high on a

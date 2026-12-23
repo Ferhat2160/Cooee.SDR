@@ -128,7 +128,7 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 |---|---|
 | Tuning knob | Tune by the step; fast turns ×10. On a screen: as the knob rail says (MENU/DSP: the row; BAND: tabs and memory pages; FILTER: low edge) |
 | Volume knob | Volume. On a screen: as the knob rail says (MENU/DSP: the selected row's value; FILTER: high edge; DECODE: steps the decoders) |
-| Tuning-knob button short / long | Next tuning step / AM → USB → LSB |
+| Tuning-knob button short / long | Next tuning step (10, 100, 1k, 5k, 9k, 10k, 12.5k, 25k, 100k Hz) / AM → USB → LSB |
 | Volume-knob button short / long | Output SPK → HP → BOTH / save settings now |
 | Both knob buttons held | Reset all settings to defaults (manual §6.1) |
 | Any knob button on a screen | Back to the main screen |
@@ -154,6 +154,9 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 | MENU > System > Haptic | Off / Audio (a click) / Flash (screen inverts ~60 ms) / Both; feedback on any button tap. The click is 3 dB louder since 2026-12-22 |
 | MENU > Spectrum > DC reject | On / Off (default On). The tuner's low-frequency noise makes a hump at the LO: bench 2026-12-17, 160 kHz I/Q at 50.125 MHz, 15 dB over the floor at 0 Hz, 7.5 dB at ±300 Hz, 3.5 dB at ±1 kHz, 1.5 dB at ±3 kHz, symmetric within 0.5 dB (the I/Q mean is already ~0: the codec's high-pass is on). On: the scope learns it over ~1.6 s within ±2.5 kHz and removes its excess (lower of each mirror pair, at most 20 dB), so a signal on one side still shows. Checked on the radio: spike gone, waterfall centre clean |
 | MENU > Spectrum > Colours | The waterfall palette: Inferno / Turbo / Rainbow / Magma / Okabe-Ito (colour-blind safe) |
+| MENU > Spectrum > Panorama share | 10-90 % (default 50): the spectrum's share of the height under the info strip; the waterfall takes the rest. It works over the whole range, with or without a decoder: the waterfall keeps 208 rows (202 needed at 10 % with no decoder). Before 3bbb6a2 it kept 128, and with no decoder every share below about 45 % looked the same |
+| Spectrum trace | One green line, 2 px thick, no fill: each column draws from its level to its left neighbour's, so steep slopes stay joined (since 1da93e7) |
+| MENU > DSP > Noise > NR type Neural | Voice (filter wider than 1 kHz): the Cooee NR network (docs/audio-proc.md), chip "NR N". Bench 2026-12-23: DSP load 55.8 % with it on (about 29 % with NR off), no underruns over minutes of reception |
 | BAND | AMATEUR and BROADCAST tabs (a tap tunes there; with a decoder on, an amateur band goes to its usual frequency), MEMORIES: tap / long press a cell to recall / store (64 cells, 4 pages of 16) |
 | Power button short / hold 1.5 s | Display off-on / save settings and power off |
 | Volume-knob button held at power-on | USB DFU bootloader (as stock) |
@@ -213,6 +216,13 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
   serial/frame (BK = burst-kill set), lat/lon/alt/climb, range/bearing/elevation and the
   frequency offset. Log: one `RS41 ...` line per frame, `sonde: LOCKED|searching ...`
   every 5 s. Host-tested only (synthetic frames, threshold Eb/N0 10 dB).
+- **nrbench** (console, default build): times the Cooee NR voice network on 200 hops
+  of noise with the cycle counter. It reports the cleanest hop, the mean, the largest
+  slice, the cycles of each of the 10 slices and the parts of one time slice. Bench
+  2026-12-23 (c32b4k12d): 1.28 M cycles per 10 ms hop (26.7 % of the CPU), mean 2.9 M
+  (cache misses while the audio runs too), largest slice 0.42 ms. Slices in k cycles:
+  81 200 74 200 74 200 74 200 74 99. Time-slice parts in k cycles: t_ih 60, t_hh 61,
+  t_fc 24, GRU update 40, layer norm 9.
 - **Neural decoders (CW-DEEP, RTTY-DEEP, nnbench):** only in a firmware built with
   `make NN=1`; the default build and the released images leave them out (535 KB
   instead of 957 KB). The host tests always build them.

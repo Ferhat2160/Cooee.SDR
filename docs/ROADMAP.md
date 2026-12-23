@@ -43,6 +43,10 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ AGC OFF/FAST/MEDIUM/SLOW/LONG, NB (IQ blanker), NR (spectral / CW LMS), squelch +
   adaptive SQL, EQ presets (WFM): host-tested (`host/test_audio_proc`), in the firmware.
   Value ranges and time constants are ours (stock's not recovered)
+- ✅ Neural NR (2026-12-23): Cooee NR, our own voice network (`tools/nr_train`: 57 k
+  parameters, trained on LibriSpeech and noise recorded on the radio, with HamNoise v3 as
+  a teacher), +6.85 dB SI-SDR against +2.1 for HamNoise voice; 26.7 % of the CPU in
+  slices over the audio interrupts; HamNoise for CW
 - ✅ MENU > Radio / System: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
 - 🔶 ATT/preselector: protocol as stock; needs the optional HF board, not fitted on the owner's radio (untested). SW antenna (50 Ω / Hi-Z relay) not implemented: pins not found yet
@@ -97,3 +101,5 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   locator, HW status, credits (`host/test_ui` renders every screen to `host/ui_*.ppm`)
 - ✅ Spot map views: world map with zoom, azimuth map with spot selection; on the radio
 - ✅ Neural decoders out of the default build (`make NN=1` adds them); image 535 KB
+- ✅ Tuning steps 12.5 kHz and 25 kHz (two rows on MODE); spectrum trace as a green
+  line; Panorama share works over its whole range (waterfall history 208 rows)
