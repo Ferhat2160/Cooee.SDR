@@ -168,6 +168,7 @@ static const char *const OUTN_LONG[] = { "Headphones", "Speaker", "Both" };   /*
 static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850", "Auto" };
 static const char *const REVN[]  = { "Off", "On", "Auto" };  /* also LNA/MIX1 GR */
+static const char *const ISMBW[] = { "+-10 kHz", "+-20 kHz", "+-40 kHz" };
 static const char *const DCN[]   = { "On", "Off" };
 static const char *const HAPN[]  = { "Off", "Audio", "Flash", "Both" };
 static const char *const ANFN[]  = { "Off", "Light", "Strong" };
@@ -218,6 +219,7 @@ static const row_t R_DECODERS[] = {
     ROW("RTTY baud", T_ENUM, 1, rtty_baud_i, 0, 3, 1, BAUDN, NULL, 0),
     ROW("RTTY shift", T_ENUM, 1, rtty_shift_i, 0, 5, 1, SHIFTN, NULL, 0),
     ROW("RTTY reverse", T_ENUM, 1, rtty_rev, 0, 2, 1, REVN, NULL, 0),
+    ROW("ISM channel", T_ENUM, 1, ism_bw, 0, 2, 1, ISMBW, NULL, 0),
     ACTN("My locator", ACT_GRID),
 };
 static const row_t R_SYSTEM[] = {
@@ -481,7 +483,7 @@ static ui_action_t tap_list(int x, int y)
 
 /* ---------------------------------------------------------------- decoders */
 static const char *const DECN[DEC_COUNT] = { "Off", "CW", "RTTY", "FT8", "FT4", "WSPR", "SONDE", "HORUS",
-                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "M17" };
+                                              "APRS", "AIS", "POCSAG", "SSTV", "MESH", "NAVTEX", "WEFAX", "M17", "ISM" };
 static const char *const SONDEN[SONDE_COUNT] = { "RS41", "iMet-4", "C50" };
 static const char *dec_label(int i)              /* a decoder button: CW shows its variant */
 {
@@ -721,7 +723,7 @@ static void draw_keypad(void)
 static void dec_rect(int i, int *x, int *y) { *x = GB_X(i % 4); *y = DB_Y0 + (i / 4) * DB_DY; }
 /* the buttons in screen order (HORUS is on the SONDE screen) */
 static const uint8_t DEC_SLOT[] = { DEC_OFF, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_APRS,
-                                    DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17 };
+                                    DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17, DEC_ISM };
 #define NSLOT ((int)(sizeof DEC_SLOT / sizeof DEC_SLOT[0]))
 static int slot_of(int dec)                      /* HORUS: the SONDE button */
 {

@@ -167,7 +167,7 @@ output = unsaved, green flash = saved) and at power-off.
 
 ### Console commands (USB serial port if00, `make dfu`/`make settime` use it)
 `help`, `ver`, `status` (boot report, last reset cause, stack use), `save`,
-`tune kHz`, `mode am|usb|lsb|nfm|wfm|cw|sam`, `dec off|cw|rtty|ft8|ft4|wspr`, `mycall CALL`,
+`tune kHz`, `mode am|usb|lsb|nfm|wfm|cw|sam`, `dec off|cw|rtty|ft8|ft4|wspr|…|ism`, `mycall CALL`,
 `gain`, `lna`, `mixer`, `preamp`, `att`, `out`, `tone`, `spk`, `codec`, `presel`,
 `utc MS [DAY]` (`make settime` sends both: ms since midnight, days since 1970), `fram ADDR`, `framscan` (read only), `usbaudio`
 (one boot with USB audio), `dfu`.
@@ -185,6 +185,10 @@ climbing: the USB interrupt (priority 5) that re-arms each 1 ms isochronous pack
 behind the I/Q interrupt (3). With USB at priority 2: 160,002 frames/s, no overruns, no
 audio underruns, DSP load 33.9 % while streaming. Check the rate, not only gaps: the
 console's `usb audio:` line shows under / over.
+Bench 2026-12-24: the `under` counts climb while streaming, about 15-17 a second for I/Q and
+59-71 for audio, the same on e725148 and with the rings on the heap: short packets when the
+ring runs low before each 12.8 ms SAI block. DL8LDN's issue #16 patch has a fill control that
+targets this; not taken yet.
 
 **Into the CooeeHF desktop simulator:** `tools/iq_to_cooeehf.sh` (reads the dial over CAT,
 `tools/iq_bridge.c` resamples to 192 kHz with I first, `cooeehf_desktop --iq - --iq-freq`
@@ -324,6 +328,13 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
   `M17 SRC > DST: text` for SMS packets. Log: the same lines with the offset and the
   share of bits the FEC corrected, and `m17: searching|RECEIVING ...` every 5 s. The
   decoder tile reads `M17 *` while a transmission is in. Not yet heard on air.
+- **ISM:** choosing it tunes 433.920 MHz AM (a VHF/UHF antenna). OOK only: one line per
+  decoded transmission, e.g. `Nexus-TH id 229 ch1 16.5 C 14 %`, `EV1527 id A5C3E key 8`;
+  other pulse trains `OOK 27p mark 469-531 us gap 969-2000 us PPM 26b:E580A680`. MENU >
+  Decoders > ISM channel: ±10 kHz (the 32 kHz I/Q), ±20 kHz (default) or ±40 kHz (the
+  160 kHz I/Q, MESH's tap; cheap sensors are often tens of kHz off). The decoder tile reads
+  `ISM *` while a pulse train is in. Bench 2026-12-24: a Nexus-TH sensor decoded on ±40 kHz
+  about once a minute; nothing in a minute on ±10 kHz.
 - **SSTV:** USB on HF (14.230), NFM for the ISS (145.800). The picture replaces the
   panorama; tap it for full size, tap again to return. Log: `SSTV start: <mode> ...`.
   Unverified on air: PD colour levels, Robot 36 red/blue order.
@@ -352,7 +363,7 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
 - **Fixed 2026-12-12:** the 32 kHz I/Q tap used by SONDE was never initialised in the
   firmware (silent output), so earlier SONDE tests could not decode. Retest SONDE.
 - DECODE (rail) opens the decoder screen: one button each for Off, CW, RTTY, FT8, FT4,
-  WSPR, SONDE >, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17; a tap chooses and
+  WSPR, SONDE >, APRS, AIS, POCSAG, SSTV, MESH, NAVTEX, WEFAX, M17, ISM; a tap chooses and
   returns to the main screen (the volume knob steps through them there); SONDE > opens
   a second screen: RS41, iMet-4, C50 and HORUS (amateur balloons; the SONDE button is
   lit for it too), and Back. In an `NN=1` build, a tap on CW while CW is the decoder

@@ -102,7 +102,7 @@ static void linear(const cnr_lin_t *L, const float *x, float *y)
             uint32_t wv;
             memcpy(&wv, w + 4 * g, 4);
             acc = __smlad(__sxtb16(wv), P[2 * g], acc);
-            acc = __smlad(__sxtb16(__ror(wv, 8)), P[2 * g + 1], acc);
+            acc = __smlad(__sxtb16((wv >> 8) | (wv << 24)), P[2 * g + 1], acc);
         }
 #else
         for (int c = 0; c < n4; ++c) acc += w[c] * xq[c];

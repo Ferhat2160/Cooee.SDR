@@ -19,7 +19,7 @@ const char CONSOLE_HELP[] =
     "  out hp|spk|both  audio output (as the stock output selector)\r\n"
     "  preamp on|off RF preamp (PE0, stock HARD menu PREAMP)\r\n"
     "  mode am|usb|lsb|nfm|wfm|cw|sam  demodulator\r\n"
-    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|m17\r\n"
+    "  dec off|cw|rtty|ft8|ft4|wspr|sonde|horus|aprs|ais|pocsag|sstv|mesh|navtex|wefax|m17|ism\r\n"
 #if COOEE_NN
     "      (sonde types: dec rs41|imet|c50; neural CW / RTTY: dec cwdeep|rttydeep)\r\n"
 #else
@@ -152,7 +152,7 @@ static cmd_t parse(cline_t *c)
     }
     if (argp && eq(w, "dec")) {
         static const char *const D[] = { "off", "cw", "rtty", "ft8", "ft4", "wspr", "sonde", "horus",
-                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "m17" };
+                                         "aprs", "ais", "pocsag", "sstv", "mesh", "navtex", "wefax", "m17", "ism" };
         static const char *const SN[] = { "rs41", "imet", "c50" };      /* SONDE with its type: arg = DEC_SONDE | (type + 1) << 8 */
         /* CW and RTTY with their variant: arg = DEC_CW or DEC_RTTY | (1 + deep) << 16 */
         if (eq(argp, "cw")) { c->arg = 1 | 1 << 16; return CMD_DEC; }

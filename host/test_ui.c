@@ -429,7 +429,7 @@ int main(void)
     CAT(MENU_DECODERS);
     {
         #define GX(f) (56 + (f) * 44 + ((f) / 2) * 8 + 20)
-        #define GRIDSCR() ROWT(4)
+        #define GRIDSCR() ROWT(5)                                        /* My locator: after ISM channel */
         char keep[sizeof S.qth]; memcpy(keep, S.qth, sizeof keep);
         snprintf(S.qth, sizeof S.qth, "QF22");
         GRIDSCR(); CHECK(ui_in_menu(), "My locator opens the GRID screen");

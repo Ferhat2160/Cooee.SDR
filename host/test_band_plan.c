@@ -37,6 +37,7 @@ int main(void)
     chk("APRS from HF",              DEC_APRS, 7074000u,   DM_USB, 145175000u, DM_NFM);
     chk("AIS",                       DEC_AIS,  145175000u, DM_NFM, 162000000u, DM_NFM);
     chk("MESH",                      DEC_MESH, 14074000u,  DM_USB, 919875000u, DM_NFM);
+    chk("ISM -> 433.920 AM",         DEC_ISM,  7074000u,   DM_USB, 433920000u, DM_AM);
     chk("HORUS",                     DEC_HORUS, 403000000u, DM_NFM, 434198500u, DM_USB);
     /* stay */
     chk("SONDE in 400-406 stays",    DEC_SONDE, 403250000u, DM_USB, 403250000u, DM_NFM);

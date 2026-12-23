@@ -56,7 +56,7 @@ static void linear_q8(const int8_t *q, const float *s, const float *bias, const 
             uint32_t wv;
             memcpy(&wv, w + 4 * g, 4);   /* bytes w0 w1 w2 w3 */
             acc = __smlad(__sxtb16(wv), P[2 * g], acc);                 /* w0 x0 + w2 x2 */
-            acc = __smlad(__sxtb16(__ror(wv, 8)), P[2 * g + 1], acc);   /* w1 x1 + w3 x3 */
+            acc = __smlad(__sxtb16((wv >> 8) | (wv << 24)), P[2 * g + 1], acc);   /* w1 x1 + w3 x3 */
         }
 #else
         for (int c = 0; c < n4; ++c) acc += w[c] * xq[c];

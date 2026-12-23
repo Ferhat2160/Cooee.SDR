@@ -70,6 +70,7 @@ static const fq_t MESH[]  = { {919875000,N} };          /* Meshtastic AU_915 Lon
 static const fq_t HORUS[] = { {434198500,U} };          /* Project Horus 434.200 MHz, dial 1.5 kHz below */
 static const fq_t SONDE[] = { {401500000,N} };          /* radiosondes: 400-406 MHz, default 401.5 */
 static const fq_t POCSAG[] = { {148337500,N} };         /* pagers: owner's default */
+static const fq_t ISM[]    = { {433920000,DM_AM} };     /* 433.92 MHz OOK sensors and remotes (AM to listen) */
 /* NAVTEX and the HF MSI (SITOR-B) broadcasts: the assigned frequency is the centre of
  * the two tones; USB dial 1 kHz below (decoder centre 1000 Hz). 490, 518, 4209.5 NAVTEX;
  * 4210 .. 22376 HF MSI (26100.5 left out: one page of 10). */
@@ -129,6 +130,7 @@ static bool plan_for(int dec, plan_t *p)
     case DEC_HORUS:  *p = (plan_t)P(HORUS, true, DM_USB); break;
     case DEC_SONDE:  *p = (plan_t)PS(SONDE, DM_NFM, 400000000u, 406000000u); break;
     case DEC_POCSAG: *p = (plan_t)P(POCSAG, true, DM_NFM); break;
+    case DEC_ISM:    *p = (plan_t)P(ISM, true, DM_AM); break;
     default: return false;
     }
     return true;

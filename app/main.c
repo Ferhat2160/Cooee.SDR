@@ -40,6 +40,7 @@
 #include "c50_rx.h"
 #include "pocsag_rx.h"
 #include "m17_rx.h"
+#include "ism_rx.h"
 #include "sstv_rx.h"
 #include "aprs_rx.h"
 #include "ais_rx.h"
@@ -161,6 +162,7 @@ void app_tick_1khz(void) { utc_tick_1khz(); }
 static sonde_iq_t s_siq;
 static pocsag_rx_t *s_pocsag;
 static m17_rx_t *s_m17;
+static ism_rx_t *s_ism;                      /* ISM 433.92 MHz OOK (heap while selected) */
 static sstv_rx_t *s_sstv;
 static wefax_rx_t *s_wefax;                  /* WEFAX (heap while selected; draws into s_sstv_img) */
 static aprs_rx_t *s_aprs;
@@ -437,6 +439,7 @@ static void retune(void)
     if (s_c50) c50_rx_reset(s_c50);
     if (s_pocsag) pocsag_rx_reset(s_pocsag);
     if (s_m17) m17_rx_reset(s_m17);
+    if (s_ism) ism_rx_reset(s_ism);
     for (int i = 0; i < 2; ++i) if (s_ais[i]) ais_rx_reset(s_ais[i]);
     if (s_mesh) lora_rx_reset(mesh_rx_phy(s_mesh));
     if (s_sstv) sstv_rx_reset(s_sstv);
@@ -900,6 +903,7 @@ static void sonde_stop(void)
     c50_rx_destroy(s_c50); s_c50 = NULL;
     pocsag_rx_destroy(s_pocsag); s_pocsag = NULL;
     m17_rx_destroy(s_m17); s_m17 = NULL; s_st.decoder_busy = false;
+    ism_rx_destroy(s_ism); s_ism = NULL;
     for (int i = 0; i < 2; ++i) { ais_rx_destroy(s_ais[i]); s_ais[i] = NULL; }
     free(s_ais_names); s_ais_names = NULL;
     siq_stop();
@@ -1272,6 +1276,39 @@ static bool m17_start(void)
     return true;
 }
 
+/* ISM 433.92 MHz (OOK, from DL8LDN): decoded sensors and remotes, and a one-line analysis of
+ * other pulse trains. +-10 kHz from the 32 kHz I/Q; wider from the 160 kHz I/Q (the ring and
+ * the tap are MESH's: start_decoder's mesh_stop() frees them). */
+static void on_ism(const char *line, void *u)
+{
+    (void)u;
+    ui_decode_line(line);
+    rtt_printf("ISM %s\n", line);
+}
+
+static bool ism_start(void)
+{
+    sonde_stop();
+    mesh_stop();
+    s_ism = ism_rx_create((float)SONDE_IQ_FS_OUT, on_ism, NULL);
+    if (!s_ism) return false;
+    if (s_set.ism_bw == 0) {
+        if (!siq_start(false)) { sonde_stop(); return false; }
+    } else {
+        s_wiq_ring = malloc(WIQ_RING * sizeof *s_wiq_ring);
+        if (!s_wiq_ring) { sonde_stop(); return false; }
+        ism_rx_set_bandwidth(s_ism, s_set.ism_bw == 1 ? 20000.0f : 40000.0f);
+        NVIC_DisableIRQ(DMA2_Stream5_IRQn);
+        wide_iq_attach(&s_wiq, s_wiq_ring, WIQ_RING);
+        wide_iq_flush(&s_wiq);
+        wide_iq_enable(&s_wiq, 1);
+        NVIC_EnableIRQ(DMA2_Stream5_IRQn);
+        siq_set_shifts();
+    }
+    rtt_printf("ism: OOK on the dial, channel +-%d kHz\n", 10 << s_set.ism_bw);
+    return true;
+}
+
 static bool pocsag_start(void)
 {
     sonde_stop();
@@ -1419,6 +1456,7 @@ static void start_decoder(int dec)
     if (dec == DEC_POCSAG && !pocsag_start()) rtt_printf("decoder: POCSAG start failed (heap)\n");
     if (dec == DEC_WEFAX && !wefax_start()) rtt_printf("decoder: WEFAX start failed (heap)\n");
     if (dec == DEC_M17 && !m17_start()) rtt_printf("decoder: M17 start failed (heap)\n");
+    if (dec == DEC_ISM && !ism_start()) rtt_printf("decoder: ISM start failed (heap)\n");
     rtt_printf("decoder: %s\n", dec == DEC_OFF ? "off" : dec == DEC_FT8 ? "FT8" : dec == DEC_FT4 ? "FT4" :
                dec == DEC_CW ? (s_set.cw_deep ? "CW-DEEP (DeepCW neural model; text a word at a time, ~2 s behind)" : "CW") : dec == DEC_RTTY ? (NN_ON(s_rttynn) ? "RTTY-DEEP (neural model; text a few characters at a time, 2-6 s behind)" : "RTTY") : dec == DEC_SONDE ? (s_set.sonde_type == SONDE_IMET4 ? "SONDE iMet-4 (AFSK 1200, 400-406 MHz, NFM to listen)" :
                                                     s_set.sonde_type == SONDE_C50 ? "SONDE SRS-C50 (AFSK 2400, NFM to listen)" :
@@ -1429,7 +1467,8 @@ static void start_decoder(int dec)
                dec == DEC_WSPR ? "WSPR (2-minute slots, even minutes)" :
                dec == DEC_NAVTEX ? "NAVTEX (SITOR-B, USB with the dial 1 kHz below; BAND page 4)" :
                dec == DEC_WEFAX ? "WEFAX (120 lpm, IOC 576, USB with the dial 1.9 kHz below; BAND page 5)" :
-               dec == DEC_M17 ? "M17 (4FSK 4800 Bd on the dial; callsigns, text, packets; no voice yet)" : "(not available yet)");
+               dec == DEC_M17 ? "M17 (4FSK 4800 Bd on the dial; callsigns, text, packets; no voice yet)" :
+               dec == DEC_ISM ? "ISM (OOK 433.92 MHz: Nexus, Prologue, Acurite 609, Oregon v2.1, WH2, EV1527, other pulse trains analysed; AM to listen)" : "(not available yet)");
 }
 
 #define CH(f) (!s_hw_valid || memcmp(&s_set.f, &s_hw.f, sizeof s_set.f) != 0)
@@ -1471,7 +1510,7 @@ static void apply_settings(void)
     if (CH(invert) && !s_flash_until) ili9488_invert(s_set.invert);   /* a long press on VISUAL; a flash ends in it */
     if (CH(wtf_gain)) s_spec.wf_gain_db = (s_set.wtf_gain - 50) * 0.4f;
     if (CH(mycall)) ftx_rx_set_mycall(s_set.mycall);
-    if (CH(decoder) || (s_set.decoder == DEC_SONDE && CH(sonde_type)) || (s_set.decoder == DEC_CW && CH(cw_deep)) || (s_set.decoder == DEC_RTTY && CH(rtty_deep)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
+    if (CH(decoder) || (s_set.decoder == DEC_SONDE && CH(sonde_type)) || (s_set.decoder == DEC_ISM && CH(ism_bw)) || (s_set.decoder == DEC_CW && CH(cw_deep)) || (s_set.decoder == DEC_RTTY && CH(rtty_deep)) || ((s_set.decoder == DEC_CW || s_set.decoder == DEC_RTTY) &&
                         (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(rtty_baud_i) || CH(rtty_shift_i) || CH(rtty_rev))))
         start_decoder(s_set.decoder);
     if (CH(wfm_stereo)) rx_locked(rx_set_stereo, s_set.wfm_stereo);
@@ -1633,7 +1672,7 @@ static void spec_to_dbm(float *cols)
 }
 
 /* Audio scope: the audio follows the AGC, so dBFS says nothing about the signal. As in
- * WSJT-X the picture is relative: the noise floor (30th percentile of the columns,
+ * WSJT-X the picture is relative: the noise floor (30th percentile of the passband columns,
  * smoothed over ~1 s) sits SPEC_AUD_FLOOR_DB above the scale's bottom, and "FFT scale"
  * is the span above that, as on the panorama. */
 #define SPEC_AUD_FLOOR_DB 10.0f
@@ -1641,9 +1680,16 @@ static void audio_to_scale(float *cols)
 {
     __attribute__((section(".d3_ram"))) static float tmp[SPEC_COLS];   /* scratch (DTCM full; AXI is the decoders' heap) */
     static float floor_db;                                              /* 0 = not yet measured */
-    memcpy(tmp, cols, sizeof tmp);
-    const int q = SPEC_COLS * 3 / 10;
-    for (int lo = 0, hi = SPEC_COLS - 1; lo < hi;) {       /* quickselect for the q-th smallest */
+    /* the floor comes from inside the filter's passband when that is a part of the span: a narrow
+     * filter leaves most columns empty, and their low floor pushed the signals off the top (DL8LDN) */
+    int c0 = 0, c1 = SPEC_COLS - 1;
+    if (s_spec.band_x0 >= 0 && s_spec.band_x1 - s_spec.band_x0 >= 12 && s_spec.band_x1 - s_spec.band_x0 < SPEC_COLS * 3 / 4) {
+        c0 = s_spec.band_x0; c1 = s_spec.band_x1 < SPEC_COLS ? s_spec.band_x1 : SPEC_COLS - 1;
+    }
+    const int cn = c1 - c0 + 1;
+    memcpy(tmp, cols + c0, (size_t)cn * sizeof tmp[0]);
+    const int q = cn * 3 / 10;
+    for (int lo = 0, hi = cn - 1; lo < hi;) {       /* quickselect for the q-th smallest */
         float piv = tmp[(lo + hi) / 2]; int i = lo, j = hi;
         while (i <= j) {
             while (tmp[i] < piv) ++i;
@@ -2031,6 +2077,7 @@ int main(void)
                 if (s_c50) c50_rx_process(s_c50, (const int16_t *)sb, k);
                 if (s_pocsag) pocsag_rx_process(s_pocsag, (const int16_t *)sb, k);
                 if (s_m17) m17_rx_process(s_m17, (const int16_t *)sb, k);
+                if (s_ism) ism_rx_process(s_ism, (const int16_t *)sb, k);
                 if (s_ais[0]) ais_rx_process(s_ais[0], (const int16_t *)sb, k);
             }
             if (s_m17 && s_st.decoder_busy != (m17_rx_busy(s_m17) != 0))
@@ -2039,12 +2086,16 @@ int main(void)
                 for (int lim = 0; lim < 16 && (k = sonde_iq_read(&s_siq2, sb, 512)) > 0; ++lim)
                     ais_rx_process(s_ais[1], (const int16_t *)sb, k);
         }
-        if (s_mesh && s_wiq_ring) {                      /* 160 kHz I/Q: drain the ring (102 ms deep) */
+        if ((s_mesh || s_ism) && s_wiq_ring) {           /* 160 kHz I/Q: drain the ring (102 ms deep) */
             __attribute__((section(".axisram"))) static int16_t wb[2 * 1024];
             size_t k;
-            for (int lim = 0; lim < 24 && (k = wide_iq_read(&s_wiq, wb, 1024)) > 0; ++lim)
-                mesh_rx_process(s_mesh, wb, k);
+            for (int lim = 0; lim < 24 && (k = wide_iq_read(&s_wiq, wb, 1024)) > 0; ++lim) {
+                if (s_mesh) mesh_rx_process(s_mesh, wb, k);
+                else ism_rx_process_wide(s_ism, wb, k);
+            }
         }
+        if (s_ism && s_st.decoder_busy != ism_rx_busy(s_ism))
+            s_st.decoder_busy = ism_rx_busy(s_ism);      /* "ISM *" while a pulse train is in */
         if ((s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4) && ftx_rx_decode_pending()) {
             s_st.decoder_busy = true; ui_draw();
             uint32_t c0 = board_millis();

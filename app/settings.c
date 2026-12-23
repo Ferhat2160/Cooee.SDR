@@ -35,6 +35,7 @@ void settings_defaults(settings_t *s)
     s->touch_filter = 1;                              /* Low: 40 ms */
     s->man_gain = 20; s->man_gain_ok = 1;             /* the old fixed manual gain */
     s->sam_sb = 0;                                    /* SAM: both sidebands */
+    s->ism_bw = 1; s->ism_bw_ok = 1;                  /* ISM channel +-20 kHz: cheap sensors drift */
     s->volume = 0x30; s->out = OUT_SPK;
     s->tc_kx = s->tc_ky = 4096;                       /* touch: no correction */
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
@@ -103,6 +104,7 @@ void settings_sanitize(settings_t *s)
     if (s->touch_filter > 3) s->touch_filter = 1;
     if (s->man_gain < -60 || s->man_gain > 60) s->man_gain = 20;
     if (s->sam_sb > 2) s->sam_sb = 0;
+    if (s->ism_bw > 2) s->ism_bw = 1;
     if (s->mode >= DM_COUNT) s->mode = DM_AM;
     if (s->step_tab == 0) {                           /* the 7-step table: 100k was 6 */
         if (s->step_i == 6) s->step_i = 8;
@@ -219,6 +221,10 @@ set_load_t settings_load(settings_t *s, set_read_fn rd)
     /* a record from before Manual gain (its padding, or its length, holds man_gain_ok 0) */
     if (h.len < offsetof(settings_t, man_gain_ok) + sizeof tmp.man_gain_ok || !tmp.man_gain_ok) {
         tmp.man_gain = 20; tmp.man_gain_ok = 1;
+    }
+    /* a record from before the ISM channel: +-20 kHz */
+    if (h.len < offsetof(settings_t, ism_bw_ok) + sizeof tmp.ism_bw_ok || !tmp.ism_bw_ok) {
+        tmp.ism_bw = 1; tmp.ism_bw_ok = 1;
     }
     *s = tmp;
     settings_sanitize(s);

@@ -65,6 +65,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   264 KB of heap, short of FT8's 328 KB, so FT8/FT4 did not start (c44ed0e to ab0eb7c).
   The neural NR state is now on the heap only while NR N is on, and CPU-only scratch is in
   ITCM: heap 361 KB
+- ✅ USB audio rings on the heap only while USB audio is on (DL8LDN): heap 377 KB, FT8
+  starts with 32 KB to spare (2026-12-24)
 - ✅ MENU > Radio / System: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
 - 🔶 ATT/preselector: protocol as stock; needs the optional HF board, not fitted on the owner's radio (untested). SW antenna (50 Ω / Hi-Z relay) not implemented: pins not found yet
@@ -83,6 +85,9 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
 - ✅ M17 phase 1 (receive): LSF callsigns/type/CAN, late join from the LICH, META text,
   SMS packets; host-tested (spec transmitter, AWGN, +-1 kHz, +-100 ppm). Phase 2:
   Codec 2 voice. Not yet heard on air
+- ✅ ISM 433.92 MHz OOK (DL8LDN, issue #16): Nexus, Prologue, Acurite 609, Oregon v2.1, WH2,
+  EV1527, and an analysis of unknown pulse trains; ±10 kHz from the 32 kHz I/Q, ±20 (default)
+  or ±40 kHz from the 160 kHz I/Q. Nexus decodes on air (2026-12-24), the others host-tested
 - ✅ POCSAG (512/1200/2400), WEFAX (120/576, picture view, BoM VMC/VMW in BAND memory page 4),
   Meshtastic LongFast receive (LoRa through the ~145 kHz I/Q band, ~2.5 dB penalty in
   simulation): decode on air (2026-12-16)

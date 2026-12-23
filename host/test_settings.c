@@ -163,6 +163,24 @@ int main(void)
         settings_t u; CHECK(settings_load(&u, rd) == SET_LOADED && u.man_gain == -45, "Manual gain -45 dB round trip (%d)", u.man_gain);
         u.man_gain = -100; settings_sanitize(&u); CHECK(u.man_gain == 20, "Manual gain out of range -> +20 (%d)", u.man_gain);
     }
+    {   /* ISM channel: a record from before it (zeros where ism_bw sits) loads +-20 kHz; +-40 kHz and
+         * +-10 kHz saved stay */
+        typedef struct { uint32_t magic, version, len, crc; } hdr_t;
+        settings_t o; settings_defaults(&o);
+        CHECK(o.ism_bw == 1 && o.ism_bw_ok == 1, "ISM channel default +-20 kHz");
+        o.ism_bw = 0; o.ism_bw_ok = 0;
+        memset(fram, 0xA5, sizeof fram);
+        memcpy(fram + SET_FRAM_ADDR + sizeof(hdr_t), &o, sizeof o);
+        hdr_t h = { SET_MAGIC, SET_VERSION, (uint32_t)sizeof o, settings_crc32(&o, sizeof o) };
+        memcpy(fram + SET_FRAM_ADDR, &h, sizeof h);
+        CHECK(settings_load(&t, rd) == SET_LOADED && t.ism_bw == 1 && t.ism_bw_ok == 1, "record from before the ISM channel: +-20 kHz (%d)", t.ism_bw);
+        for (int v = 0; v <= 2; v += 2) {
+            t.ism_bw = (uint8_t)v;
+            CHECK(settings_save(&t, wr, rd), "save with ISM channel");
+            settings_t u; CHECK(settings_load(&u, rd) == SET_LOADED && u.ism_bw == v, "ISM channel %d round trip (%d)", v, u.ism_bw);
+        }
+        t.ism_bw = 7; settings_sanitize(&t); CHECK(t.ism_bw == 1, "ISM channel out of range -> +-20 kHz (%d)", t.ism_bw);
+    }
     {   /* touch calibration: a record from before it (zeros in its place) means no correction */
         settings_t o; settings_defaults(&o);
         CHECK(o.tc_kx == 4096 && o.tc_ky == 4096 && o.tc_ox == 0 && o.tc_oy == 0, "touch: defaults no correction");

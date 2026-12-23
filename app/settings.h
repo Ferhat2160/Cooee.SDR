@@ -27,7 +27,7 @@ enum { NR_TYPE_SPECTRAL = 0, NR_TYPE_NEURAL, NR_TYPE_COUNT };
 enum { DM_AM = 0, DM_LSB, DM_USB, DM_NFM, DM_WFM, DM_CW, DM_SAM, DM_COUNT };
 /* decoders, cycled by the MODE-menu Decoder button */
 enum { DEC_OFF = 0, DEC_CW, DEC_RTTY, DEC_FT8, DEC_FT4, DEC_WSPR, DEC_SONDE, DEC_HORUS,
-       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17, DEC_COUNT };
+       DEC_APRS, DEC_AIS, DEC_POCSAG, DEC_SSTV, DEC_MESH, DEC_NAVTEX, DEC_WEFAX, DEC_M17, DEC_ISM, DEC_COUNT };
 /* radiosonde type for DEC_SONDE (SONDE screen) */
 enum { SONDE_RS41 = 0, SONDE_IMET4, SONDE_C50, SONDE_COUNT };
 /* touch feedback (HARD > Haptic): bit 0 a click in the audio, bit 1 a screen flash */
@@ -123,6 +123,11 @@ typedef struct {
     /* MODE > SAM, tapped again: 0 SAM (both sidebands), 1 SAM-U, 2 SAM-L. Older records hold 0
      * here (the struct's trailing padding): both sidebands, as before. */
     uint8_t  sam_sb;
+    /* MENU > Decoders > ISM channel: 0 +-10 kHz (the 32 kHz I/Q), 1 +-20 kHz (default), 2 +-40 kHz
+     * (the 160 kHz I/Q, low-passed). ism_bw_ok marks it set: older records hold zeros here, which
+     * would read as +-10 kHz, so settings_load puts the default back where ism_bw_ok is 0. */
+    uint8_t  ism_bw;
+    uint8_t  ism_bw_ok;
 } settings_t;
 #define TC_K_MIN  2867             /* |k|: 0.7 .. 1.4 */
 #define TC_K_MAX  5734

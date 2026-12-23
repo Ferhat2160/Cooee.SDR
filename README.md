@@ -68,7 +68,8 @@ on air. `docs/ROADMAP.md` has the full status.
   the same character cells, so the layout does not change.
 - FT8, FT4 and WSPR start on the audio scope: the scope and waterfall show the
   receiver's audio from 0 to 3 kHz (6.25 Hz per pixel, one FT8 tone spacing), as
-  WSJT-X's wide graph does, with the receive filter shaded. Two more views, chosen on
+  WSJT-X's wide graph does, with the receive filter shaded (its noise floor, measured inside
+  the filter, sits near the bottom, so a narrow CW filter stays on scale). Two more views, chosen on
   the info line (or a long press on the scope):
   - **MAP:** a world map centred on the Pacific with the 2-character Maidenhead fields
     as a grid with labels, your locator as a square, and each station heard with a
@@ -116,6 +117,7 @@ positions appear on the screen and in the USB log.
 | NAVTEX | Marine safety messages (SITOR-B, 100 Bd FSK): NAVTEX on 490/518/4209.5 kHz and the HF MSI broadcasts. USB with the dial 1 kHz below the published frequency; finds the tone polarity and bit order itself, AFC ±150 Hz | Host-tested to 2 dB SNR (500 Hz); not yet heard on air (Australia has no NAVTEX station) |
 | WEFAX | HF weather fax (120 lpm, IOC 576), e.g. the Bureau of Meteorology's VMC and VMW. USB with the dial 1.9 kHz below the published frequency; start/stop tones and phasing found automatically; the chart scrolls in the picture view, tap for full size | Decodes on air |
 | M17 | M17 digital voice/data (4FSK 4800 Bd), receive only, no voice yet: callsigns, type and CAN of each stream (also when joined mid-stream), its META text, length; SMS packets. Tune the channel in NFM | Host-tested to 6 dB CNR; not yet heard on air |
+| ISM | 433.92 MHz OOK sensors and remotes (by DL8LDN): Nexus, Prologue, Acurite 609, Oregon Scientific v2.1 and Fine Offset WH2 temperature/humidity sensors, EV1527/PT2262 remotes; any other pulse train gets a one-line analysis (pulse widths, PPM or PWM, the first bits). Tunes 433.920 MHz AM; MENU > Decoders > ISM channel ±10, ±20 (default) or ±40 kHz | Nexus decodes on air; the others host-tested |
 
 For the balloon, APRS, AIS and MESH decoders, set your Maidenhead locator with
 MENU > Decoders > My locator or the `qth` console command. The screen then shows the distance and
@@ -256,7 +258,7 @@ dsp/        portable DSP: RX chain (all modes), RDS, AGC/NR/EQ/squelch, noise bl
 ui/         graphics, fonts, spectrum/waterfall, screens and menus, console,
             screen mirror for the PC
 decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, iMet-4, SRS-C50, Horus, APRS, AIS, POCSAG, SSTV, M17,
-            LoRa/Meshtastic, time sync, geometry
+            ISM (433.92 MHz OOK), LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
 web/        screen-mirror page for the browser (index.html) and its decoder test
 tools/      filter design, font generation, Unicorn boot test
@@ -296,6 +298,9 @@ GPL v3 (see `LICENSE`).
     with 1-2 decodes, the idle sleep in the main loop, the RDS one-bit repair, the smoothed
     waterfall, the auto notch, the touch filter, the RDS clock time and the cubic noise-blanker fill are
     ported from it
+  - DL8LDN's patches (GPL v3, issue #16): the ISM decoder (protocol layouts after rtl_433,
+    GPL-2.0-or-later), USB audio buffers on the heap only while USB audio is on, the audio
+    scope's noise floor inside the filter, and the `__ror` fix for older toolchains
   - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
   - Natural Earth map data (public domain)
 

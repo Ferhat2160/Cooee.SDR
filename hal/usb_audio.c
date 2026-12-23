@@ -18,6 +18,7 @@
 #include "hal.h"
 #include "tusb.h"
 #include "device/usbd_pvt.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define USBA_MAGIC 0x55424155u                   /* "UABU" */
@@ -27,8 +28,16 @@ bool g_usb_audio;                                /* this boot exposes the audio 
 #define IQ_RING  4096u                           /* frames (stereo int16 pairs packed in u32) */
 #define AU_RING  1024u                           /* mono int16 */
 #define AXI __attribute__((section(".axisram")))       /* DTCM is reserved for stack + hot state */
-AXI static uint32_t s_iq[IQ_RING];
-AXI static int16_t  s_au[AU_RING];
+/* The rings (18 KB) are heap blocks, taken at boot only when this boot has USB audio: the
+ * rest of the time FT8, which needs nearly all of the AXI heap, has them. From DL8LDN. */
+static uint32_t *s_iq;
+static int16_t  *s_au;
+static bool rings_alloc(void)
+{
+    if (!s_iq) s_iq = malloc(IQ_RING * sizeof *s_iq);
+    if (!s_au) s_au = malloc(AU_RING * sizeof *s_au);
+    return s_iq && s_au;
+}
 static volatile uint32_t s_iq_w, s_iq_r, s_au_w, s_au_r;
 static volatile bool s_iq_on, s_au_on;
 static volatile uint32_t s_iq_under, s_au_under, s_iq_over, s_au_over;
@@ -206,11 +215,11 @@ void usb_audio_boot_check(void)
     bkp();
     if (RTC->BKP1R != USBA_MAGIC) return;
     RTC->BKP1R = 0;                                    /* one boot only */
-    g_usb_audio = true;
+    g_usb_audio = rings_alloc();
     /* the watchdog runs on every boot now (hal/fault.c) */
 }
 
-void usb_audio_enable(void) { g_usb_audio = true; }   /* saved setting: before usb_init, no watchdog */
+void usb_audio_enable(void) { g_usb_audio = rings_alloc(); }   /* saved setting: before usb_init, no watchdog */
 
 
 void usb_audio_test_reboot(void)

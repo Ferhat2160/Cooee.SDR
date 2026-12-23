@@ -97,6 +97,11 @@ POCSAG_SRC = ../dsp/sonde_iq.c ../decoders/pocsag_rx.c
 test_sonde_afsk: test_sonde_afsk.c ../dsp/sonde_iq.c ../decoders/afsk_uart.c ../decoders/imet_rx.c ../decoders/c50_rx.c ../decoders/afsk_uart.h ../decoders/imet_rx.h ../decoders/c50_rx.h
 	$(CC) $(CFLAGS) test_sonde_afsk.c ../dsp/sonde_iq.c ../decoders/afsk_uart.c ../decoders/imet_rx.c ../decoders/c50_rx.c -lm -o $@
 
+test_ism: test_ism.c ../decoders/ism_rx.c ../decoders/ism_rx.h
+	$(CC) $(CFLAGS) test_ism.c ../decoders/ism_rx.c -lm -o $@
+test_ism_san: test_ism.c ../decoders/ism_rx.c ../decoders/ism_rx.h
+	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
+	  -Wno-unused-parameter -I../decoders test_ism.c ../decoders/ism_rx.c -lm -o $@
 test_m17: test_m17.c ../dsp/sonde_iq.c ../decoders/m17_rx.c ../dsp/sonde_iq.h ../decoders/m17_rx.h
 	$(CC) $(CFLAGS) test_m17.c ../dsp/sonde_iq.c ../decoders/m17_rx.c -lm -o $@
 test_pocsag: test_pocsag.c $(POCSAG_SRC) ../dsp/sonde_iq.h ../decoders/pocsag_rx.h
@@ -203,7 +208,7 @@ test_mesh: test_mesh.c $(MESH_SRC) $(MESH_H)
 test_mesh_asan: test_mesh.c $(MESH_SRC) $(MESH_H)
 	$(CC) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=gnu11 -Wall -Wextra \
 	  -Wno-unused-parameter -I../dsp -I../decoders -I$(FT8) test_mesh.c $(MESH_SRC) -lm -o $@
-test: test_cnr test_rf_agc test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_rds test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
+test: test_cnr test_rf_agc test_band_plan test_battery test_geo test_qrcode test_ui test_mirror test_cat test_settings test_console test_input test_display test_frontend test_msi001 test_ftx_chain test_timesync test_rds test_audio_proc test_cw_rx test_rtty_rx test_rtty_auto test_navtex test_wefax test_horus test_horus_asan test_rx_modes test_wspr test_ftx_sens test_rs41 test_pocsag test_ism test_ism_san test_m17 test_sonde_afsk test_deepcw test_rttynn test_sstv test_sstv_asan test_aprs test_ais test_ais_san test_mesh test_mesh_asan
 	./test_band_plan
 	./test_battery
 	./test_cat
@@ -235,6 +240,8 @@ test: test_cnr test_rf_agc test_band_plan test_battery test_geo test_qrcode test
 	./test_qrcode
 	./test_rs41
 	./test_pocsag
+	./test_ism
+	./test_ism_san
 	./test_m17 quick
 	./test_sonde_afsk quick
 	./test_deepcw quick
