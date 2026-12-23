@@ -157,7 +157,7 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 | MENU > Spectrum > Colours | The waterfall palette: Inferno / Turbo / Rainbow / Magma / Okabe-Ito (colour-blind safe) |
 | MENU > Spectrum > Panorama share | 10-90 % (default 50): the spectrum's share of the height under the info strip; the waterfall takes the rest. It works over the whole range, with or without a decoder: the waterfall keeps 208 rows (202 needed at 10 % with no decoder). Before 3bbb6a2 it kept 128, and with no decoder every share below about 45 % looked the same |
 | Spectrum trace | One green line, 2 px thick, no fill: each column draws from its level to its left neighbour's, so steep slopes stay joined (since 1da93e7) |
-| MENU > DSP > Noise > NR type Neural | Voice (filter wider than 1 kHz): the Cooee NR network (docs/audio-proc.md), rail box "NR N". Bench 2026-12-23: DSP load 55.8 % with it on (about 29 % with NR off), no underruns over minutes of reception |
+| MENU > DSP > Noise > NR type Neural | Voice (filter wider than 1 kHz): the Cooee NR network (docs/audio-proc.md), rail box "NR N". Bench 2026-12-23: DSP load 55.8 % with it on (about 29 % with NR off), no underruns over minutes of reception. Its 47 KB come from the heap while it is on: with FT8/FT4 running there is no room, and NR goes off with "NR N: no room next to this decoder (NR off)" on the decode panel |
 | BAND | AMATEUR and BROADCAST tabs (a tap tunes there; with a decoder on, an amateur band goes to its usual frequency), MEMORIES: tap / long press a cell to recall / store (64 cells, 4 pages of 16) |
 | Power button short / hold 1.5 s | Display off-on / save settings and power off |
 | Volume-knob button held at power-on | USB DFU bootloader (as stock) |
@@ -194,7 +194,14 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
 ## 5. Decoders
 - **FT8/FT4:** `make settime` after the first power-on (the RTC then keeps the time
   across power cycles: bench error 0.3 s, then FT8 DT sync locks it). Lines:
-  `123015 -12 +0.2 1234 ~ CQ K1ABC FN42`.
+  `123015 -12 +0.2 1234 ~ CQ K1ABC FN42`. After each slot:
+  `-- N decodes in M ms, time sync unsynced|acquiring|LOCKED, correction ±C ms`. No such
+  line every 15 s means the decoder did not start: look for `decoder: start failed (heap)`
+  (images c44ed0e to ab0eb7c: the heap was 264 KB, FT8 needs 328 KB in one block; fixed
+  in a3a5169). A slot with 1-2 decodes steers at half the correction (GALENA SDR, 5545eee):
+  on a quiet 20 m (2026-12-23, one station a slot) it wobbled about ±0.2 s and stayed
+  "acquiring". The RTC can drift by more than FT8 accepts: no decodes at all with signals
+  on the waterfall was a clock off by over 2 s, fixed by `make settime`.
 - **WSPR:** dial 1.5 kHz below the WSPR window (14.0956 MHz USB on 20 m); decodes
   after each even minute + 114 s.
 - **CW / RTTY:** text streams into the decoder lines. RTTY: baud, shift and reverse

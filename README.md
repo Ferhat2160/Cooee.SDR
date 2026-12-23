@@ -102,7 +102,7 @@ positions appear on the screen and in the USB log.
 
 | Decoder | What it receives | Status |
 |---|---|---|
-| FT8 / FT4 | Weak-signal digital modes, with a-priori decoding of your call (`mycall`), signal subtraction and DT time sync | Decodes on air (40 m, 20 m) |
+| FT8 / FT4 | Weak-signal digital modes, with a-priori decoding of your call (`mycall`), signal subtraction and DT time sync (it steers from as little as one decode a slot) | Decodes on air (40 m, 20 m) |
 | WSPR | WSPR-2 beacons (port of wsprd) | Decodes on air; host-tested to −29 dB |
 | CW | Morse, with automatic speed and optional automatic pitch | Host-tested |
 | RTTY | Baudot RTTY: 45.45/50/75 Bd, all common shifts, normal or reversed. Auto (the default) finds the tones anywhere in the passband, the shift, the baud (34–100), the polarity and the stop bits from the signal; the main screen shows what it found ("RTTY 45/170 rev") | Host-tested: locks in 4–8 s on 45.45–100 Bd, 85–850 Hz, down to 3 dB SNR in 300 Hz; ignores noise and a strong carrier |
@@ -292,6 +292,9 @@ GPL v3 (see `LICENSE`).
     the weights as int8; HamNoise v3 (its WASM) was a teacher for the Cooee NR voice network
   - LibriSpeech (CC BY 4.0, V. Panayotov et al.): the speech the Cooee NR voice network
     was trained on (`tools/nr_train`)
+  - GALENA SDR (GPL v3, by Selenium2106, a fork of Cooee SDR): the FT8 time sync on slots
+    with 1-2 decodes, the idle sleep in the main loop, the RDS one-bit repair and the smoothed
+    waterfall are ported from it
   - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
   - Natural Earth map data (public domain)
 

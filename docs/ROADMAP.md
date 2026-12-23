@@ -47,6 +47,14 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   parameters, trained on LibriSpeech and noise recorded on the radio, with HamNoise v3 as
   a teacher), +6.85 dB SI-SDR against +2.1 for HamNoise voice; 26.7 % of the CPU in
   slices over the audio interrupts; HamNoise for CW
+- ✅ Back-ports from GALENA SDR (Selenium2106's fork, 2026-12-23): FT8 time sync steers on
+  slots with 1-2 decodes (half the correction, locks after 2 agreeing slots), `__WFI()`
+  idle sleep in the main loop (DSP load 29.5 → 27.7 %), RDS one-bit repair of C/D blocks
+  with text confirmed twice, waterfall from the averaged level smoothed 1-2-1
+- ✅ FT8/FT4 heap (2026-12-23): the NR voice network and the 208-row waterfall had left
+  264 KB of heap, short of FT8's 328 KB, so FT8/FT4 did not start (c44ed0e to ab0eb7c).
+  The neural NR state is now on the heap only while NR N is on, and CPU-only scratch is in
+  ITCM: heap 361 KB
 - ✅ MENU > Radio / System: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
 - 🔶 ATT/preselector: protocol as stock; needs the optional HF board, not fitted on the owner's radio (untested). SW antenna (50 Ω / Hi-Z relay) not implemented: pins not found yet

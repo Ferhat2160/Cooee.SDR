@@ -295,6 +295,7 @@ static const char *const CREDITS[] = {
     "wsprd, from WSJT-X (GPL v3)",
     "horusdemodlib (LGPL-2.1)",
     "DeepCW model (MIT)",
+    "GALENA SDR, Selenium2106 (GPL v3)",
     "DejaVu fonts (Bitstream Vera)",
     "Natural Earth map (public domain)",
 };

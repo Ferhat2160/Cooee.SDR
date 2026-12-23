@@ -113,6 +113,15 @@ Two networks, picked like the spectral NR by the bandwidth: the HamNoise CW mode
 both. It resamples, normalises the level, mixes the network's output with the dry
 signal and keeps the delay. Each network has its own block, hop and delay.
 
+**Memory.** The neural state (`ap_hn_t`, 47 KB) is not part of `audio_proc_t`. The
+firmware allocates it from the heap while NR N is on and attaches it with
+`audio_proc_attach_hn()` (the audio interrupt masked), and frees it when NR N goes off.
+The voice network's scratch (22 KB) is in ITCM. The heap is the rest of AXI SRAM (about
+361 KB), and FT8 takes 328 KB of it in one block, so NR N and FT8/FT4 cannot run
+together. If NR N cannot get its memory, or FT8/FT4 needs it, NR goes off and the decode
+panel says so. It goes off rather than to the spectral NR, so the rail box's cycle
+(NR OFF, NR, NR N) still comes back round to NR OFF.
+
 **Voice: Cooee NR** (`dsp/ap_cnr.c`; trained with `tools/nr_train`, see its README).
 
 - **Signal processing:** a band-split RNN at 9.6 kHz.
