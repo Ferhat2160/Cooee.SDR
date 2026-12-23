@@ -344,8 +344,16 @@ int main(void)
     /* MENU > System > Haptic: a tap steps Off -> Audio -> Flash -> Both -> Off */
     CHECK(S.haptic == HAPTIC_OFF, "Haptic default off");
     static const uint8_t HS[] = { HAPTIC_AUDIO, HAPTIC_FLASH, HAPTIC_BOTH, HAPTIC_OFF };
-    for (int i = 0; i < 4; ++i) { ROWT(5); CHECK(S.haptic == HS[i], "Haptic step %d: %d", i, S.haptic); }
-    ui_take_haptic(); tapxy(280, 300);                                    /* below the last row */
+    for (int i = 0; i < 4; ++i) { ROWT(6); CHECK(S.haptic == HS[i], "Haptic step %d: %d", i, S.haptic); }
+    /* MENU > System > Audio output: a tap steps Headphones -> Speaker -> Both -> Headphones */
+    {
+        uint8_t o0 = S.out;
+        for (int i = 1; i <= 3; ++i) { ROWT(4); CHECK(S.out == (o0 + i) % 3, "Audio output tap %d: %d", i, S.out); }
+        while (S.out != OUT_BOTH) ROWT(4);
+        ui_draw(); ppm("menu_system_out");
+        while (S.out != o0) ROWT(4);
+    }
+    ui_take_haptic(); tapxy(280, 317);                                    /* below the last row (8 rows end at 314) */
     CHECK(!ui_take_haptic(), "no haptic for a tap on nothing");
     ROWT(1); CHECK(ui_take_haptic(), "haptic for a row");
     ROWT(1);                                                              /* knob 1 reverse back */
@@ -371,7 +379,7 @@ int main(void)
         for (int c = 0; c < 2; ++c) for (int r = 0; r < UI_HW_ROWS; ++r) snprintf(hw.line[c][r], sizeof hw.line[c][r], "%s", LV[c][r]);
         ui_hw_attach(&hw);
         CHECK(!ui_hw_shown(), "HW status not on show in MENU");
-        ROWT(6);
+        ROWT(7);
         CHECK(ui_hw_shown() && ui_in_menu(), "HW status row opens its screen");
         ui_hw_updated(); ui_draw();
         ppm("hw_status");
@@ -498,8 +506,14 @@ int main(void)
         ST.now_ms += 1500; ui_draw(); CHECK(ui_batt_volts_shown(), "voltage still shown at 1.5 s");
         ST.now_ms += 600; ui_draw(); CHECK(!ui_batt_volts_shown(), "voltage gone after 2 s");
     }
-    {   /* the output box on the rail cycles SPK -> HP -> BOTH */
-        uint8_t o0 = S.out; tapxy(454, 280); CHECK(S.out == (o0 + 2) % 3, "output tap (%d)", S.out); S.out = o0;
+    {   /* the box on the rail steps the noise reduction: off -> NR -> NR N -> off; the output stays */
+        uint8_t n0 = S.nr_on, t0 = S.nr_type, o0 = S.out;
+        S.nr_on = 0;
+        tapxy(454, 280); CHECK(S.nr_on && S.nr_type == NR_TYPE_SPECTRAL, "NR box: off -> NR");
+        tapxy(454, 280); CHECK(S.nr_on && S.nr_type == NR_TYPE_NEURAL, "NR box: NR -> NR N"); ppm("main_nr_n");
+        tapxy(454, 280); CHECK(!S.nr_on, "NR box: NR N -> off"); ppm("main_nr_off");
+        CHECK(S.out == o0, "the NR box leaves the output alone");
+        S.nr_on = n0; S.nr_type = t0;
     }
     ui_action_t r = ui_knob_button(3, UIB_LONG); CHECK(r.kind == UIA_RESET_SETTINGS, "both knobs long = reset");
     ui_full_redraw(); ppm("main2");

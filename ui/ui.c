@@ -103,6 +103,13 @@ static bool changed(int e, const char *now)
 static int tiny_w(const char *t) { return gfx_text_width(&font_tiny, t); }
 static int small_w(const char *t) { return gfx_text_width(&font_small, t); }
 static bool in(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && x < rx + rw && y >= ry && y < ry + rh; }
+/* the rail's noise-reduction box: off -> NR (spectral) -> NR N (neural, when built) -> off */
+static void nr_step(void)
+{
+    if (!S->nr_on) { S->nr_on = 1; S->nr_type = NR_TYPE_SPECTRAL; }
+    else if (S->nr_type == NR_TYPE_SPECTRAL && COOEE_HN) S->nr_type = NR_TYPE_NEURAL;
+    else S->nr_on = 0;
+}
 
 /* a button: fill, outline, text centred (font f) */
 static void button(int x, int y, int w, int h, const gfx_font_t *f, const char *t, bool on)
@@ -155,6 +162,7 @@ static const char *const FONTN[] = { "Default", "Cooee" };   /* settings font, G
 static const char *const COLN[]  = { "Inferno", "Turbo", "Rainbow", "Magma", "Okabe-Ito" };
 static const char *const NBC[]   = { "1", "2", "3", "4" };
 static const char *const NRT[]   = { "Spectral", "Neural" };
+static const char *const OUTN_LONG[] = { "Headphones", "Speaker", "Both" };   /* OUT_HP, OUT_SPK, OUT_BOTH */
 static const char *const BAUDN[] = { "45.45", "50", "75", "Auto" };
 static const char *const SHIFTN[] = { "85", "170", "425", "450", "850", "Auto" };
 static const char *const REVN[]  = { "Off", "On", "Auto" };  /* also LNA/MIX1 GR */
@@ -210,6 +218,7 @@ static const row_t R_SYSTEM[] = {
     TOG("Knob 1 reverse", enc1_rev),
     TOG("Knob 2 reverse", enc2_rev),
     ROW("Battery", T_ENUM, 1, vbat_low, 0, 1, 1, VBAT, NULL, 0),
+    ROW("Audio output", T_ENUM, 1, out, 0, 2, 1, OUTN_LONG, NULL, 0),
     TOG("USB audio", usb_audio),
     ROW("Haptic", T_ENUM, 1, haptic, 0, HAPTIC_COUNT - 1, 1, HAPN, NULL, 0),
     ACTN("HW status", ACT_HW),
@@ -1496,7 +1505,7 @@ static void draw_main_content(bool all)
 /* ---------------------------------------------------------------- header
  * Frequency (MHz.kHz large, Hz smaller, the tuning step's digit underlined; tap =
  * keypad), S-meter (tap = MENU > Radio), and chips under the frequency: mode, filter,
- * AGC, then only what is on (NR NB SQL NOTCH PRE HI-Z ATT). A tap on a chip: mode ->
+ * AGC, then only what is on (NB SQL NOTCH PRE HI-Z ATT; NR is on the rail). A tap on a chip: mode ->
  * MODE, filter -> FILTER, AGC -> next AGC mode, the others switch it off. */
 static void freq_text(uint32_t f, char *big, char *sml)   /* 16 bytes each */
 {
@@ -1546,7 +1555,8 @@ static void draw_freq(void)
     if (freq_digit_pos(step_place(), &ux, &uw)) gfx_fill(ux + 1, FQ_UL, uw - 2, 2, ACC);
 }
 
-enum { CH_MODE, CH_FLT, CH_AGC, CH_NR, CH_NB, CH_SQL, CH_NOTCH, CH_PRE, CH_ANT, CH_ATT, CH_N };
+/* NR has no chip: the rail's NR box shows and steps it */
+enum { CH_MODE, CH_FLT, CH_AGC, CH_NB, CH_SQL, CH_NOTCH, CH_PRE, CH_ANT, CH_ATT, CH_N };
 static int s_chip_x[CH_N], s_chip_w[CH_N];        /* hit boxes, w 0 = not shown */
 
 static void draw_chips(void)
@@ -1557,11 +1567,11 @@ static void draw_chips(void)
     snprintf(t[CH_MODE], 16, "%s", mode_text());
     snprintf(t[CH_FLT], 16, "%d-%d", S->bw_lo[S->mode], S->bw_hi[S->mode]);
     snprintf(t[CH_AGC], 16, "%s", AGCS[S->agc_mode < AGC_COUNT ? S->agc_mode : 0]);
-    snprintf(t[CH_NR], 16, "%s", S->nr_type == NR_TYPE_NEURAL ? "NR N" : "NR"); snprintf(t[CH_NB], 16, "NB"); snprintf(t[CH_SQL], 16, "SQL");
+    snprintf(t[CH_NB], 16, "NB"); snprintf(t[CH_SQL], 16, "SQL");
     snprintf(t[CH_NOTCH], 16, "NOTCH"); snprintf(t[CH_PRE], 16, "PRE"); snprintf(t[CH_ANT], 16, "HI-Z");
     snprintf(t[CH_ATT], 16, "ATT %d", S->att_db);
     show[CH_MODE] = show[CH_FLT] = show[CH_AGC] = true;
-    show[CH_NR] = S->nr_on; show[CH_NB] = S->nb_on; show[CH_SQL] = S->sql_on; show[CH_NOTCH] = S->notch_on;
+    show[CH_NB] = S->nb_on; show[CH_SQL] = S->sql_on; show[CH_NOTCH] = S->notch_on;
     show[CH_PRE] = S->preamp; show[CH_ANT] = S->ant_hiz; show[CH_ATT] = S->att_db > 0;
     char key[96]; int k = 0;
     for (int i = 0; i < CH_N; ++i) if (show[i]) k += snprintf(key + k, sizeof key - (size_t)k, "%s,", t[i]);
@@ -1576,7 +1586,7 @@ static void draw_chips(void)
         if (x + w > SM_X + SM_W - 76) continue;        /* no room (the SNR is at the right): not shown */
         gfx_color_t fg = FG, bg = BG, br = LINE;
         if (i == CH_MODE) { fg = ACC_DK; bg = ACC; br = ACC; }
-                else if (i >= CH_NR) { fg = ACC; br = ACC; }
+        else if (i >= CH_NB) { fg = ACC; br = ACC; }
         if (i == CH_SQL && !ST->squelch_open) { fg = AMBER; br = AMBER; }   /* squelch closed */
         gfx_fill(x, CHIP_Y, w, CHIP_H, bg); gfx_rect(x, CHIP_Y, w, CHIP_H, br);
         gfx_text(x + 4, CHIP_Y + 1, &font_tiny, t[i], fg, bg);
@@ -1786,12 +1796,12 @@ static void draw_rail(void)
     knob_jobs(l1, v1, p1, l2, v2, p2);
     knob_box(E_KNOB1, KB1_Y, l1, v1, p1, true);
     knob_box(E_KNOB2, KB2_Y, l2, v2, p2, s_view == V_FILTER || (list_view() && s_sel >= 0));
-    static const char *const OUTN[] = { "HP", "SPK", "BOTH" };
-    if (changed(E_OUT, OUTN[S->out % 3])) {
+    /* the noise-reduction box: NR OFF / NR (spectral) / NR N (neural); a tap steps it */
+    const char *o = !S->nr_on ? "NR OFF" : S->nr_type == NR_TYPE_NEURAL ? "NR N" : "NR";
+    if (changed(E_OUT, o)) {
         gfx_fill(RAIL_X + 1, 270, RAIL_W - 1, 20, SURF);
-        const char *o = OUTN[S->out % 3];
-        gfx_rect(KB_X, 272, KB_W, 16, LINE);
-        gfx_text(KB_X + (KB_W - tiny_w(o)) / 2, 273, &font_tiny, o, FG, SURF);
+        gfx_rect(KB_X, 272, KB_W, 16, S->nr_on ? ACC : LINE);
+        gfx_text(KB_X + (KB_W - tiny_w(o)) / 2, 273, &font_tiny, o, S->nr_on ? ACC : DIM, SURF);
     }
     bool flash = (int32_t)(ST->saved_flash_ms - ST->now_ms) > 0;
     snprintf(b, sizeof b, "%d%d", ST->dirty_settings, flash);
@@ -2026,7 +2036,6 @@ static ui_action_t tap_chip(int x)
         case CH_MODE: go(V_MODE); break;
         case CH_FLT:  go(V_FILTER); break;
         case CH_AGC:  S->agc_mode = (uint8_t)((S->agc_mode + 1) % AGC_COUNT); break;
-        case CH_NR:   S->nr_on = 0; break;
         case CH_NB:   S->nb_on = 0; break;
         case CH_SQL:  S->sql_on = 0; break;
         case CH_NOTCH: S->notch_on = 0; break;
@@ -2055,7 +2064,7 @@ static ui_action_t tap(int x, int y)
     }
     if (x >= RAIL_X) {                                   /* the knob rail */
         if (y >= 38 && y < 58) { s_batt_until = (ST->now_ms + BATT_SHOW_MS) | 1u; return a; }   /* battery: voltage */
-        if (y >= 266 && y < 294) { s_haptic = true; S->out = (uint8_t)((S->out + 2) % 3); return a; }   /* output */
+        if (y >= 266 && y < 294) { s_haptic = true; nr_step(); return a; }   /* noise reduction */
         return a;
     }
     if (az_layout()) {                                   /* AZIMUTH: title line, map, panel */

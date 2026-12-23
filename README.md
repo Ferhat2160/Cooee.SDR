@@ -48,9 +48,9 @@ on air. `docs/ROADMAP.md` has the full status.
 ### Display and controls
 - Screen layout of its own: buttons for the screens on the left (BAND, MODE, FILTER,
   DSP, DECODE, MENU), what each knob and its push do now on the right (with the UTC
-  clock, battery and audio output), and between them the frequency (orange, the step
+  clock, battery and a noise-reduction box: a tap steps NR OFF, NR, NR N), and between them the frequency (orange, the step
   digit underlined), an S-meter to S9+60 with SNR, chips for the mode, filter, AGC and
-  whatever is on, the spectrum (a green line) with frequency scale, the waterfall and
+  whatever else is on, the spectrum (a green line) with frequency scale, the waterfall and
   the decoder lines. Text is white for legibility.
 - Screens: BAND (amateur and broadcast bands, and 64 memories on 4 pages of 16; pages
   3 and 4 preset for NAVTEX and radiofax), MODE with the tuning step (10 Hz to 100 kHz,

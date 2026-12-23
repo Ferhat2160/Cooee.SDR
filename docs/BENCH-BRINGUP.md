@@ -119,8 +119,8 @@ Tap the decoder text area to clear it.
 ## 4. Controls (new UI, 2026-12-22)
 Screen layout: navigation rail on the left (BAND / MODE / FILTER / DSP / DECODE / MENU),
 knob rail on the right (UTC, battery, what each knob and its push do on the current
-screen, output, saved dot), and between them the frequency, S-meter with SNR, chips
-(mode, filter, AGC, then only what is on: NR NB SQL NOTCH PRE HI-Z ATT), info line
+screen, the noise-reduction box, saved dot), and between them the frequency, S-meter with SNR, chips
+(mode, filter, AGC, then only what is on: NB SQL NOTCH PRE HI-Z ATT), info line
 (zoom and span, decoder, STEREO/RDS, SCOPE / MAP / AZIMUTH with FT8/FT4/WSPR),
 spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on).
 
@@ -138,7 +138,8 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 | Chip tap | Mode → MODE, filter → FILTER, AGC → next AGC mode; any other chip switches it off |
 | S-meter tap | MENU > Radio |
 | Frequency tap | Keypad: digits, ".", then MHz or kHz |
-| Output (SPK/HP/BOTH) tap | SPK → HP → BOTH |
+| NR box tap (rail, bottom right) | NR OFF → NR (spectral) → NR N (neural) → NR OFF; NR has no chip under the frequency since this box (2026-12-23). In a build without the neural NR: NR OFF ↔ NR |
+| MENU > System > Audio output | Headphones / Speaker / Both (the volume-knob button steps it too) |
 | Spectrum / waterfall tap | Tune to that spot, rounded to the nearest kHz |
 | Spectrum / waterfall hold 2 s | Zoom 1× / 2× / 4× |
 | Battery tap | Its voltage for 2 s |
@@ -156,7 +157,7 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 | MENU > Spectrum > Colours | The waterfall palette: Inferno / Turbo / Rainbow / Magma / Okabe-Ito (colour-blind safe) |
 | MENU > Spectrum > Panorama share | 10-90 % (default 50): the spectrum's share of the height under the info strip; the waterfall takes the rest. It works over the whole range, with or without a decoder: the waterfall keeps 208 rows (202 needed at 10 % with no decoder). Before 3bbb6a2 it kept 128, and with no decoder every share below about 45 % looked the same |
 | Spectrum trace | One green line, 2 px thick, no fill: each column draws from its level to its left neighbour's, so steep slopes stay joined (since 1da93e7) |
-| MENU > DSP > Noise > NR type Neural | Voice (filter wider than 1 kHz): the Cooee NR network (docs/audio-proc.md), chip "NR N". Bench 2026-12-23: DSP load 55.8 % with it on (about 29 % with NR off), no underruns over minutes of reception |
+| MENU > DSP > Noise > NR type Neural | Voice (filter wider than 1 kHz): the Cooee NR network (docs/audio-proc.md), rail box "NR N". Bench 2026-12-23: DSP load 55.8 % with it on (about 29 % with NR off), no underruns over minutes of reception |
 | BAND | AMATEUR and BROADCAST tabs (a tap tunes there; with a decoder on, an amateur band goes to its usual frequency), MEMORIES: tap / long press a cell to recall / store (64 cells, 4 pages of 16) |
 | Power button short / hold 1.5 s | Display off-on / save settings and power off |
 | Volume-knob button held at power-on | USB DFU bootloader (as stock) |
