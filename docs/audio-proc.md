@@ -53,6 +53,26 @@ milliseconds and mixed with the signal, so it cannot be cut out of the audio.
 | Config 2 | zero, 4 before / 24 after (ringing pulses) |
 | Config 3 | linear interpolation between the good neighbours, 2 / 6 |
 | Config 4 | linear interpolation, 4 / 24 |
+| Config 5 | cubic (Hermite) interpolation: value and slope at both ends, 2 / 6 (GALENA SDR) |
+| Config 6 | cubic, 4 / 24 |
+
+Configs 3 to 6 fill the gap with the dial at 0 Hz (`nb_set_shift`, set with the taps' shift
+in `siq_set_shifts`). The good samples either side are turned back by the dial's offset in
+the I/Q (12 kHz on HF, 0 on WFM), the line or cubic is drawn between them, and the fill is
+turned forward again. In the raw I/Q a 12 kHz signal turns through a cycle across a long gap
+and no line or cubic follows it. The sign flips when exactly one of I/Q swap and Q invert is
+on (either mirrors the spectrum). Host (`test_audio_proc`), strong carrier with sharp pulses:
+
+| Carrier | Config | Raw I/Q fill | Fill at the dial |
+|---|---|---:|---:|
+| on the dial | 3 | 5.6 dB | 42.8 dB |
+| on the dial | 4 | 0.3 dB | 37.6 dB |
+| 2.8 kHz off | 3 | 4.4 dB | 26.6 dB |
+| 2.8 kHz off | 5 | 4.8 dB | 35.4 dB |
+
+The cubic follows a signal a few kHz off the dial (SSB audio) better than the line; on the
+dial and with ringing pulses the line is better. Radio: DSP load 29.1 % with the blanker on at
+configs 2, 4 and 6 alike (off 27.7 %): the fill runs only in the gaps.
 
 With NB off the samples still go through the delay line (no click on toggle).
 Counters `pulses` / `blanked` are there for a bench log line.
@@ -78,7 +98,7 @@ Decay/hang follow the PowerSDR/WDSP convention. The manual calls MEDIUM "MIDDLE"
 |---|---|---|
 | AGC LIM (output peak) | -40 .. 0 dBFS | -3 |
 | AGC GAIN (max gain) | 0 .. 100 dB | 60 |
-| MANUAL GAIN (AGC OFF) | -20 .. +80 dB | 20 |
+| MANUAL GAIN (AGC OFF) | -60 .. +80 dB (menu: DSP > AGC > Manual gain, -60 .. +60) | 20 |
 
 `ap_agc_gain_db()` / `audio_proc_agc_db()` = the gain now (the "AGC level"
 indicator). Manual: the AGC is not used in WFM; the caller selects OFF there.

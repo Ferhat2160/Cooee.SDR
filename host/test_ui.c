@@ -157,8 +157,8 @@ int main(void)
         CAT(0);
         CHECK(S.man_gain == 20, "Manual gain default +20 dB (%d)", S.man_gain);
         ROWT(3); ui_encoders(0, -100); CHECK(S.man_gain == -60, "Manual gain stops at -60 dB (%d)", S.man_gain);
-        ppm("dsp_agc");
         ui_encoders(0, 80); CHECK(S.man_gain == 20, "Manual gain back to +20 dB (%d)", S.man_gain);
+        ppm("dsp_agc");
         CAT(1);
     }
     NAV(3);

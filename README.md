@@ -294,7 +294,8 @@ GPL v3 (see `LICENSE`).
     was trained on (`tools/nr_train`)
   - GALENA SDR (GPL v3, by Selenium2106, a fork of Cooee SDR): the FT8 time sync on slots
     with 1-2 decodes, the idle sleep in the main loop, the RDS one-bit repair, the smoothed
-    waterfall, the auto notch, the touch filter and the RDS clock time are ported from it
+    waterfall, the auto notch, the touch filter, the RDS clock time and the cubic noise-blanker fill are
+    ported from it
   - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
   - Natural Earth map data (public domain)
 
