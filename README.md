@@ -299,8 +299,9 @@ GPL v3 (see `LICENSE`).
     waterfall, the auto notch, the touch filter, the RDS clock time and the cubic noise-blanker fill are
     ported from it
   - DL8LDN's patches (GPL v3, issue #16): the ISM decoder (protocol layouts after rtl_433,
-    GPL-2.0-or-later), USB audio buffers on the heap only while USB audio is on, the audio
-    scope's noise floor inside the filter, and the `__ror` fix for older toolchains
+    GPL-2.0-or-later), USB audio buffers on the heap only while USB audio is on, the USB audio
+    fill control, the audio scope's noise floor inside the filter, and the `__ror` fix for
+    older toolchains
   - DejaVu fonts (Bitstream Vera licence, `ui/FONTS-LICENSE.txt`)
   - Natural Earth map data (public domain)
 

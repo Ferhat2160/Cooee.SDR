@@ -185,10 +185,12 @@ climbing: the USB interrupt (priority 5) that re-arms each 1 ms isochronous pack
 behind the I/Q interrupt (3). With USB at priority 2: 160,002 frames/s, no overruns, no
 audio underruns, DSP load 33.9 % while streaming. Check the rate, not only gaps: the
 console's `usb audio:` line shows under / over.
-Bench 2026-12-24: the `under` counts climb while streaming, about 15-17 a second for I/Q and
-59-71 for audio, the same on e725148 and with the rings on the heap: short packets when the
-ring runs low before each 12.8 ms SAI block. DL8LDN's issue #16 patch has a fill control that
-targets this; not taken yet.
+Bench 2026-12-24: the `under` counts climbed while streaming, about 15-17 a second for I/Q
+and 59-71 for audio (e725148 and f9ff2cb): the fill control aimed at 3.5-4.5 ms in the ring,
+less than one 12.8 ms SAI block, so the ring ran empty before every block. With DL8LDN's fill
+control (a block plus a margin before a stream starts, a low-passed fill, a proportional
+correction; I/Q ring 5120 frames): 0 under and 0 over in a minute of both streams, no gaps
+in the recordings; FT8 still starts with USB audio on (9 KB of heap to spare).
 
 **Into the CooeeHF desktop simulator:** `tools/iq_to_cooeehf.sh` (reads the dial over CAT,
 `tools/iq_bridge.c` resamples to 192 kHz with I first, `cooeehf_desktop --iq - --iq-freq`

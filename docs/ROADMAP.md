@@ -67,6 +67,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   ITCM: heap 361 KB
 - ✅ USB audio rings on the heap only while USB audio is on (DL8LDN): heap 377 KB, FT8
   starts with 32 KB to spare (2026-12-24)
+- ✅ USB audio fill control (DL8LDN): no more short packets before each SAI block (were
+  15-17/s I/Q, 59-71/s audio); 0 under / 0 over on the bench (2026-12-24)
 - ✅ MENU > Radio / System: LNA/MIX GR, RF gain, preamp, ATT, antenna, F-correct, encoder reverse, Vbat
 - ✅ Overload protection (ours): IF gain backs off while the codec clips (bench: local AM)
 - 🔶 ATT/preselector: protocol as stock; needs the optional HF board, not fitted on the owner's radio (untested). SW antenna (50 Ω / Hi-Z relay) not implemented: pins not found yet
