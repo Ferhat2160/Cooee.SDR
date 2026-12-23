@@ -61,6 +61,14 @@ gfx_color_t spec_palette(uint8_t v)
  * its left neighbour's, so steep slopes stay joined (no fill under it). */
 typedef struct { const spec_t *s; int h; uint8_t top[SPEC_W], lo[SPEC_W], hi[SPEC_W]; } trace_ctx;
 
+/* the draw contexts (1.9 KB, written in full before each use) in AXI SRAM on the radio:
+ * DTCM is nearly full */
+#if defined(__arm__)
+#define SPEC_RAM __attribute__((section(".axisram")))
+#else
+#define SPEC_RAM
+#endif
+
 static void row_trace(int row, uint8_t *p, int w, void *vctx)
 {
     trace_ctx *t = vctx;
@@ -92,7 +100,7 @@ void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf) { spec_draw_at(s, 
 
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
 {
-    static trace_ctx t;
+    SPEC_RAM static trace_ctx t;
     t.s = s; t.h = h_spec;
     for (int i = 0; i < SPEC_W; ++i) t.top[i] = (uint8_t)(level(s, s->avg_db[i]) * (h_spec - 1) / 255);
     for (int i = 0; i < SPEC_W; ++i) {
@@ -102,7 +110,7 @@ void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
         t.lo[i] = (uint8_t)lo; t.hi[i] = (uint8_t)hi;
     }
     gfx_rows(x, y, SPEC_W, h_spec, row_trace, &t);
-    static wf_ctx w; static int pal_ready;
+    SPEC_RAM static wf_ctx w; static int pal_ready;     /* pal_ready (zeroed .bss): w.pal is filled before first use */
     w.s = s;
     if (!pal_ready || s_pal_id != s->pal_id) {
         s_pal_id = s->pal_id;

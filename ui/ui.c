@@ -1345,6 +1345,8 @@ static int spec_heights(int *hs, int *hw, int *y_spec, int *y_scale, int *y_wf, 
     int avail = CONT_H - INFO_H - SCALE_H - dec;
     *hs = avail * S->pan_percent / 100;
     *hw = avail - *hs;
+    _Static_assert(CONT_H - INFO_H - SCALE_H - (CONT_H - INFO_H - SCALE_H) * 10 / 100 <= WF_ROWS,
+                   "WF_ROWS holds the waterfall at the smallest Panorama share");
     if (*hw > WF_ROWS) { *hs += *hw - WF_ROWS; *hw = WF_ROWS; }
     *y_spec = CONT_Y + INFO_H;
     *y_scale = *y_spec + *hs;

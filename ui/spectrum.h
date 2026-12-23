@@ -7,7 +7,7 @@
 #include "gfx.h"
 
 #define SPEC_W     380                /* = SPEC_COLS (dsp/spec_fft.h) */
-#define WF_ROWS    128
+#define WF_ROWS    208                /* the tallest waterfall: Panorama share 10 %, no decoder (202 rows) */
 
 typedef struct {
     float   avg_db[SPEC_W];
