@@ -61,7 +61,9 @@ typedef enum { V_MAIN = 0, V_SETUP, V_DSP, V_MODE, V_BAND, V_CLOCK, V_KEYPAD, V_
 
 static settings_t  *S;
 static const char *ui_am_name(void) { return S->am_bc ? "AM BC" : "AM"; }   /* the two AM presets */
-static const char *mode_text(void) { return S->mode == DM_AM ? ui_am_name() : ui_mode_name(S->mode); }
+const char *ui_sam_name(int sb) { return sb == 1 ? "SAM-U" : sb == 2 ? "SAM-L" : "SAM"; }
+static const char *mode_name_now(int m) { return m == DM_AM ? ui_am_name() : m == DM_SAM ? ui_sam_name(S->sam_sb) : ui_mode_name(m); }
+static const char *mode_text(void) { return mode_name_now(S->mode); }
 static ui_status_t *ST;
 static spec_t      *SP;
 static view_t s_view;
@@ -523,7 +525,7 @@ static void draw_mode(void)
     for (int i = 0; i < DM_COUNT; ++i) {
         int x, y; mode_rect(i, &x, &y);
         int m = MODE_ORDER[i];
-        button(x, y, GB_W, MD_H, &font_small, m == DM_AM ? ui_am_name() : ui_mode_name(m), S->mode == m);
+        button(x, y, GB_W, MD_H, &font_small, mode_name_now(m), S->mode == m);
     }
     gfx_text(52, ST_Y - 18, &font_tiny, "TUNING STEP (Hz)", FG, BG);
     for (int i = 0; i < UI_NSTEPS; ++i) button(ST_X(i), ST_YI(i), ST_W, ST_H, &font_small, STEPN[i], S->step_i == i);
@@ -538,6 +540,7 @@ static ui_action_t tap_mode(int x, int y)
         s_haptic = true;
         int m = MODE_ORDER[i];
         if (m == DM_AM && S->mode == DM_AM) settings_am_toggle(S);   /* AM <-> AM BC */
+        if (m == DM_SAM && S->mode == DM_SAM) S->sam_sb = (uint8_t)((S->sam_sb + 1) % 3);   /* SAM -> SAM-U -> SAM-L */
         S->mode = (uint8_t)m;
         to_main();
         return a;

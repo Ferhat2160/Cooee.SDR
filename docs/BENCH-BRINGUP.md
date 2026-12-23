@@ -202,6 +202,8 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
   on a quiet 20 m (2026-12-23, one station a slot) it wobbled about ±0.2 s and stayed
   "acquiring", so since 7d614e8 a slot with one decode corrects only beyond 300 ms. The RTC can drift by more than FT8 accepts: no decodes at all with signals
   on the waterfall was a clock off by over 2 s, fixed by `make settime`.
+- **SAM:** after each `stat:` line in SAM, SAM-U or SAM-L: `sam: SAM-U, locked, carrier +5.3 Hz`
+  (the carrier PLL; bench 2026-12-23, 774 kHz: locked in all three at +5 Hz, DSP load as SAM).
 - **RDS clock time:** on WFM, a station that sends group 4A logs `clock set from RDS clock
   time` (clock unset), `date set from RDS clock time ... time of day kept` (clock dated
   before 2024: Set clock sets only the time of day, as make settime did before it sent the day; the bench RTC said 2001-01-11), or

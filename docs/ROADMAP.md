@@ -56,6 +56,8 @@ Legend: ✅ done & verified on host/emulator · 🔶 written, needs bench · ⬜
   RDS clock time (4A) sets an unset clock, or only the date when the RTC has none
   (bench: Triple M 105.1 Melbourne). FT8: a slot with one decode corrects only beyond
   300 ms. Map paths to the QTH are white
+- ✅ SAM-U / SAM-L (2026-12-23): MODE > SAM tapped again steps the sideband; the PLL lock is
+  logged (`sam:`); bench: 774 kHz locked in all three
 - ✅ Noise blanker fill at the dial (2026-12-23): configs 3-6 interpolate with the dial's 12 kHz
   offset turned out (strong carrier: 0.3 → 37.6 dB with config 4), cubic configs 5-6 from GALENA
   SDR; DSP > AGC > Manual gain -60..+60 dB (was a fixed +20)

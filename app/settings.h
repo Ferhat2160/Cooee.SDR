@@ -120,6 +120,9 @@ typedef struct {
      * which would read as 0 dB, so settings_load puts +20 back where man_gain_ok is 0. */
     int8_t   man_gain;
     uint8_t  man_gain_ok;
+    /* MODE > SAM, tapped again: 0 SAM (both sidebands), 1 SAM-U, 2 SAM-L. Older records hold 0
+     * here (the struct's trailing padding): both sidebands, as before. */
+    uint8_t  sam_sb;
 } settings_t;
 #define TC_K_MIN  2867             /* |k|: 0.7 .. 1.4 */
 #define TC_K_MAX  5734

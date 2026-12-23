@@ -316,6 +316,17 @@ int main(void)
         ui_full_redraw(); ppm("main_ambc");
         S.mode = DM_WFM;
     }
+    {   /* SAM: the first tap selects SAM (both sidebands), taps in SAM step SAM-U, SAM-L, SAM */
+        CHECK(S.sam_sb == 0, "SAM default: both sidebands (%d)", S.sam_sb);
+        NAV(1); MODEB(3); CHECK(S.mode == DM_SAM && S.sam_sb == 0 && !ui_in_menu(), "SAM: both sidebands, back to the main screen");
+        NAV(1); MODEB(3); CHECK(S.mode == DM_SAM && S.sam_sb == 1, "SAM again: SAM-U (%d)", S.sam_sb);
+        NAV(1); ppm("mode_samu");
+        ui_knob_button(2, UIB_SHORT); ui_full_redraw(); ppm("main_samu");
+        NAV(1); MODEB(3); CHECK(S.sam_sb == 2, "SAM again: SAM-L (%d)", S.sam_sb);
+        NAV(1); MODEB(3); CHECK(S.sam_sb == 0, "SAM again: both sidebands (%d)", S.sam_sb);
+        NAV(1); MODEB(0); NAV(1); MODEB(3); CHECK(S.mode == DM_SAM && S.sam_sb == 0, "SAM from USB keeps the sideband (%d)", S.sam_sb);
+        S.mode = DM_WFM;
+    }
     NAV(0); CHECK(ui_in_menu(), "BAND opens"); ppm("band");
     tapxy(52 + 1 * 125 + 61, 79); ppm("band_bc");
     tapxy(GBX(0), BANDC(0)); CHECK(S.freq_hz == 774000u && S.mode == DM_AM && !ui_in_menu(), "broadcast MW: 774 kHz AM (%lu)", (unsigned long)S.freq_hz);

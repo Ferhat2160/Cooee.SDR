@@ -11,7 +11,7 @@ notch). Bench checks are still to do.
 |------|------|----------------------|
 | USB / LSB / CW | /5 /2 -> 16 kHz, complex band-pass (Kaiser, <= 255 taps), Re{} | bw_lo..bw_hi (LSB mirrored) |
 | AM | 16 kHz, complex low-pass, envelope, DC tracker | +-bw_hi; audio high-pass at bw_lo |
-| SAM | 16 kHz, carrier PLL (2nd order, wn 25 Hz, 2-pole 200 Hz carrier filter, slow level normalisation = flywheel in carrier fades), Re{} after band-pass | SAM: +-bw_hi (+ high-pass at bw_lo); SAMU/SAML: bw_lo..bw_hi one side, gain x2 |
+| SAM | 16 kHz, carrier PLL (2nd order, wn 25 Hz, 2-pole 200 Hz carrier filter, slow level normalisation = flywheel in carrier fades), Re{} after band-pass | SAM: +-bw_hi (+ high-pass at bw_lo); SAMU/SAML: bw_lo..bw_hi one side, gain x2 (the app holds bw_lo at >= 100 Hz there; MODE > SAM tapped again steps SAM / SAM-U / SAM-L, `sam_sb`) |
 | NFM | /5 -> 32 kHz, channel low-pass, discriminator at 32 kHz, /2, 750 us de-emphasis, high-pass bw_lo, 3 kHz low-pass | channel +-bw_hi (2.5..8 kHz, default 6) |
 | WFM | discriminator at 160 kHz -> MPX; 19 kHz pilot PLL; L-R x 2sin(2 theta); WFM1 /5, WFM2 /2; matrix; 50/75 us de-emphasis | audio 0..7 kHz (fixed) |
 

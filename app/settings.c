@@ -34,6 +34,7 @@ void settings_defaults(settings_t *s)
     s->anf_mode = 0;
     s->touch_filter = 1;                              /* Low: 40 ms */
     s->man_gain = 20; s->man_gain_ok = 1;             /* the old fixed manual gain */
+    s->sam_sb = 0;                                    /* SAM: both sidebands */
     s->volume = 0x30; s->out = OUT_SPK;
     s->tc_kx = s->tc_ky = 4096;                       /* touch: no correction */
     static const int16_t LO[DM_COUNT] = { 0,   100,  100,  0,    0,     400, 0 };
@@ -101,6 +102,7 @@ void settings_sanitize(settings_t *s)
     if (s->anf_mode > 2) s->anf_mode = 0;
     if (s->touch_filter > 3) s->touch_filter = 1;
     if (s->man_gain < -60 || s->man_gain > 60) s->man_gain = 20;
+    if (s->sam_sb > 2) s->sam_sb = 0;
     if (s->mode >= DM_COUNT) s->mode = DM_AM;
     if (s->step_tab == 0) {                           /* the 7-step table: 100k was 6 */
         if (s->step_i == 6) s->step_i = 8;

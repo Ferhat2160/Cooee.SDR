@@ -270,7 +270,7 @@ static rx_mode_t rx_mode_for(int dm)
     case DM_CW:  return RX_MODE_CW;
     case DM_NFM: return RX_MODE_NFM;
     case DM_WFM: return RX_MODE_WFM;
-    case DM_SAM: return RX_MODE_SAM;
+    case DM_SAM: return s_set.sam_sb == 1 ? RX_MODE_SAMU : s_set.sam_sb == 2 ? RX_MODE_SAML : RX_MODE_SAM;
     default:     return RX_MODE_AM;
     }
 }
@@ -278,7 +278,11 @@ static rx_mode_t rx_mode_for(int dm)
 static void set_demod(int dm, int lo, int hi)
 {
     static rx_modecfg_t staging;            /* filter design outside the ISR */
-    rx_design_mode(&staging, rx_mode_for(dm), (float)lo, (float)hi);
+    const rx_mode_t rm = rx_mode_for(dm);
+    /* SAM-U / SAM-L: the SAM edges (default 0..4500) as one sideband, its low edge at 100 Hz
+     * or more so the carrier stays out (a one-sided filter from 0 Hz would pass it, doubled) */
+    if ((rm == RX_MODE_SAMU || rm == RX_MODE_SAML) && lo < 100) lo = 100;
+    rx_design_mode(&staging, rm, (float)lo, (float)hi);
     NVIC_DisableIRQ(DMA2_Stream5_IRQn);
     rx_apply_mode(&s_rx, &staging);
     NVIC_EnableIRQ(DMA2_Stream5_IRQn);
@@ -1450,9 +1454,10 @@ static void apply_settings(void)
     }
     if (s_hw_valid && CH(decoder)) decoder_preset(s_set.decoder);
     bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
-    if (CH(mode) || CH(bw_lo) || CH(bw_hi)) {
+    if (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(sam_sb)) {
         set_demod(s_set.mode, s_set.bw_lo[s_set.mode], s_set.bw_hi[s_set.mode]);
-        if (s_hw_valid && CH(mode)) rtt_printf("mode %s\n", ui_mode_name(s_set.mode));
+        if (s_hw_valid && (CH(mode) || CH(sam_sb)))
+            rtt_printf("mode %s\n", s_set.mode == DM_SAM ? ui_sam_name(s_set.sam_sb) : ui_mode_name(s_set.mode));
     }
     if (tune_needed) retune();
     if (CH(att_db)) fe_set_attenuator_db(s_set.att_db);
@@ -2300,6 +2305,9 @@ int main(void)
                        (double)audio_proc_agc_db(&s_ap), audio_proc_open(&s_ap) ? "" : " (squelched)",
                        (double)(20.0f * log10f((float)opk / 32768.0f + 1e-6f)), (unsigned long)s_aout.underruns,
                        eff_gain(), rf_agc_on() ? " (AGC)" : "");
+            if (s_set.mode == DM_SAM)                   /* the carrier PLL: lock and offset (the bench's check) */
+                rtt_printf("sam: %s, %s, carrier %+.1f Hz\n", ui_sam_name(s_set.sam_sb),
+                           rx_sam_locked(&s_rx) ? "locked" : "not locked", (double)rx_sam_offset_hz(&s_rx));
             s_iq_peak = 0;
             if (mirror_active()) {
                 static uint32_t mb0;

@@ -112,6 +112,7 @@ void ui_geo_clear(void);
 #define UI_NSTEPS 9
 extern const uint32_t ui_steps[UI_NSTEPS];
 const char *ui_mode_name(int dm);
+const char *ui_sam_name(int sb);              /* 0 SAM, 1 SAM-U, 2 SAM-L */
 /* hit regions for tests */
 bool ui_in_menu(void);
 /* a tap hit a button since the last call (for the HARD > Haptic feedback) */
