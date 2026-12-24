@@ -69,8 +69,8 @@ static ui_action_t holdxy(int x, int y)
 }
 
 
-/* the map pixel at (lat, lon) has palette colour c, or one of the 8 around it does
- * (grid lines and labels cross the land) */
+/* the map pixel at (lat, lon) has palette colour c, or most of the 8 around it do
+ * (borders cross the land); WMC_LAND: any country colour */
 static bool at_(double lat, double lon, int c, int x0, int y0, int w, int h)
 {
     int x, y;
@@ -80,6 +80,10 @@ static bool at_(double lat, double lon, int c, int x0, int y0, int w, int h)
     for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
         const uint8_t *p = fb[y0 + y + dy][x0 + x + dx];
         hits += p[0] == ((v >> 16) & 255) && p[1] == ((v >> 8) & 255) && p[2] == (v & 255);
+        for (int k = WMC_C1; c == WMC_LAND && k <= WMC_C7; ++k) {
+            uint32_t u = wm_color(k);
+            hits += p[0] == ((u >> 16) & 255) && p[1] == ((u >> 8) & 255) && p[2] == (u & 255);
+        }
     }
     return hits >= 5;
 }
@@ -722,7 +726,19 @@ int main(void)
         CHECK(wm_spots() == 6, "6 spots placed (%d)", wm_spots());
         CHECK(AT(-15, -125, WMC_SEA), "Pacific (-15, -125) is sea");
         CHECK(AT(-27, 125, WMC_LAND) || AT(-23, 138, WMC_LAND), "Australia is land");
-        CHECK(AT(22, 18, WMC_LAND), "Sahara (22, 18) is land");
+        CHECK(AT(27, 3, WMC_LAND), "Sahara (27, 3) is land");
+        {   /* countries in several colours with borders; no grid lines or labels */
+            int used[WMC_N] = { 0 }, grid = 0;
+            for (int y = MY; y < MY + MH - 14; ++y) for (int x = MX0; x < MX0 + MW; ++x)
+                for (int k = 0; k < WMC_N; ++k) if (IS(x, y, k)) { used[k]++; break; }
+            int ncol = 0; for (int k = WMC_C1; k <= WMC_C7; ++k) ncol += used[k] > 50;
+            CHECK(ncol >= 6, "countries in %d colours", ncol);
+            CHECK(used[WMC_BORDER] > 1500, "borders and coasts drawn (%d px)", used[WMC_BORDER]);
+            CHECK(used[WMC_LAND] == 0, "no plain land colour on the world map");
+            for (int y = MY; y < MY + MH - 14; ++y) grid += fb[y][MX0 + 253][0] == 0x22 && fb[y][MX0 + 253][1] == 0x2c;   /* the old 120 W grid line */
+            CHECK(grid == 0, "no grid line (%d px)", grid);
+            CHECK(AT(-15, -120, WMC_SEA), "the Pacific on the old 120 W grid line is sea");
+        }
         int paths = 0, widest = 0;
         for (int y = MY; y < MY + MH - 14; ++y) {
             int n = 0;
@@ -733,9 +749,28 @@ int main(void)
         uint32_t f0 = S.freq_hz;
         tapxy(hx + 6, hy - 2); ppm("wspr_zoom");
         CHECK(S.freq_hz == f0, "a tap on the map does not tune");
-        CHECK(wm_zoomed() && !strcmp(wm_field(), "QF"), "a tap on QF zooms to it (%s)", wm_field());
+        CHECK(wm_zoomed() && !strncmp(wm_field(), "QF", 2), "a tap on QF zooms to it (%s)", wm_field());
         wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;
         CHECK(IS(hx, hy, WMC_HOME), "home in the zoomed field");
+        CHECK(!strcmp(wm_field(), "QF55"), "the strip names the centre square (%s)", wm_field());
+        {   /* a drag moves the zoomed view with the finger, no tap: home 38 px right is 2 deg further east of the centre */
+            const int x0 = 150, y0 = MY + 80;
+            ui_touch(x0, y0, true); ui_touch(x0 + 12, y0, true); ui_touch(x0 + 25, y0 + 1, true); ui_touch(x0 + 38, y0, true); ui_touch(x0 + 38, y0, false);
+            ui_draw(); ppm("wspr_zoom_drag");
+            CHECK(wm_zoomed(), "a drag does not go back to the world");
+            int dx, dy; wm_project(-37.5, 145.0, MW, MH, &dx, &dy);
+            CHECK(abs(dx + MX0 - (hx + 38)) <= 1 && IS(dx + MX0, dy + MY, WMC_HOME), "home moved with the finger (%d -> %d)", hx - MX0, dx);
+            CHECK(!strcmp(wm_field(), "QF45"), "the centre square follows (%s)", wm_field());
+            for (int i = 0; i < 12; ++i) wm_drag(-380, 300, MW, MH);   /* finger left and down: east past 180, north to the pole */
+            CHECK(wm_zoomed() && strlen(wm_field()) == 4 && wm_field()[1] == 'R', "wraps east, stops at the north pole (%s)", wm_field());
+            ui_draw(); ppm("wspr_zoom_far");
+            for (int i = 0; i < 30; ++i) wm_drag(0, -300, MW, MH);
+            CHECK(wm_field()[1] == 'A', "stops at the south pole (%s)", wm_field());
+            wm_world(); ui_draw();                               /* the world, then QF again */
+            wm_project(-37.5, 145.0, MW, MH, &hx, &hy); tapxy(hx + MX0 + 6, hy + MY - 2);
+            wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;
+            CHECK(wm_zoomed() && !strcmp(wm_field(), "QF55"), "a tap on QF again: the field (%s)", wm_field());
+        }
         tapxy(200, MY + 100);
         CHECK(!wm_zoomed(), "a second tap: the world again");
         wm_project(-37.5, 145.0, MW, MH, &hx, &hy); hx += MX0; hy += MY;

@@ -3,18 +3,18 @@
  * back).
  *
  * World view: an equirectangular map centred on the Pacific (180 deg in the middle,
- * 0 deg at both edges), 60 S to 80 N, with the 2-character Maidenhead fields
- * (20 x 10 deg) as grid lines and labels. The home locator (settings "QTH") is an amber
- * square; each spot is a teal dot at its locator's centre, joined to home by its
- * great-circle path. A tap zooms to the field under the finger: its 100
- * 4-character squares (2 x 1 deg), the spots inside with their call signs, and the
- * paths that cross it. A tap there goes back to the world.
+ * 0 deg at both edges), 60 S to 80 N: the countries in seven muted colours (neighbours
+ * differ) with dark borders and coasts, no grid. The home locator (settings "QTH") is
+ * an amber square; each spot is a teal dot at its locator's centre, joined to home by
+ * its great-circle path. A tap zooms to the Maidenhead field under the finger
+ * (20 x 10 deg): the spots inside with their call signs, and the paths that cross it.
+ * A drag moves the zoomed view (wm_drag); a tap there goes back to the world.
  *
  * A strip at the bottom (WM_STRIP_H) says what is shown. Spots are kept per call sign
  * (the newest decode wins), at most WM_MAX_SPOTS (the oldest goes), and drop off
  * WM_KEEP_MS after their last decode; the map shows the WM_MAP_SPOTS newest. The store
  * (17 KB: 17-byte packed records) is a heap block, taken by wm_open() while a spot decoder runs and given back
- * by wm_close(); closed, spots are not kept. Land: Natural Earth 1:110m (ui/world_map_gen.c).
+ * by wm_close(); closed, spots are not kept. Countries: Natural Earth 1:110m (ui/world_map_gen.c).
  *
  * Drawing renders 16-row strips into a small 8-bit buffer (palette indices) and sends
  * each; nothing of the picture is kept (the decoders' heap needs the RAM). */
@@ -34,7 +34,8 @@
 #define WM_LAT_BOT    (-60)
 
 /* palette indices in the buffer */
-enum { WMC_SEA, WMC_LAND, WMC_GRID, WMC_LABEL, WMC_PATH, WMC_SPOT, WMC_HOME, WMC_TEXT, WMC_EDGE, WMC_STRIP, WMC_DIM, WMC_SEL, WMC_RING, WMC_N };
+enum { WMC_SEA, WMC_LAND, WMC_PATH, WMC_SPOT, WMC_HOME, WMC_TEXT, WMC_EDGE, WMC_STRIP, WMC_DIM, WMC_SEL, WMC_RING,
+       WMC_C1, WMC_C2, WMC_C3, WMC_C4, WMC_C5, WMC_C6, WMC_C7, WMC_BORDER, WMC_N };   /* C1..C7: country colours */
 
 /* A WSPR decode's text ("K1ABC FN42 37", "<PJ4/K1ABC> FK52UD 37"; type 2 "PJ4/K1ABC 37"
  * has no locator and places a call only if it was seen with one). snr in dB, t: UTC ms.
@@ -72,7 +73,9 @@ bool wm_az_project(double lat, double lon, int w, int h, int *x, int *y);   /* f
 void wm_tap(int x, int y, int w, int h);
 void wm_world(void);
 bool wm_zoomed(void);
-const char *wm_field(void);                  /* "QF" when zoomed, "" otherwise */
+/* zoomed: move the view with a drag of (dx, dy) px in a map of w x h (the map follows the finger) */
+void wm_drag(int dx, int dy, int w, int h);
+const char *wm_field(void);                  /* zoomed: the square at the view's centre ("QF22"), "" otherwise */
 /* render and send the map, w <= WM_W, h <= WM_MAX_H (azimuth: WM_AZ_MAX) */
 void wm_draw(int x, int y, int w, int h);
 /* for tests */

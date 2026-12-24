@@ -88,6 +88,9 @@ static bool     s_down;
 static int      s_dx, s_dy;
 static uint32_t s_down_ms;
 static bool     s_long_done;
+static bool     s_map_drag;                  /* the finger is moving the zoomed spot map */
+static int      s_mx, s_my;                  /* where the drag was at the last move */
+#define DRAG_PX       8                      /* a move this far is a drag, not a tap */
 #define LONG_MS       800u                   /* long press: rail buttons, memories */
 #define LONG_SPEC_MS  2000u                  /* long press on the spectrum / waterfall: zoom */
 #define BATT_SHOW_MS  2000u                  /* battery tapped: voltage shown this long */
@@ -2431,8 +2434,13 @@ ui_action_t ui_touch(int x, int y, bool down)
     ui_action_t a = { UIA_NONE, 0 };
     if (s_view == V_TCAL) return tcal_touch(x, y, down);
     if (down && !s_down) {
-        s_down = true; s_dx = x; s_dy = y; s_down_ms = ST->now_ms; s_long_done = false;
+        s_down = true; s_dx = x; s_dy = y; s_down_ms = ST->now_ms; s_long_done = false; s_map_drag = false;
     } else if (down && s_down) {
+        /* the zoomed spot map follows the finger; no tap or long press after a drag */
+        if (s_view == V_MAIN && map_layout() && wm_zoomed() && s_dy >= MAP_Y && s_dy < MAP_Y + MAP_H) {
+            if (!s_map_drag && (abs(x - s_dx) >= DRAG_PX || abs(y - s_dy) >= DRAG_PX)) { s_map_drag = true; s_long_done = true; s_mx = s_dx; s_my = s_dy; }
+            if (s_map_drag && (x != s_mx || y != s_my)) { wm_drag(x - s_mx, y - s_my, CW, MAP_H); s_mx = x; s_my = y; s_map_dirty = true; }
+        }
         if (!s_long_done && ST->now_ms - s_down_ms >= (in_spectrum(s_dx, s_dy) && !map_decoder() ? LONG_SPEC_MS : LONG_MS) && abs(x - s_dx) < 20 && abs(y - s_dy) < 20) {
             s_long_done = true;
             a = long_press(s_dx, s_dy);

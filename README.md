@@ -71,17 +71,18 @@ on air. `docs/ROADMAP.md` has the full status.
   WSJT-X's wide graph does, with the receive filter shaded (its noise floor, measured inside
   the filter, sits near the bottom, so a narrow CW filter stays on scale). Two more views, chosen on
   the info line (or a long press on the scope):
-  - **MAP:** a world map centred on the Pacific with the 2-character Maidenhead fields
-    as a grid with labels, your locator as a square, and each station heard with a
-    locator in the last hour as a dot with its great-circle path to you. Tap a field
-    to zoom to its 4-character squares and the stations' call signs; tap again for the
+  - **MAP:** a world map centred on the Pacific, the countries in seven colours with
+    their borders, your locator as a square, and each station heard with a locator in
+    the last hour as a dot with its great-circle path to you. Tap to zoom to the
+    2-character Maidenhead field there (20 × 10°) with the stations' call signs; drag to
+    move the zoomed view (the strip names the square at its centre); tap again for the
     world.
   - **AZIMUTH:** an azimuthal equidistant map around your locator, north up, with
     rings every 5000 km and straight beam lines, so each station is at its true
     bearing and distance. Tap a station: a panel shows its call, locator, SNR,
     distance, bearing and when it was heard.
-  Up to 1024 spots are kept for the last hour and the newest 64 drawn. Land: Natural
-  Earth 1:110m (public domain). On the radio: 20 m FT8 stations placed, zoom, azimuth
+  Up to 1024 spots are kept for the last hour and the newest 64 drawn. Countries: Natural
+  Earth 1:110m admin-0 (public domain). On the radio: 20 m FT8 stations placed, zoom, azimuth
   and spot selection work.
 - Touch: tap the frequency for the keypad, the S-meter for MENU > Radio, a chip to open
   or switch it; tap the spectrum or waterfall to tune there (to the nearest kHz), and

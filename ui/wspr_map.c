@@ -24,7 +24,7 @@ typedef struct {
  * (every layer clipped to the strip), so it needs no whole-screen buffer. */
 #define MAP_RAM __attribute__((section(".d3_ram")))
 #define STRIP 16
-MAP_RAM static uint8_t s_fb[STRIP][WM_W];
+MAP_RAM static uint8_t s_fb[STRIP + 1][WM_W];       /* + 1: the row below the strip, for the borders */
 /* The store: WM_MAX_SPOTS packed records, a heap block while open (wm_open), 17 KB
  * (FT8 takes 320 of the 355 KB heap). call: up to 12 characters, 6 bits each (0 end,
  * 1-10 digits, 11-36 letters, 37 '/', 38 other); loc: the locator's indexes in 25 bits
@@ -39,15 +39,19 @@ static int  s_n;
 static bool s_home_ok, s_zoom;
 static float s_home_lat, s_home_lon;
 static char s_home_loc[10], s_mycall[12];
-static int  s_fi, s_fj;                         /* zoomed field: lon index 0..17 (A..R), lat 0..17 */
-static char s_field[3];
+static float s_zlon0, s_zlat_top;               /* zoomed view: its west edge and top (20 x 10 deg) */
+static char s_field[5];                         /* the square at its centre ("QF22") */
 
 static const uint32_t PAL[WMC_N] = {             /* the Cooee look (ui/ui.c colours) */
-    [WMC_SEA] = 0x0d1724, [WMC_LAND] = 0x4a8a80, [WMC_GRID] = 0x222c38, [WMC_LABEL] = 0x93a1b0,
+    [WMC_SEA] = 0x0d1724, [WMC_LAND] = 0x4a8a80,
     [WMC_PATH] = 0xffffff, [WMC_SPOT] = 0x35d6c0, [WMC_HOME] = 0xf2b33d, [WMC_TEXT] = 0xe8eef4,
     [WMC_EDGE] = 0x0a0e13, [WMC_STRIP] = 0x0a0e13, [WMC_DIM] = 0xe8eef4, [WMC_SEL] = 0xf2b33d,
     [WMC_RING] = 0x6b7a8a,                        /* azimuth: range rings, bearing lines, rim */
+    /* world map: the countries (muted, so paths, spots and home stand out) and their borders */
+    [WMC_C1] = 0x3f706a, [WMC_C2] = 0x5b7449, [WMC_C3] = 0x7b6b49, [WMC_C4] = 0x6b5772,
+    [WMC_C5] = 0x4d6785, [WMC_C6] = 0x7b5b51, [WMC_C7] = 0x5f7b73, [WMC_BORDER] = 0x0a1018,
 };
+static bool is_land(uint8_t c) { return c == WMC_LAND || (c >= WMC_C1 && c <= WMC_C7); }
 static bool s_az;                               /* azimuth view */
 static char s_az_sel[13];                       /* its selected call, "" none */
 uint32_t wm_color(int idx) { return idx >= 0 && idx < WMC_N ? PAL[idx] : 0; }
@@ -238,11 +242,13 @@ bool wm_set_home(const char *locator, const char *mycall)
 
 /* ------------------------------------------------------------------ projection */
 typedef struct { int w, h; float lon0, lon_span, lat_top, lat_span; bool world; } view_t;
+#define ZOOM_LON 20.0f                          /* the zoomed view: one field's size */
+#define ZOOM_LAT 10.0f
 
 static view_t view(int w, int h)
 {
     view_t v = { w, h - WM_STRIP_H, 0, 360, WM_LAT_TOP, WM_LAT_TOP - WM_LAT_BOT, !s_zoom };
-    if (s_zoom) { v.lon0 = -180.0f + 20.0f * s_fi; v.lon_span = 20; v.lat_top = -80.0f + 10.0f * s_fj; v.lat_span = 10; }
+    if (s_zoom) { v.lon0 = s_zlon0; v.lon_span = ZOOM_LON; v.lat_top = s_zlat_top; v.lat_span = ZOOM_LAT; }
     return v;
 }
 
@@ -272,34 +278,42 @@ static void px(const view_t *v, int x, int y, uint8_t c)
     if (r) r[x] = c;
 }
 
-static void fill_x(const view_t *v, int y, float xa, float xb)
+/* the strip's rows and the one below it (borders look one row down) */
+static uint8_t *lrow(int y) { return y >= s_y0 && y <= s_y0 + s_rows ? s_fb[y - s_y0] : NULL; }
+
+static void fill_x(const view_t *v, int y, float xa, float xb, uint8_t c)
 {
     int x0 = (int)ceilf(xa - 0.5f), x1 = (int)ceilf(xb - 0.5f);
     if (x0 < 0) x0 = 0;
     if (x1 > v->w) x1 = v->w;
-    uint8_t *r = row(y);
-    for (int x = x0; r && x < x1; ++x) r[x] = WMC_LAND;
+    uint8_t *r = lrow(y);
+    for (int x = x0; r && x < x1; ++x) r[x] = c;
 }
 
-/* a land span in native longitude (-180..180) */
-static void fill_span(const view_t *v, int y, float a, float b)
+/* a land span in native longitude (-180..180), also one turn east and west (the zoomed
+ * view can lie across 180 deg) */
+static void fill_span(const view_t *v, int y, float a, float b, uint8_t c)
 {
     const float k = (float)v->w / v->lon_span;
-    if (!v->world) { fill_x(v, y, (a - v->lon0) * k, (b - v->lon0) * k); return; }
-    if (b <= 0) fill_x(v, y, (a + 360) * k, (b + 360) * k);          /* west: right half */
-    else if (a >= 0) fill_x(v, y, a * k, b * k);                      /* east: left half */
-    else { fill_x(v, y, (a + 360) * k, (float)v->w); fill_x(v, y, 0, b * k); }
+    if (!v->world) { for (int t = -1; t <= 1; ++t) fill_x(v, y, (a - v->lon0 + 360.0f * t) * k, (b - v->lon0 + 360.0f * t) * k, c); return; }
+    if (b <= 0) fill_x(v, y, (a + 360) * k, (b + 360) * k, c);       /* west: right half */
+    else if (a >= 0) fill_x(v, y, a * k, b * k, c);                   /* east: left half */
+    else { fill_x(v, y, (a + 360) * k, (float)v->w, c); fill_x(v, y, 0, b * k, c); }
 }
 
+/* the countries, each in its colour, for the strip's rows and the one below; then a
+ * border pixel wherever the colour changes to the right or below (coasts too) */
 static void draw_land(const view_t *v)
 {
     MAP_RAM static float xs[256];
-    for (int y = s_y0; y < s_y0 + s_rows && y < v->h; ++y) {
+    for (int y = s_y0; y <= s_y0 + s_rows && y < v->h; ++y) {
+        if (y > s_y0 + s_rows - 1) memset(lrow(y), WMC_SEA, (size_t)v->w);   /* the extra row */
         const float lat = v->lat_top - ((float)y + 0.5f) * v->lat_span / (float)v->h;
         const float L = lat * 100.0f;
         for (int r = 0; r < wm_nrings;) {
             int nc = 0, pid = wm_rings[r].poly;
             for (; r < wm_nrings && wm_rings[r].poly == pid; ++r) {
+                if (L < wm_rings[r].lat_min || L > wm_rings[r].lat_max) continue;
                 const int16_t (*p)[2] = &wm_pts[wm_rings[r].start];
                 const int n = wm_rings[r].n;
                 for (int i = 0, j = n - 1; i < n; j = i++) {
@@ -314,7 +328,15 @@ static void draw_land(const view_t *v)
                 while (j >= 0 && xs[j] > t) { xs[j + 1] = xs[j]; --j; }
                 xs[j + 1] = t;
             }
-            for (int i = 0; i + 1 < nc; i += 2) fill_span(v, y, xs[i], xs[i + 1]);
+            const uint8_t c = (uint8_t)(WMC_C1 + wm_poly_col[pid] - 1);
+            for (int i = 0; i + 1 < nc; i += 2) fill_span(v, y, xs[i], xs[i + 1], c);
+        }
+    }
+    for (int y = s_y0; y < s_y0 + s_rows && y < v->h; ++y) {
+        uint8_t *r = lrow(y), *b = y + 1 < v->h ? lrow(y + 1) : NULL;
+        for (int x = 0; x < v->w; ++x) {
+            const uint8_t c = r[x], e = x + 1 < v->w ? r[x + 1] : c, s = b ? b[x] : c;
+            if ((c != e || c != s) && (is_land(c) || is_land(e) || is_land(s))) r[x] = WMC_BORDER;
         }
     }
 }
@@ -362,24 +384,6 @@ static int text(const view_t *v, int x, int y, const char *s, uint8_t c, bool ed
         }
     }
     return (int)strlen(s) * f->w;
-}
-
-static void draw_grid(const view_t *v)
-{
-    const int cols = v->world ? 18 : 10, rows = v->world ? (WM_LAT_TOP - WM_LAT_BOT) / 10 : 10;
-    for (int i = 0; i < cols; ++i) { int x = (int)lroundf((float)i * v->w / cols); for (int y = 0; y < v->h; ++y) px(v, x, y, WMC_GRID); }
-    for (int j = 0; j < rows; ++j) { int y = (int)lroundf((float)j * v->h / rows); uint8_t *r = row(y); if (r) memset(r, WMC_GRID, (size_t)v->w); }
-    for (int i = 0; i < cols; ++i) for (int j = 0; j < rows; ++j) {
-        char b[5];
-        int x = (int)lroundf((float)i * v->w / cols) + 2, y = (int)lroundf((float)j * v->h / rows) + 2;
-        if (v->world) {
-            b[0] = (char)('A' + (i + 9) % 18);                       /* x = 0 is 0 deg: field J */
-            b[1] = (char)('A' + ((int)v->lat_top - 10 * (j + 1) + 90) / 10); b[2] = 0;
-        } else {
-            b[0] = s_field[0]; b[1] = s_field[1]; b[2] = (char)('0' + i); b[3] = (char)('0' + 9 - j); b[4] = 0;
-        }
-        text(v, x, y, b, WMC_LABEL, false);
-    }
 }
 
 static void line(const view_t *v, int x0, int y0, int x1, int y1, uint8_t c)
@@ -450,9 +454,13 @@ static void draw_strip(int w, int h)
     for (int y = h - WM_STRIP_H; y < h; ++y) { uint8_t *r = row(y); if (r) memset(r, WMC_STRIP, (size_t)w); }
     char b[80];
     if (s_zoom) {
+        const view_t v = view(w, h);
         int n = 0;
-        for (int k = 0; k < s_nshow; ++k) if (!strncmp(s_vis[k].loc, s_field, 2)) ++n;
-        snprintf(b, sizeof b, "%s: %d spot%s here   tap: world   hold: spectrum", s_field, n, n == 1 ? "" : "s");
+        for (int k = 0; k < s_nshow; ++k) {
+            float x, y; proj(&v, s_vis[k].lat, s_vis[k].lon, &x, &y);
+            n += x >= 0 && x < v.w && y >= 0 && y < v.h;
+        }
+        snprintf(b, sizeof b, "%s: %d spot%s  drag: move  tap: world  hold: spectrum", s_field, n, n == 1 ? "" : "s");
     } else if (s_n > s_nshow)
         snprintf(b, sizeof b, "Spots, last hour: %d, newest %d shown   tap: zoom", s_n, s_nshow);
     else
@@ -467,7 +475,6 @@ static void render(int w, int h)
     view_t v = view(w, h);
     for (int y = s_y0; y < s_y0 + s_rows && y < v.h; ++y) memset(row(y), WMC_SEA, (size_t)w);
     draw_land(&v);
-    draw_grid(&v);
     if (s_home_ok) for (int k = 0; k < s_nshow; ++k) path(&v, s_vis[k].lat, s_vis[k].lon);
     const int r = v.world ? 1 : 2;
     MAP_RAM static box_t used[WM_MAP_SPOTS + 1];
@@ -686,6 +693,18 @@ static void render_az(int w, int h)
     }
 }
 
+/* s_field: the 4-character square at the zoomed view's centre */
+static void zoom_field(void)
+{
+    float lon = s_zlon0 + ZOOM_LON / 2, lat = s_zlat_top - ZOOM_LAT / 2;
+    if (lon >= 180.0f) lon -= 360.0f;
+    int fi = (int)floorf((lon + 180.0f) / 20.0f), fj = (int)floorf((lat + 90.0f) / 10.0f);
+    fi = fi < 0 ? 0 : fi > 17 ? 17 : fi; fj = fj < 0 ? 0 : fj > 17 ? 17 : fj;
+    int si = (int)floorf((lon + 180.0f - 20.0f * fi) / 2.0f), sj = (int)floorf(lat + 90.0f - 10.0f * fj);
+    si = si < 0 ? 0 : si > 9 ? 9 : si; sj = sj < 0 ? 0 : sj > 9 ? 9 : sj;
+    s_field[0] = (char)('A' + fi); s_field[1] = (char)('A' + fj); s_field[2] = (char)('0' + si); s_field[3] = (char)('0' + sj); s_field[4] = 0;
+}
+
 void wm_tap(int x, int y, int w, int h)
 {
     if (s_az) {                                       /* the nearest drawn spot within 10 px */
@@ -708,8 +727,23 @@ void wm_tap(int x, int y, int w, int h)
     int fi = (int)floorf((lon + 180.0f) / 20.0f), fj = (int)floorf((lat + 90.0f) / 10.0f);
     fi = fi < 0 ? 0 : fi > 17 ? 17 : fi;
     fj = fj < 0 ? 0 : fj > 17 ? 17 : fj;
-    s_fi = fi; s_fj = fj; s_zoom = true;
-    s_field[0] = (char)('A' + fi); s_field[1] = (char)('A' + fj); s_field[2] = 0;
+    s_zlon0 = -180.0f + 20.0f * fi; s_zlat_top = -80.0f + 10.0f * fj;    /* the tapped field fills it */
+    s_zoom = true;
+    zoom_field();
+}
+
+/* the zoomed view follows a drag of (dx, dy) px: west-east wraps, north-south stops at the poles */
+void wm_drag(int dx, int dy, int w, int h)
+{
+    if (!s_zoom || s_az) return;
+    const view_t v = view(w, h);
+    s_zlon0 -= (float)dx * ZOOM_LON / (float)v.w;
+    s_zlat_top += (float)dy * ZOOM_LAT / (float)v.h;
+    while (s_zlon0 < -180.0f) s_zlon0 += 360.0f;
+    while (s_zlon0 >= 180.0f) s_zlon0 -= 360.0f;
+    if (s_zlat_top > 90.0f) s_zlat_top = 90.0f;
+    if (s_zlat_top < -90.0f + ZOOM_LAT) s_zlat_top = -90.0f + ZOOM_LAT;
+    zoom_field();
 }
 
 typedef struct { uint8_t lut[WMC_N][3]; } blit_t;
