@@ -9,6 +9,7 @@ void spec_init(spec_t *s)
     for (int i = 0; i < SPEC_W; ++i) s->avg_db[i] = -140.0f;
     s->ref_db = -20.0f; s->range_db = 90.0f; s->marker_x = -1; s->avg_k = 0.35f;
     s->band_x0 = s->band_x1 = -1;
+    s->guide_x[0] = s->guide_x[1] = -1;
 }
 
 static uint8_t level(const spec_t *s, float db)
@@ -82,6 +83,10 @@ static void row_trace(int row, uint8_t *p, int w, void *vctx)
         gfx_color_t c = RGB(12, 18, 26);                           /* the Cooee look (ui/ui.c) */
         if (grid || x % 76 == 0) c = RGB(24, 33, 43);
         if (x >= t->s->band_x0 && x <= t->s->band_x1) c = RGB(16, 38, 44);
+        if ((row & 4) == 0) {                                      /* dashed, under the trace: the tones stay visible */
+            if (x == t->s->guide_x[0]) c = SPEC_GUIDE_MARK;
+            else if (x == t->s->guide_x[1]) c = SPEC_GUIDE_SPACE;
+        }
         if (from_bottom >= t->lo[x] && from_bottom <= t->hi[x]) c = RGB(64, 224, 96);
         if (x == t->s->marker_x) c = RGB(53, 214, 192);
         gfx_put(p, c);

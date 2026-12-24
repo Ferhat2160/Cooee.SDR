@@ -420,6 +420,22 @@ static void apply_if_gain(void)
     apply_audio();
 }
 
+/* RTTY on the audio scope: dashed guides on the mark and space tones the decoder uses (found or fixed),
+ * so the signal can be tuned onto them. None while it searches, in RF view, or with another decoder. */
+static void rtty_guides(void)
+{
+    int g[2] = { -1, -1 };
+    if (s_st.audio_scope && s_set.decoder == DEC_RTTY && s_rtty) {
+        rtty_auto_status_t st; rtty_auto_get_status(s_rtty, &st);
+        if (st.locked && st.shift_hz > 0) {
+            const float ahpc = SPEC_AUD_SPAN_HZ / SPEC_COLS, lo = st.centre_hz - 0.5f * st.shift_hz, hi = st.centre_hz + 0.5f * st.shift_hz;
+            const float f[2] = { st.reversed ? hi : lo, st.reversed ? lo : hi };   /* mark, space */
+            for (int k = 0; k < 2; ++k) { int x = (int)lroundf(f[k] / ahpc); g[k] = x >= 0 && x < SPEC_COLS ? x : -1; }
+        }
+    }
+    s_spec.guide_x[0] = g[0]; s_spec.guide_x[1] = g[1];
+}
+
 static void retune(void)
 {
     uint32_t dial = s_set.freq_hz;
@@ -477,6 +493,7 @@ static void retune(void)
         if (s_spec.band_x1 >= SPEC_COLS) s_spec.band_x1 = SPEC_COLS - 1;
         s_st.centre_hz = (uint32_t)(SPEC_AUD_SPAN_HZ / 2); s_st.hz_per_col = ahpc;
     }
+    rtty_guides();
 }
 
 static void on_text(const char *t, void *u) { (void)u; ui_decode_text(t); rtt_printf("%s", t); }
@@ -759,6 +776,7 @@ static bool s_rttynn_failed;
 static void rtty_work(void)
 {
     if (s_set.decoder != DEC_RTTY || !s_rtty) return;
+    rtty_guides();
     rtty_auto_status_t st; rtty_auto_get_status(s_rtty, &st);
     if (!st.locked) {
         if (strcmp(s_st.dec_info, "search")) snprintf(s_st.dec_info, sizeof s_st.dec_info, "search");

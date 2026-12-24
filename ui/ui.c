@@ -1422,7 +1422,23 @@ static void draw_scale(int y)
         else snprintf(b, sizeof b, "%.3f", f / 1e6);
         gfx_fill(x, y, 1, 3, DIM);
         int w = tiny_w(b);
-        if (x - w / 2 >= CX && x + w / 2 < CX1) gfx_text(x - w / 2, y, &font_tiny, b, FG, BG);
+        bool clash = false;                                   /* an RTTY guide letter has the place */
+        for (int k = 0; k < 2; ++k) if (SP->guide_x[k] >= 0 && abs(CX + SP->guide_x[k] - x) < w / 2 + 6) clash = true;
+        if (!clash && x - w / 2 >= CX && x + w / 2 < CX1) gfx_text(x - w / 2, y, &font_tiny, b, FG, BG);
+    }
+    /* RTTY tuning guides: M and S under the dashed lines, in their colours */
+    for (int k = 0; k < 2; ++k) {
+        const int g = SP->guide_x[k];
+        if (g < 0) continue;
+        const char *l = k ? "S" : "M";
+        const gfx_color_t c = k ? SPEC_GUIDE_SPACE : SPEC_GUIDE_MARK;
+        const int w = tiny_w(l), x = CX + g;
+        gfx_fill(x, y, 1, 3, c);
+        int tx = x - w / 2;
+        if (tx < CX) tx = CX;
+        if (tx + w >= CX1) tx = CX1 - w - 1;
+        gfx_fill(tx - 1, y + 3, w + 2, SCALE_H - 3, BG);
+        gfx_text(tx, y + 3, &font_tiny, l, c, BG);
     }
 }
 
@@ -1537,9 +1553,10 @@ static void draw_main_content(bool all)
     }
     /* the scale follows tuning and zoom (centre and Hz per column), not only full redraws */
     static uint32_t sc_centre; static float sc_hpc;
-    static bool sc_audio;
-    if (!all && ysc >= 0 && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc || ST->audio_scope != sc_audio) && !sstv_layout() && !gl && !ml) draw_scale(ysc);
-    sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col; sc_audio = ST->audio_scope;
+    static bool sc_audio; static int sc_g0 = -1, sc_g1 = -1;
+    if (!all && ysc >= 0 && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc || ST->audio_scope != sc_audio ||
+                             SP->guide_x[0] != sc_g0 || SP->guide_x[1] != sc_g1) && !sstv_layout() && !gl && !ml) draw_scale(ysc);
+    sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col; sc_audio = ST->audio_scope; sc_g0 = SP->guide_x[0]; sc_g1 = SP->guide_x[1];
     draw_info();
     if (ml) {                                         /* the spot map instead of panorama + lines */
         draw_map(all);

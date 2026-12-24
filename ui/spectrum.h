@@ -18,6 +18,7 @@ typedef struct {
     int     marker_x;                 /* tuned-frequency marker column, -1 none */
     float   avg_k;                    /* averaging factor (stock "FFT ave") */
     int     band_x0, band_x1;         /* receive passband shading (stock cyan band), -1 none */
+    int     guide_x[2];               /* RTTY tuning guides on the audio scope: mark, space columns, -1 none */
     int     pal_id;                   /* waterfall palette (stock "FFT color") */
     float   wf_gain_db;               /* waterfall brightness offset (stock "WTF Gain") */
 } spec_t;
@@ -28,4 +29,6 @@ void spec_draw(spec_t *s, int x, int y, int h_spec, int h_wf);
 void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf);
 #define SPEC_NPAL 5                   /* Inferno, Turbo, Rainbow, Magma, Okabe-Ito */
 gfx_color_t spec_palette(uint8_t v);
+#define SPEC_GUIDE_MARK  RGB(250, 150, 40)   /* RTTY guide colours (the scale's M and S use them too) */
+#define SPEC_GUIDE_SPACE RGB(90, 170, 255)
 #endif

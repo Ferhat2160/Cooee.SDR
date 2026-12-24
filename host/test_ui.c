@@ -132,6 +132,34 @@ int main(void)
         ui_full_redraw(); ui_draw();
     }
 
+    /* RTTY on the audio scope: dashed guides on the mark (orange) and space (blue) columns,
+     * an M and an S on the scale, and nothing once they are off */
+    {
+        uint8_t mk[3], spc[3]; gfx_put(mk, SPEC_GUIDE_MARK); gfx_put(spc, SPEC_GUIDE_SPACE);
+        const bool audio0 = ST.audio_scope; const uint32_t c0 = ST.centre_hz; const float h0 = ST.hz_per_col;
+        ST.audio_scope = true; ST.centre_hz = 1500; ST.hz_per_col = 3000.0f / SPEC_W;
+        SP.guide_x[0] = 269; SP.guide_x[1] = 290;
+        ui_full_redraw(); ui_spectrum_updated(); ui_draw();
+        int nm = 0, ns = 0, other = 0, scale_m = 0, scale_s = 0;
+        for (int y = 64; y < LCD_H; ++y) {
+            if (!memcmp(fb[y][48 + 269], mk, 3)) nm++;
+            if (!memcmp(fb[y][48 + 290], spc, 3)) ns++;
+            if (!memcmp(fb[y][48 + 279], mk, 3) || !memcmp(fb[y][48 + 279], spc, 3)) other++;
+            for (int x = 48 + 262; x < 48 + 276; ++x) { const uint8_t *p = fb[y][x]; if (x != 48 + 269 && p[0] > 120 && p[0] > p[2] + 60) scale_m++; }   /* the letters are anti-aliased */
+            for (int x = 48 + 283; x < 48 + 297; ++x) { const uint8_t *p = fb[y][x]; if (x != 48 + 290 && p[2] > 120 && p[2] > p[0] + 60) scale_s++; }
+        }
+        CHECK(nm >= 20 && ns >= 20, "RTTY guides: dashed lines on the mark and space columns");
+        CHECK(other == 0, "RTTY guides: nothing between them");
+        CHECK(scale_m > 3 && scale_s > 3, "RTTY guides: M and S on the scale");
+        ppm("rtty_guides");
+        SP.guide_x[0] = SP.guide_x[1] = -1;
+        ui_spectrum_updated(); ui_draw();
+        nm = 0; for (int y = 64; y < LCD_H; ++y) for (int x = 48; x < 48 + SPEC_W; ++x) if (!memcmp(fb[y][x], mk, 3)) nm++;
+        CHECK(nm == 0, "RTTY guides: gone when cleared (scale redrawn too)");
+        ST.audio_scope = audio0; ST.centre_hz = c0; ST.hz_per_col = h0;
+        ui_full_redraw(); ui_spectrum_updated(); ui_draw();
+    }
+
     /* screen positions (ui/ui.c) */
     #define NAV(i)      tapxy(24, (i) * 320 / 6 + 26)            /* 0 BAND 1 MODE 2 FILTER 3 DSP 4 DECODE 5 MENU */
     #define NAVHOLD(i)  holdxy(24, (i) * 320 / 6 + 26)

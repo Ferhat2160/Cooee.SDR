@@ -146,7 +146,7 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 | Battery tap | Its voltage for 2 s |
 | Decoder text tap | Enlarge it: waterfall on the top 20 % (no spectrum, no scale), 12 lines of text; a tap on the text puts the normal layout back (2026-12-24) |
 | Decoder text hold 0.8 s | Clear it |
-| AUDIO / RF (info strip, right) | The scope shows the receiver's audio (0-3 kHz, as FT8/FT4/WSPR) or the RF; names the view a tap shows. Choosing a decoder goes back to its own (audio for FT8/FT4/WSPR, RF for the rest) |
+| AUDIO / RF (info strip, right) | The scope shows the receiver's audio (0-3 kHz, as FT8/FT4/WSPR) or the RF; names the view a tap shows. Choosing a decoder goes back to its own (audio for FT8/FT4/WSPR, RF for the rest). With RTTY, the audio view has dashed guides on the mark (orange, M) and space (blue, S) tones the decoder uses: fixed settings show them at once, Auto once it has locked |
 | FILTER | Passband on an axis (low edge teal, high amber); knobs move the edges 50 Hz a detent (500 in WFM), a tap on the axis moves the nearer edge, presets per mode |
 | MENU > System > Set clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the selected field, the tuning knob moves between fields), Set / Back |
 | MENU > Decoders > My locator | Set the home Maidenhead locator (as `qth`): arrows above/below six characters, A-R A-R 0-9 0-9 a-x a-x, each wrapping (or the volume knob on the selected field); the subsquare's centre shows below. Set / Back. Set keeps an 8-character `qth` whose first six match |
