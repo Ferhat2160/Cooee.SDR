@@ -1856,7 +1856,7 @@ void ui_splash_show(void)
     const int h = font_title.h + 8 + font_sub.h, y = (320 - h) / 2;
     s_splash = true;
     gfx_fill(0, 0, 480, 320, BG);
-    gfx_text((480 - gfx_text_width(&font_title, t1)) / 2, y, &font_title, t1, ACC, BG);
+    gfx_text((480 - gfx_text_width(&font_title, t1)) / 2, y, &font_title, t1, FREQ_C, BG);   /* orange, as the frequency */
     gfx_text((480 - gfx_text_width(&font_sub, t2)) / 2, y + font_title.h + 8, &font_sub, t2, FG, BG);
 }
 
