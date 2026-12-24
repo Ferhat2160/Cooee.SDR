@@ -148,7 +148,8 @@ Bureau of Meteorology's current schedule.
 - **Screen on a PC:** a third serial port shows the radio's screen in a web browser,
   where you can also operate the radio. See [Screen on a PC](#screen-on-a-pc) below.
 - **Firmware update:** `make dfu` puts the running radio into the ROM DFU bootloader,
-  and `make flash-dfu` writes the new firmware. No buttons needed.
+  and `make flash-dfu` writes the new firmware. No buttons needed. Without a toolchain or
+  `dfu-util`, `web/flash.html` does the same in Chrome or Edge (see `firmware/Install.md`).
 
 ### Screen on a PC
 The radio sends a live copy of its screen over USB to `web/index.html`, a single-file page that runs
@@ -260,7 +261,7 @@ ui/         graphics, fonts, spectrum/waterfall, screens and menus, console,
 decoders/   FT8/FT4, WSPR, CW, RTTY, NAVTEX, WEFAX, RS41, iMet-4, SRS-C50, Horus, APRS, AIS, POCSAG, SSTV, M17,
             ISM (433.92 MHz OOK), LoRa/Meshtastic, time sync, geometry
 host/       PC tests (make test)
-web/        screen-mirror page for the browser (index.html) and its decoder test
+web/        browser pages: screen mirror (index.html) and firmware update (flash.html), with their tests
 tools/      filter design, font generation, Unicorn boot test
 third_party/  pinned copies: ft8_lib, TinyUSB, CMSIS (see third_party/VERSIONS.txt)
 docs/       verified stock findings, roadmap, bench bring-up guide

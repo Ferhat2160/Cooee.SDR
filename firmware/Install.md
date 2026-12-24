@@ -47,6 +47,30 @@ result with `SHA256SUMS`.
 On Linux, if `dfu-util` says "Cannot open DFU device", run it with `sudo`, or add a
 udev rule for `0483:df11`.
 
+## Install from the browser (no tools to install)
+
+`web/flash.html` in the repository installs the latest image from Chrome or Edge on a
+desktop computer (Windows, Linux, macOS or ChromeOS). It uses Web Serial and WebUSB, which
+Firefox and Safari do not have. It is one self-contained file: double-click it, drag it
+onto the browser, or use Ctrl+O. Serving it from `localhost` or over HTTPS also works.
+
+The page:
+
+1. Downloads the latest `cooee-sdr-*.bin` from this directory on GitHub and checks it
+   against `SHA256SUMS`. You can also choose a `.bin` file on your computer.
+2. Connects to the radio's **Cooee SDR log and console** port and restarts it into DFU
+   mode. If the radio has the original firmware, use the knob method in step 1 below.
+3. Connects to the bootloader. Choose **STM32 BOOTLOADER** in the browser's list.
+4. Can make a backup of all 2 MB of flash first. It reads the flash two times, compares
+   the reads, and saves the file. Do this the first time (see step 2 below).
+5. Erases only the sectors the image needs, writes the image, reads it back to verify it,
+   and starts the new firmware. It does not write the radio's own data at `0x080E0000`.
+
+On Windows, the bootloader needs the WinUSB driver one time (Zadig, as for `dfu-util`).
+On Linux, the browser needs permission for `0483:df11`: the page shows a udev rule.
+
+The steps below do the same with `dfu-util` or STM32CubeProgrammer.
+
 ## 1. Put the radio in DFU mode
 
 1. Switch the radio off.

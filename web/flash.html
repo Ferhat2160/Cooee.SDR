@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cooee SDR firmware update</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d12; --panel: #151922; --line: #2a3140; --fg: #d8dee9; --dim: #8a93a6; --acc: #4fa3ff; --bad: #ff6b6b; --ok: #5bd18b; --warn: #f0b85a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  section h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  section h2 .n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #222a38; border: 1px solid var(--line); align-items: center; justify-content: center; font-size: 12px; }
+  section.done h2 .n { background: var(--ok); color: #04101f; border-color: var(--ok); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .msg { color: var(--dim); margin-top: 6px; }
+  .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad); } .msg.warn { color: var(--warn); }
+  button { background: #222a38; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--acc); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--acc); color: #04101f; border-color: var(--acc); font-weight: 600; }
+  .help { color: var(--dim); font-size: 12.5px; }
+  .help ol { margin: 4px 0 0; padding-left: 20px; }
+  details summary { cursor: pointer; color: var(--dim); }
+  progress { width: 100%; height: 14px; accent-color: var(--acc); }
+  #log { background: #07090d; border: 1px solid var(--line); border-radius: 6px; padding: 8px; height: 170px; overflow: auto; font: 12px/1.4 ui-monospace, monospace; color: var(--dim); white-space: pre-wrap; margin: 0; }
+  code { background: #222a38; border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+  #nobrowser { display: none; border-color: var(--bad); }
+</style>
+</head>
+<body>
+<header><h1>Cooee SDR firmware update</h1></header>
+<main>
+  <section id="nobrowser"><b>This browser cannot do it.</b> The page needs Web Serial and WebUSB: use
+    <b>Chrome</b> or <b>Edge</b> on a desktop computer.</section>
+
+  <section id="s1">
+    <h2><span class="n">1</span>Firmware</h2>
+    <div class="row">
+      <button id="latest">Download the latest again</button>
+      <button id="pick">Use a file on this computer…</button>
+      <input id="file" type="file" accept=".bin" hidden>
+    </div>
+    <div id="fwmsg" class="msg">Getting the latest image from GitHub…</div>
+  </section>
+
+  <section id="s2">
+    <h2><span class="n">2</span>Put the radio in DFU mode</h2>
+    <div class="row">
+      <button id="serial" class="primary">Connect to the radio</button>
+      <button id="todfu" disabled>Restart it into DFU</button>
+    </div>
+    <div id="radiomsg" class="msg">When the radio runs Cooee SDR: press <b>Connect to the radio</b>, choose the
+      <b>Cooee SDR log and console</b> port, then <b>Restart it into DFU</b>. The radio has three ports: the console is
+      the first one (on Linux usually <code>ttyACM0</code>, the one ending in <code>-if00</code>; on Windows usually the lowest COM number).</div>
+    <details class="help" style="margin-top:8px"><summary>The radio runs the original firmware, or does not start</summary>
+      <ol>
+        <li>Switch the radio off.</li>
+        <li>Hold down the volume-knob button.</li>
+        <li>Connect the USB cable, then push the power button.</li>
+        <li>Release the volume knob. The screen stays dark: that is correct. Go to step 3.</li>
+      </ol>
+      If the knob does not work: switch off, fit jumpers <b>JP1 and JP3</b> (BOOT0), switch on. Remove them afterwards.
+    </details>
+  </section>
+
+  <section id="s3">
+    <h2><span class="n">3</span>Connect to the bootloader</h2>
+    <div class="row"><button id="usb" class="primary" disabled>Select the bootloader</button></div>
+    <div id="usbmsg" class="msg">Press the button and choose <b>STM32 BOOTLOADER</b> (or <b>DFU in FS Mode</b>).</div>
+    <details class="help" style="margin-top:8px"><summary>It is not in the list</summary>
+      <b>Windows:</b> the bootloader needs the WinUSB driver once. Run Zadig, choose <b>STM32 BOOTLOADER</b>
+      (<code>0483:df11</code>), select <b>WinUSB</b> and press <b>Install driver</b> (the same step <code>dfu-util</code> needs).<br>
+      <b>Linux:</b> the browser needs permission for <code>0483:df11</code>. Add the file
+      <code>/etc/udev/rules.d/50-stm32-dfu.rules</code> with the line
+      <code>SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", TAG+="uaccess"</code>,
+      run <code>sudo udevadm control --reload</code>, and connect the radio again.<br>
+      <b>Any system:</b> use a USB data cable, not a charging-only cable.
+    </details>
+  </section>
+
+  <section id="s4">
+    <h2><span class="n">4</span>Install</h2>
+    <label class="row"><input id="backup" type="checkbox"> Back up the whole flash to a file first (2 MB, read twice, about 2 minutes).
+      Do this the first time, when the radio still has the original firmware.</label>
+    <div class="row" style="margin-top:10px"><button id="go" class="primary" disabled>Install</button>
+      <span id="phase" class="help"></span></div>
+    <progress id="bar" max="1" value="0" style="margin-top:10px"></progress>
+    <div id="gomsg" class="msg">The image is written from <code>0x08000000</code>. Only the sectors it needs are erased.
+      The radio's own data at <code>0x080E0000</code> and the settings (in the FRAM) are not touched.
+      Keep the cable connected until it says <b>Done</b>.</div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script id="dfuse">
+'use strict';
+/* DfuSe: the STM32's ROM USB bootloader (ST AN3156), over a WebUSB device. The page and web/test_flash.js
+ * both run this block. Every DNLOAD is followed by GETSTATUS until the bootloader is idle again. */
+const DFU = { DETACH: 0, DNLOAD: 1, UPLOAD: 2, GETSTATUS: 3, CLRSTATUS: 4, GETSTATE: 5, ABORT: 6 };
+const ST = { IDLE: 2, DNLOAD_SYNC: 3, DNBUSY: 4, DNLOAD_IDLE: 5, MANIFEST_SYNC: 6, MANIFEST: 7, MANIFEST_WAIT_RESET: 8, UPLOAD_IDLE: 9, ERROR: 10 };
+const FLASH_BASE = 0x08000000;
+const KEEP_LO = 0x080E0000, KEEP_HI = 0x08100000;     /* bank 1 sector 7: the radio's own data, never written here */
+const IMAGE_MAX = KEEP_LO - FLASH_BASE;
+
+/* "@Internal Flash  /0x08000000/16*128Kg" -> { name, sectors: [{ addr, size }] } (ST's layout string) */
+function parseLayout(s) {
+  const m = /^@([^/]*)\/(.*)$/.exec(s || '');
+  if (!m) return null;
+  const parts = m[2].split('/');
+  const sectors = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    let addr = parseInt(parts[i], 16);
+    if (!Number.isFinite(addr)) return null;
+    for (const seg of parts[i + 1].split(',')) {
+      const g = /^\s*(\d+)\*(\d+)\s*([ KMB ])?([a-g])?/.exec(seg);
+      if (!g) return null;
+      const mul = g[3] === 'K' ? 1024 : g[3] === 'M' ? 1048576 : 1;
+      const n = +g[1], size = +g[2] * mul;
+      for (let k = 0; k < n; ++k) { sectors.push({ addr, size }); addr += size; }
+    }
+  }
+  return { name: m[1].trim(), sectors };
+}
+
+/* wTransferSize from the DFU functional descriptor (type 0x21) in a configuration descriptor */
+function parseTransferSize(cfg) {
+  for (let i = 0; i + 1 < cfg.length && cfg[i] > 0; i += cfg[i])
+    if (cfg[i + 1] === 0x21 && cfg[i] >= 7) return cfg[i + 5] | (cfg[i + 6] << 8);
+  return 0;
+}
+
+/* null when bytes look like a Cooee SDR image for 0x08000000, else why not */
+function checkImage(b) {
+  if (!b || b.length < 4096) return 'the file is too small to be a firmware image';
+  if (b.length > IMAGE_MAX) return 'the file is larger than ' + IMAGE_MAX + ' bytes: it would reach the radio\'s own data at 0x080E0000';
+  const w = (o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  const sp = w(0), pc = w(4);
+  const ram = (sp >= 0x20000000 && sp <= 0x20020000) || (sp >= 0x24000000 && sp <= 0x24080000);
+  if (!ram || !(pc & 1) || pc < FLASH_BASE || pc >= FLASH_BASE + b.length) return 'it is not an image for address 0x08000000 (vector table)';
+  const tag = [0x43, 0x6f, 0x6f, 0x65, 0x65, 0x20, 0x53, 0x44, 0x52];   /* "Cooee SDR" */
+  outer: for (let i = 0; i + tag.length <= b.length; ++i) {
+    for (let k = 0; k < tag.length; ++k) if (b[i + k] !== tag[k]) continue outer;
+    return null;
+  }
+  return 'it is not a Cooee SDR image';
+}
+
+/* DFU alternate settings in a configuration descriptor: [{ ifnum, alt, iName }] (iName: string index) */
+function parseDfuAlts(cfg) {
+  const out = [];
+  for (let i = 0; i + 8 < cfg.length && cfg[i] > 0; i += cfg[i])
+    if (cfg[i + 1] === 4 && cfg[i + 5] === 0xfe && cfg[i + 6] === 0x01) out.push({ ifnum: cfg[i + 2], alt: cfg[i + 3], iName: cfg[i + 8] });
+  return out;
+}
+
+/* the DFU interface whose alternate setting is the internal flash. names: optional { "ifnum/alt": name } for
+ * when the browser has not filled in interfaceName */
+function findDfu(dev, names) {
+  for (const c of dev.configurations || [dev.configuration])
+    for (const itf of (c && c.interfaces) || [])
+      for (const a of itf.alternates) {
+        if (a.interfaceClass !== 0xfe || a.interfaceSubclass !== 0x01) continue;
+        const name = a.interfaceName || (names && names[itf.interfaceNumber + '/' + a.alternateSetting]) || '';
+        const lay = parseLayout(name);
+        if (lay && lay.sectors.length && lay.sectors[0].addr === FLASH_BASE)
+          return { config: c.configurationValue, ifnum: itf.interfaceNumber, alt: a.alternateSetting, layout: lay };
+      }
+  return null;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function within(p, ms, what) {
+  let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(what + ': no answer from the radio')), ms); })]).finally(() => clearTimeout(t));
+}
+
+class DfuSe {
+  constructor(dev, ifnum, xfer, log) { this.dev = dev; this.ifnum = ifnum; this.xfer = xfer; this.log = log || (() => {}); }
+  setup(request, value) { return { requestType: 'class', recipient: 'interface', request, value, index: this.ifnum }; }
+  async out(request, value, data) {
+    const r = await within(this.dev.controlTransferOut(this.setup(request, value), data || new Uint8Array(0)), 10000, 'USB');
+    if (r.status !== 'ok') throw new Error('USB request ' + request + ' failed (' + r.status + ')');
+  }
+  async in(request, value, len) {
+    const r = await within(this.dev.controlTransferIn(this.setup(request, value), len), 10000, 'USB');
+    if (r.status !== 'ok') throw new Error('USB request ' + request + ' failed (' + r.status + ')');
+    return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+  }
+  async status() {
+    const d = await this.in(DFU.GETSTATUS, 0, 6);
+    if (d.length < 6) throw new Error('short DFU status');
+    return { status: d[0], poll: d[1] | (d[2] << 8) | (d[3] << 16), state: d[4] };
+  }
+  /* to dfuIDLE from wherever the bootloader is */
+  async idle() {
+    for (let i = 0; i < 4; ++i) {
+      const s = await this.status();
+      if (s.state === ST.IDLE) return;
+      if (s.state === ST.ERROR) await this.out(DFU.CLRSTATUS, 0);
+      else await this.out(DFU.ABORT, 0);
+    }
+    throw new Error('the bootloader does not go idle');
+  }
+  /* after a DNLOAD: poll until the bootloader has done it */
+  async settle(what) {
+    for (let t0 = Date.now(); ;) {
+      const s = await this.status();
+      if (s.status !== 0 || s.state === ST.ERROR) {
+        try { await this.out(DFU.CLRSTATUS, 0); } catch (e) { /* the error below is what matters */ }
+        throw new Error(what + ' failed (DFU status ' + s.status + ')');
+      }
+      if (s.state === ST.DNLOAD_IDLE || s.state === ST.IDLE) return;
+      if (Date.now() - t0 > 20000) throw new Error(what + ': the bootloader stays busy');
+      await sleep(Math.max(s.poll, 1));
+    }
+  }
+  async command(byte, addr, what) {
+    const c = new Uint8Array(5); c[0] = byte; c[1] = addr & 255; c[2] = (addr >>> 8) & 255; c[3] = (addr >>> 16) & 255; c[4] = (addr >>> 24) & 255;
+    await this.out(DFU.DNLOAD, 0, c);
+    await this.settle(what);
+  }
+  setAddress(a) { return this.command(0x21, a, 'set address 0x' + a.toString(16)); }
+  erase(a) { return this.command(0x41, a, 'erase at 0x' + a.toString(16)); }
+
+  /* erase the sectors [addr, addr+len) touches, then write and pad the last chunk to 32 bytes (a flash word) */
+  async write(layout, addr, bytes, progress) {
+    const end = addr + bytes.length;
+    if (addr < KEEP_HI && end > KEEP_LO) throw new Error('refusing to write the radio\'s own data at 0x080E0000');
+    const secs = layout.sectors.filter((s) => s.addr < end && s.addr + s.size > addr);
+    if (!secs.length || secs[0].addr > addr || secs[secs.length - 1].addr + secs[secs.length - 1].size < end) throw new Error('the image does not fit the flash layout');
+    const ERASE_W = 24;                                   /* a sector erase takes about as long as 24 chunk writes */
+    const total = secs.length * ERASE_W + Math.ceil(bytes.length / this.xfer);
+    let done = 0;
+    await this.idle();
+    for (const s of secs) {
+      progress && progress('Erasing 0x' + s.addr.toString(16), done / total);
+      await this.erase(s.addr); done += ERASE_W;
+    }
+    /* the address is set once per 64 KB; within it block n lands at pointer + (n - 2) * transfer size */
+    const run = Math.max(1, Math.floor(65536 / this.xfer));
+    for (let o = 0, k = 0; o < bytes.length; o += this.xfer, ++k) {
+      let chunk = bytes.subarray(o, Math.min(o + this.xfer, bytes.length));
+      if (chunk.length % 32) { const p = new Uint8Array(chunk.length + 32 - chunk.length % 32).fill(0xff); p.set(chunk); chunk = p; }
+      if (k % run === 0) await this.setAddress(addr + o);
+      await this.out(DFU.DNLOAD, 2 + k % run, chunk);
+      await this.settle('write at 0x' + (addr + o).toString(16));
+      done++;
+      if (k % 8 === 0) progress && progress('Writing', done / total);
+    }
+  }
+
+  async read(addr, len, progress) {
+    const out = new Uint8Array(len);
+    await this.idle();
+    await this.setAddress(addr);
+    await this.out(DFU.ABORT, 0);
+    for (let o = 0, blk = 2; o < len; o += this.xfer, ++blk) {
+      const n = Math.min(this.xfer, len - o);
+      const d = await this.in(DFU.UPLOAD, blk, this.xfer);
+      if (d.length < n) throw new Error('short read at 0x' + (addr + o).toString(16));
+      out.set(d.subarray(0, n), o);
+      if ((blk & 15) === 0) progress && progress(o / len);
+    }
+    await this.out(DFU.ABORT, 0);
+    return out;
+  }
+
+  /* start the program at addr: the bootloader resets the chip, so the last answers may never come */
+  async leave(addr) {
+    await this.idle();
+    await this.setAddress(addr);
+    await this.out(DFU.DNLOAD, 2, new Uint8Array(0));
+    for (let i = 0; i < 5; ++i) {                        /* GETSTATUS starts it; the reset ends the answers */
+      try { const s = await within(this.status(), 3000, 'leave'); await sleep(Math.max(s.poll, 50)); }
+      catch (e) { return; }
+    }
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { DfuSe, DFU, ST, parseLayout, parseTransferSize, parseDfuAlts, checkImage, findDfu, FLASH_BASE, KEEP_LO, KEEP_HI, IMAGE_MAX };
+</script>
+
+<script>
+'use strict';
+const RAW = 'https://raw.githubusercontent.com/VK3TR/Cooee.SDR/main/firmware/';
+const $ = (id) => document.getElementById(id);
+const S = { fw: null, fwName: '', port: null, dev: null, dfu: null, busy: false };
+
+function log(t) { const l = $('log'); l.textContent += new Date().toLocaleTimeString() + '  ' + t + '\n'; l.scrollTop = l.scrollHeight; }
+function msg(id, html, cls) { const e = $(id); e.innerHTML = html; e.className = 'msg' + (cls ? ' ' + cls : ''); }
+function done(sec, on) { $(sec).classList.toggle('done', !!on); }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function sha256(b) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', b)); return [...h].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+function refresh() {
+  $('usb').disabled = S.busy || !navigator.usb;
+  $('go').disabled = S.busy || !S.fw || !S.dfu;
+  $('todfu').disabled = S.busy || !S.port;
+  $('serial').disabled = S.busy;
+  $('latest').disabled = $('pick').disabled = S.busy;
+}
+
+/* ---- 1. firmware ---- */
+function useImage(bytes, name, how) {
+  const why = checkImage(bytes);
+  if (why) { S.fw = null; msg('fwmsg', esc(name) + ': ' + esc(why) + '.', 'bad'); log(name + ': ' + why); done('s1', false); refresh(); return; }
+  S.fw = bytes; S.fwName = name;
+  msg('fwmsg', '<b>' + esc(name) + '</b>, ' + bytes.length.toLocaleString() + ' bytes. ' + how, how.startsWith('SHA') ? 'ok' : 'warn');
+  log('image ' + name + ', ' + bytes.length + ' bytes');
+  done('s1', true); refresh();
+}
+async function getLatest() {
+  msg('fwmsg', 'Getting the latest image from GitHub…');
+  try {
+    const sums = await (await fetch(RAW + 'SHA256SUMS', { cache: 'no-store' })).text();
+    const m = /^([0-9a-f]{64})\s+\*?(cooee-sdr-[\w.-]+\.bin)\s*$/m.exec(sums);
+    if (!m) throw new Error('no .bin in SHA256SUMS');
+    const r = await fetch(RAW + m[2], { cache: 'no-store' });
+    if (!r.ok) throw new Error(m[2] + ': HTTP ' + r.status);
+    const b = new Uint8Array(await r.arrayBuffer());
+    const h = await sha256(b);
+    if (h !== m[1]) throw new Error(m[2] + ': the SHA-256 does not match SHA256SUMS');
+    useImage(b, m[2], 'SHA-256 matches the published SHA256SUMS.');
+  } catch (e) {
+    S.fw = null; done('s1', false); refresh();
+    msg('fwmsg', 'Could not get the latest image (' + esc(e.message) + '). Check the internet connection, or use a file on this computer.', 'bad');
+    log('download: ' + e.message);
+  }
+}
+$('latest').onclick = getLatest;
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if (!f) return;
+  const b = new Uint8Array(await f.arrayBuffer());
+  useImage(b, f.name, 'From this computer: SHA-256 ' + (await sha256(b)).slice(0, 16) + '… (compare it with SHA256SUMS).');
+  $('file').value = '';
+};
+
+/* ---- 2. the running firmware's console ---- */
+async function talk(port, line, want, ms) {
+  const w = port.writable.getWriter();
+  await w.write(new TextEncoder().encode(line)); w.releaseLock();
+  const r = port.readable.getReader(); let text = '';
+  const timer = setTimeout(() => r.cancel().catch(() => {}), ms);
+  try {
+    for (;;) {
+      const { value, done: end } = await r.read();
+      if (end) break;
+      text += new TextDecoder().decode(value);
+      if (want.test(text)) break;
+    }
+  } catch (e) { /* cancelled by the timer */ }
+  clearTimeout(timer); r.releaseLock();
+  return text;
+}
+async function closePort() { if (S.port) { try { await S.port.close(); } catch (e) { } S.port = null; } }
+$('serial').onclick = async () => {
+  let p;
+  try { p = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x1209, usbProductId: 0x0001 }] }); }
+  catch (e) { return; }                                    /* the chooser was closed */
+  await closePort();
+  try { await p.open({ baudRate: 115200 }); }
+  catch (e) { msg('radiomsg', 'Could not open that port (' + esc(e.message) + '). Is another program using it?', 'bad'); return; }
+  try { await p.setSignals({ dataTerminalReady: true }); } catch (e) { /* some platforms set DTR on open */ }
+  await sleep(500);                                        /* the radio drops what comes in the first 250 ms after the port opens */
+  let t = '', m = null;
+  for (let i = 0; i < 2 && !m; ++i) { t = await talk(p, '\rver\r', /Cooee SDR (\S+), built/, 1500); m = /Cooee SDR (\S+), built/.exec(t); }
+  if (!m) {
+    try { await p.close(); } catch (e) { }
+    msg('radiomsg', 'That port did not answer. Press <b>Connect to the radio</b> again and choose <b>Cooee SDR log and console</b>.', 'bad');
+    log('no answer to ver'); return;
+  }
+  S.port = p;
+  const fwRev = (/cooee-sdr-([\w.-]+)\.bin/.exec(S.fwName) || [])[1];
+  msg('radiomsg', 'The radio runs Cooee SDR <b>' + esc(m[1]) + '</b>.' + (fwRev && fwRev === m[1] ? ' That is already the image above.' : '') + ' Press <b>Restart it into DFU</b>.', 'ok');
+  log('radio: Cooee SDR ' + m[1]);
+  refresh();
+};
+$('todfu').onclick = async () => {
+  if (!S.port) return;
+  log('dfu');
+  await talk(S.port, 'dfu\r', /DFU bootloader/, 1000);
+  await closePort();
+  msg('radiomsg', 'The radio is restarting into DFU (its screen goes dark). Go to step 3.', 'ok');
+  done('s2', true); refresh();
+};
+
+/* ---- 3. the bootloader ---- */
+async function openDfu(dev) {
+  if (S.dev === dev && S.dfu) return;
+  const std = (value, index, len) => dev.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value, index }, len)
+    .then((r) => new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+  try {
+    if (!dev.opened) await dev.open();
+    if (!dev.configuration) await dev.selectConfiguration(1);
+    /* the configuration descriptor: the transfer size, and the alternate names if the browser has none */
+    let cfg = new Uint8Array(0);
+    try { const head = await std(0x0200, 0, 9); cfg = await std(0x0200, 0, head[2] | (head[3] << 8)); }
+    catch (e) { log('configuration descriptor: ' + e.message); }
+    const names = {};
+    for (const a of parseDfuAlts(cfg)) {
+      if (!a.iName) continue;
+      try { const d = await std(0x0300 | a.iName, 0x0409, 255); names[a.ifnum + '/' + a.alt] = String.fromCharCode(...new Uint16Array(d.slice(2, d[0] & ~1).buffer)); }
+      catch (e) { log('string ' + a.iName + ': ' + e.message); }
+    }
+    const f = findDfu(dev, names);
+    if (!f) {
+      const seen = [];
+      for (const itf of dev.configuration.interfaces) for (const a of itf.alternates) seen.push(itf.interfaceNumber + '/' + a.alternateSetting + ' ' + (a.interfaceName || names[itf.interfaceNumber + '/' + a.alternateSetting] || '(no name)'));
+      log('interfaces: ' + seen.join('; '));
+      msg('usbmsg', 'That device has no internal-flash DFU interface (see the log).', 'bad');
+      try { await dev.close(); } catch (e) { }
+      return;
+    }
+    if (dev.configuration.configurationValue !== f.config) await dev.selectConfiguration(f.config);
+    await dev.claimInterface(f.ifnum);
+    await dev.selectAlternateInterface(f.ifnum, f.alt);
+    const xfer = parseTransferSize(cfg) || 1024;
+    S.dev = dev; S.dfu = new DfuSe(dev, f.ifnum, xfer, log); S.layout = f.layout;
+    await S.dfu.idle();
+    const kb = f.layout.sectors.reduce((a, s) => a + s.size, 0) / 1024;
+    msg('usbmsg', 'Connected: <b>' + esc(f.layout.name) + '</b>, ' + kb + ' KB in ' + f.layout.sectors.length + ' sectors, ' + xfer + '-byte transfers.', 'ok');
+    log('bootloader: ' + f.layout.name + ', ' + f.layout.sectors.length + ' sectors, transfer ' + xfer);
+    done('s2', true); done('s3', true);
+  } catch (e) {
+    S.dev = S.dfu = null;
+    msg('usbmsg', 'Could not open the bootloader (' + esc(e.message) + '). See “It is not in the list” below.', 'bad');
+    log('open: ' + e.message);
+  }
+  refresh();
+}
+$('usb').onclick = async () => {
+  let d;
+  try { d = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0483, productId: 0xdf11 }] }); }
+  catch (e) { return; }
+  await openDfu(d);
+};
+if (navigator.usb) {
+  navigator.usb.addEventListener('connect', (e) => { if (e.device.vendorId === 0x0483 && e.device.productId === 0xdf11 && !S.busy) openDfu(e.device); });
+  navigator.usb.addEventListener('disconnect', (e) => {
+    if (e.device !== S.dev) return;
+    S.dev = S.dfu = null; done('s3', false);
+    if (!S.busy) msg('usbmsg', 'The bootloader has gone (the radio restarted or was unplugged).');
+    refresh();
+  });
+}
+
+/* ---- 4. install ---- */
+function save(bytes, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const phase = (t, f) => { $('phase').textContent = t; if (f !== undefined) $('bar').value = f; };
+$('go').onclick = async () => {
+  if (!S.fw || !S.dfu) return;
+  S.busy = true; refresh();
+  const d = S.dfu, img = S.fw;
+  try {
+    if ($('backup').checked) {
+      const total = S.layout.sectors.reduce((a, s) => a + s.size, 0);
+      log('backup: reading ' + total + ' bytes, first time');
+      const a = await d.read(0x08000000, total, (f) => phase('Backup: first read', f / 2));
+      log('backup: second time');
+      const b = await d.read(0x08000000, total, (f) => phase('Backup: second read', 0.5 + f / 2));
+      for (let i = 0; i < total; ++i) if (a[i] !== b[i]) throw new Error('the two backup reads differ at 0x' + (0x08000000 + i).toString(16) + ': nothing was written');
+      const h = await sha256(a);
+      const name = 'malahit-flash-backup-' + new Date().toISOString().slice(0, 10) + '.bin';
+      save(a, name);
+      log('backup saved as ' + name + ', SHA-256 ' + h);
+      msg('gomsg', 'Backup saved as <b>' + name + '</b> (SHA-256 <code>' + h.slice(0, 16) + '…</code>). Keep it safe and do not share it.', 'ok');
+      $('backup').checked = false;
+    }
+    log('writing ' + S.fwName);
+    await d.write(S.layout, 0x08000000, img, (t, f) => phase(t, f * 0.8));
+    log('verifying');
+    const back = await d.read(0x08000000, img.length, (f) => phase('Verifying', 0.8 + f * 0.19));
+    for (let i = 0; i < img.length; ++i) if (back[i] !== img[i]) throw new Error('verify failed at 0x' + (0x08000000 + i).toString(16) + ': install again');
+    log('verified; starting the new firmware');
+    phase('Starting', 1);
+    await d.leave(0x08000000);
+    msg('gomsg', '<b>Done.</b> ' + esc(S.fwName) + ' is installed and verified. The radio is starting it now.', 'ok');
+    done('s4', true);
+  } catch (e) {
+    msg('gomsg', esc(e.message) + '. The ROM bootloader cannot be damaged: put the radio in DFU mode and try again.', 'bad');
+    log('error: ' + e.message); phase('Stopped');
+  }
+  S.busy = false; refresh();
+};
+
+if (!('serial' in navigator) || !navigator.usb) { $('nobrowser').style.display = 'block'; }
+if (navigator.usb) navigator.usb.getDevices().then((l) => { const d = l.find((x) => x.vendorId === 0x0483 && x.productId === 0xdf11); if (d) openDfu(d); });
+refresh();
+getLatest();
+</script>
+</body>
+</html>

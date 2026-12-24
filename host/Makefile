@@ -215,6 +215,7 @@ test: test_cnr test_rf_agc test_band_plan test_battery test_geo test_qrcode test
 	./test_ui
 	./test_mirror
 	node ../web/test_proto.js mirror_stream.bin mirror_expect.rgb565
+	node ../web/test_flash.js
 	./test_settings
 	./test_console
 	./test_input
