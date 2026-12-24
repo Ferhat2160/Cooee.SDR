@@ -332,7 +332,12 @@ CooeeHF's firmware, 3-6 messages a slot, no I/Q blocks missing.
   decoder tile reads `M17 *` while a transmission is in. Not yet heard on air.
 - **ISM:** choosing it tunes 433.920 MHz AM (a VHF/UHF antenna). OOK only: one line per
   decoded transmission, e.g. `Nexus-TH id 229 ch1 16.5 C 14 %`, `EV1527 id A5C3E key 8`;
-  other pulse trains `OOK 27p mark 469-531 us gap 969-2000 us PPM 26b:E580A680`. MENU >
+  other pulse trains `OOK 469-531/969-2000 PPM 26b:E580A680` (pulse/gap widths in us, 10th-90th
+  percentile; modulation; bit count and bits; `OOK 27p ... PCM?` with the pulse count when no
+  bits can be read). On the
+  screen each line starts with the UTC time (HHMM), and a sensor (model, id, channel) or a
+  remote's key keeps one line: its new reading replaces the old one and moves to the bottom;
+  analysed trains always add a line. The log has every line, without the time. MENU >
   Decoders > ISM channel: ±10 kHz (the 32 kHz I/Q), ±20 kHz (default) or ±40 kHz (the
   160 kHz I/Q, MESH's tap; cheap sensors are often tens of kHz off). The decoder tile reads
   `ISM *` while a pulse train is in. Bench 2026-12-24: a Nexus-TH sensor decoded on ±40 kHz

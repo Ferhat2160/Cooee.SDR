@@ -88,6 +88,9 @@ void ui_splash_show(void);                              /* "Cooee SDR / by VK3TR
 void ui_splash_end(void);
 void ui_spectrum_updated(void);                         /* new spectrum row pushed */
 void ui_decode_line(const char *line);
+/* the same, but first removes a line that contains key (one line per sender, the latest last) */
+void ui_decode_line_replace(const char *key, const char *line);
+const char *ui_decode_at(int i);                       /* decoder line i (0 = oldest), NULL past the last */
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);
 /* the spot store (17 KB of heap) for WSPR, FT8 and FT4: on when one of them starts, off

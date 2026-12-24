@@ -39,6 +39,11 @@ void ism_rx_set_bandwidth(ism_rx_t *rx, float hz);                    /* wide pa
 bool ism_rx_busy(const ism_rx_t *rx);                              /* a pulse train is in progress */
 void ism_rx_get_stats(const ism_rx_t *rx, ism_stats_t *st);
 
+/* The sender in a decoded line: model, id, and the channel or the remote's key, with the space after
+ * it ("Nexus-TH id 229 ch1 ", "WH2 id 123 ", "EV1527 id A5C3E key 8 "), for showing one line per
+ * sender. Returns its length, or 0 (an analysed pulse train has no sender, or key[] is too small). */
+size_t ism_line_key(const char *line, char *key, size_t n);
+
 /* the CRC-8 of the Fine Offset / Nexus families (MSB first), exposed for the tests */
 uint8_t ism_crc8(const uint8_t *m, unsigned n, uint8_t poly, uint8_t init);
 

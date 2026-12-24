@@ -1974,6 +1974,17 @@ void ui_decode_line(const char *line)
     snprintf(s_dec[s_ndec++], sizeof s_dec[0], "%s", line);
     s_dec_dirty = true;
 }
+const char *ui_decode_at(int i) { return i >= 0 && i < s_ndec ? s_dec[i] : NULL; }
+void ui_decode_line_replace(const char *key, const char *line)
+{
+    for (int i = 0; i < s_ndec; ++i)
+        if (strstr(s_dec[i], key)) {                     /* the sender's last line goes; the new one comes last */
+            memmove(s_dec[i], s_dec[i + 1], sizeof s_dec[0] * (size_t)(s_ndec - 1 - i));
+            s_ndec--;
+            break;
+        }
+    ui_decode_line(line);
+}
 void ui_decode_text(const char *t)
 {
     const size_t W = DEC_W;                              /* characters per decode line */

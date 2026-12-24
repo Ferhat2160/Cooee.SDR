@@ -198,7 +198,8 @@ int main(void)
         seq_t s = { 0 };
         for (int r = 0; r < 4; ++r) ppm_row(&s, b, 32, 400, 800, 1600, 9000);
         s_nl = 0; ism_rx_reset(rx); render(rx, &s, 0, 5000, 150, 1.0);
-        CHECK(has("OOK") && has("PPM") && has("DEADBEEF"), "unknown PPM analysed"); dump();
+        CHECK(has("OOK 406-406/813-1594 PPM 32b:DEADBEEF"), "unknown PPM analysed, short form"); dump();
+        for (int i = 0; i < s_nl; ++i) CHECK(strlen(s_lines[i]) + 5 <= 53, "fits a screen line with the time: '%s'", s_lines[i]);
     }
 
     /* noise only, and a strong unmodulated carrier: no output */
@@ -220,6 +221,22 @@ int main(void)
         for (int r = 0; r < 30; ++r) { s_nl = 0; ism_rx_reset(rx); render160(rx, &s, 0, 0, r % 2 ? 400 : 60); CHECK(s_nl == 0, "wide noise only %d", r); if (s_nl) dump(); }
     }
 
+    /* the sender key: one line per sensor or remote key on the screen */
+    {
+        static const char *const L[][2] = {
+            { "Nexus-TH id 229 ch1 16.9 C 14 %", "Nexus-TH id 229 ch1 " },
+            { "Prologue id 16 ch3 -4.2 C BAT LOW", "Prologue id 16 ch3 " },
+            { "Acurite-609 id 75 21.5 C 47 %", "Acurite-609 id 75 " },
+            { "Oregon THGR122N/228N id 188 ch1 22.6 C 41 %", "Oregon THGR122N/228N id 188 ch1 " },
+            { "WH2 id 123 19.4 C 53 %", "WH2 id 123 " },
+            { "EV1527 id A5C3E key 8 (4 frames)", "EV1527 id A5C3E key 8 " },
+        };
+        char k[48];
+        for (unsigned i = 0; i < sizeof L / sizeof L[0]; ++i)
+            CHECK(ism_line_key(L[i][0], k, sizeof k) && !strcmp(k, L[i][1]), "key of '%s': '%s'", L[i][0], k);
+        CHECK(ism_line_key("OOK 27p mark 469-531 us gap 969-2000 us PPM 26b:E580A680", k, sizeof k) == 0, "an analysed train has no key");
+        CHECK(ism_line_key("Nexus-TH id 229 ch1 16.9 C 14 %", k, 10) == 0, "key too long for the buffer: 0");
+    }
     ism_rx_destroy(rx);
     printf(g_fail ? "ism: FAILED (%d)\n" : "ism: OK\n", g_fail);
     return g_fail != 0;

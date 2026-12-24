@@ -597,6 +597,18 @@ int main(void)
         /* version 2 (25 modules) at 6 px; the symbol at (76, 125), the quiet zone from (52, 101) */
         const int QX = 76, QY = 125;
         S.decoder = DEC_SONDE; S.sonde_type = SONDE_RS41;
+        /* one line per sender (ISM): its last line goes, the new one comes last; others stay */
+        ui_clear_decodes();
+        ui_decode_line_replace("Nexus-TH id 229 ch1 ", "2345 Nexus-TH id 229 ch1 16.5 C 14 %");
+        ui_decode_line("2345 OOK 27p mark 469-531 us gap 969-2000 us PPM 26b:E580A680");
+        ui_decode_line_replace("WH2 id 123 ", "2346 WH2 id 123 19.4 C 53 %");
+        ui_decode_line_replace("Nexus-TH id 22 ch1 ", "2346 Nexus-TH id 22 ch1 10.0 C 50 %");   /* a different sensor */
+        CHECK(ui_decode_at(0) && strstr(ui_decode_at(0), "OOK") && ui_decode_at(2) && strstr(ui_decode_at(2), "id 22 ch1") && !ui_decode_at(3),
+              "a new sensor scrolls the oldest line off (%s)", ui_decode_at(0) ? ui_decode_at(0) : "-");
+        ui_decode_line_replace("WH2 id 123 ", "2347 WH2 id 123 19.6 C 52 %");
+        CHECK(!strncmp(ui_decode_at(0), "2345 OOK", 8) &&
+              !strcmp(ui_decode_at(1), "2346 Nexus-TH id 22 ch1 10.0 C 50 %") && !strcmp(ui_decode_at(2), "2347 WH2 id 123 19.6 C 52 %") && !ui_decode_at(3),
+              "the sensor's line replaced and moved last (%s | %s | %s)", ui_decode_at(0), ui_decode_at(1), ui_decode_at(2));
         ui_clear_decodes();
         ui_decode_line("RS41 S1234567 #4321");
         ui_decode_line("-37.81234 144.96321 12345m +5.1m/s");

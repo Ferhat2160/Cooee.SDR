@@ -63,6 +63,23 @@ void ism_rx_reset(ism_rx_t *rx)
 bool ism_rx_busy(const ism_rx_t *rx) { return rx->open; }
 void ism_rx_get_stats(const ism_rx_t *rx, ism_stats_t *st) { *st = rx->st; st->noise = rx->lo; st->peak = rx->peak; }
 
+size_t ism_line_key(const char *line, char *key, size_t n)
+{
+    const char *p = strstr(line, " id ");
+    if (!p) return 0;
+    p += 4;
+    while (*p && *p != ' ') ++p;                        /* the id */
+    if (p[0] == ' ' && (strncmp(p + 1, "ch", 2) == 0 || strncmp(p + 1, "key ", 4) == 0)) {
+        p += 1;
+        if (*p == 'k') p += 4;
+        while (*p && *p != ' ') ++p;                    /* chN, or key K */
+    }
+    size_t k = (size_t)(p - line) + 1;
+    if (k >= n) return 0;
+    memcpy(key, line, k - 1); key[k - 1] = ' '; key[k] = 0;
+    return k;
+}
+
 /* ---------------------------------------------------------------- decoders */
 typedef struct { int a, b; } row_t;                               /* pulses a .. b-1 */
 
@@ -314,7 +331,7 @@ static bool dec_oregon(const train_t *tr, char *out, size_t on)
 
 static int cmpu(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
 
-/* an unknown train: pulses, widths, modulation guess, the first bits */
+/* an unknown train: widths, modulation guess, the first bits ("OOK 250-500/219-500 PWM 69b:00000EC84C46882150") */
 static bool analyse(const train_t *tr, uint32_t *ms, uint32_t *ss, char *out, size_t on)
 {
     int nm = 0, ns = 0, ok = 0;
@@ -343,7 +360,11 @@ static bool analyse(const train_t *tr, uint32_t *ms, uint32_t *ss, char *out, si
         o += (size_t)snprintf(bits + o, sizeof bits - o, " %db:", nb);
         for (int i = 0; i < (nb + 7) / 8 && i < 16 && o + 3 < sizeof bits; ++i) o += (size_t)snprintf(bits + o, sizeof bits - o, "%02X", b[i]);
     }
-    snprintf(out, on, "OOK %dp mark %lu-%lu us gap %lu-%lu us %s%s", tr->n, (unsigned long)m10, (unsigned long)m90,
+    /* short enough for a screen line with the time in front: the pulse and gap widths (us, 10th to
+     * 90th percentile), the modulation, and the bits; the pulse count only when there are no bits */
+    char np[12] = "";
+    if (!bits[0]) snprintf(np, sizeof np, "%dp ", tr->n);
+    snprintf(out, on, "OOK %s%lu-%lu/%lu-%lu %s%s", np, (unsigned long)m10, (unsigned long)m90,
              (unsigned long)s10, (unsigned long)s90, mod, bits);
     return true;
 }

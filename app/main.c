@@ -1282,7 +1282,12 @@ static bool m17_start(void)
 static void on_ism(const char *line, void *u)
 {
     (void)u;
-    ui_decode_line(line);
+    int64_t t = utc_now_ms() % 86400000;
+    if (t < 0) t += 86400000;
+    char b[80], key[48];
+    snprintf(b, sizeof b, "%02d%02d %s", (int)(t / 3600000), (int)(t / 60000 % 60), line);
+    if (ism_line_key(line, key, sizeof key)) ui_decode_line_replace(key, b);   /* one line per sensor or remote key */
+    else ui_decode_line(b);
     rtt_printf("ISM %s\n", line);
 }
 
