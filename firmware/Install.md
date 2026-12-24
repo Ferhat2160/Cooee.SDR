@@ -49,10 +49,11 @@ udev rule for `0483:df11`.
 
 ## Install from the browser (no tools to install)
 
-`web/flash.html` in the repository installs the latest image from Chrome or Edge on a
-desktop computer (Windows, Linux, macOS or ChromeOS). It uses Web Serial and WebUSB, which
-Firefox and Safari do not have. It is one self-contained file: double-click it, drag it
-onto the browser, or use Ctrl+O. Serving it from `localhost` or over HTTPS also works.
+Open **https://vk3tr.github.io/Cooee.SDR/flash.html** in Chrome or Edge on a desktop
+computer (Windows, Linux, macOS or ChromeOS). It installs the latest image. It uses Web
+Serial and WebUSB, which Firefox and Safari do not have. The same page is `web/flash.html`
+in the repository: to use it offline, double-click it, drag it onto the browser, or use
+Ctrl+O. (Offline, it cannot download the image: choose a `.bin` file on your computer.)
 
 The page:
 

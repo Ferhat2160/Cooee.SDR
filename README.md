@@ -149,7 +149,8 @@ Bureau of Meteorology's current schedule.
   where you can also operate the radio. See [Screen on a PC](#screen-on-a-pc) below.
 - **Firmware update:** `make dfu` puts the running radio into the ROM DFU bootloader,
   and `make flash-dfu` writes the new firmware. No buttons needed. Without a toolchain or
-  `dfu-util`, `web/flash.html` does the same in Chrome or Edge (see `firmware/Install.md`).
+  `dfu-util`, the browser page https://vk3tr.github.io/Cooee.SDR/flash.html does the same
+  in Chrome or Edge (see `firmware/Install.md`).
 
 ### Screen on a PC
 The radio sends a live copy of its screen over USB to `web/index.html`, a single-file page that runs
@@ -158,9 +159,9 @@ have it). Nothing needs to be installed. The radio's own screen keeps working as
 and the mirror costs nothing while no page is connected.
 
 1. Connect the radio with USB.
-2. Open `web/index.html` in Chrome or Edge: double-click it, drag it onto the browser, or
-   use Ctrl+O. It is one self-contained file, so you can copy it anywhere; no server is
-   needed. (Serving it from `localhost` or over HTTPS also works.)
+2. Open https://vk3tr.github.io/Cooee.SDR/ in Chrome or Edge. To use it offline, open
+   `web/index.html` instead: double-click it, drag it onto the browser, or use Ctrl+O. It
+   is one self-contained file, so you can copy it anywhere; no server is needed.
 3. Press **Connect** and choose the radio's **screen** port. The radio has three ports
    with the same name: on Linux the screen port is the one ending in `-if04`
    (`/dev/serial/by-id/usb-Cooee_SDR_<serial>-if04`, usually `ttyACM2`). On Windows it is
