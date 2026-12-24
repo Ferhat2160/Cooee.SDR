@@ -114,7 +114,8 @@ empty text area at the bottom.
 | RTT says `touch controller: NOT FOUND` | Report the line; stock accepts only chip IDs 0x36/0x64. |
 | `touch x,y` shows wrong axes | Report touches at the top-left and bottom-right corners. |
 
-Tap the decoder text area to clear it.
+Tap the decoder text area to enlarge it (the waterfall keeps the top 20 %, the text gets 12
+lines); tap it again for the normal layout. Hold it 0.8 s to clear it.
 
 ## 4. Controls (new UI, 2026-12-22)
 Screen layout: navigation rail on the left (BAND / MODE / FILTER / DSP / DECODE / MENU),
@@ -143,7 +144,9 @@ spectrum, frequency scale, waterfall and the decoder lines (when a decoder is on
 | Spectrum / waterfall tap | Tune to that spot, rounded to the nearest kHz |
 | Spectrum / waterfall hold 2 s | Zoom 1× / 2× / 4× |
 | Battery tap | Its voltage for 2 s |
-| Decoder text tap | Clear it |
+| Decoder text tap | Enlarge it: waterfall on the top 20 % (no spectrum, no scale), 12 lines of text; a tap on the text puts the normal layout back (2026-12-24) |
+| Decoder text hold 0.8 s | Clear it |
+| AUDIO / RF (info strip, right) | The scope shows the receiver's audio (0-3 kHz, as FT8/FT4/WSPR) or the RF; names the view a tap shows. Choosing a decoder goes back to its own (audio for FT8/FT4/WSPR, RF for the rest) |
 | FILTER | Passband on an axis (low edge teal, high amber); knobs move the edges 50 Hz a detent (500 in WFM), a tap on the axis moves the nearer edge, presets per mode |
 | MENU > System > Set clock | Set UTC by hand: arrows above/below hours, minutes, seconds (or the volume knob on the selected field, the tuning knob moves between fields), Set / Back |
 | MENU > Decoders > My locator | Set the home Maidenhead locator (as `qth`): arrows above/below six characters, A-R A-R 0-9 0-9 a-x a-x, each wrapping (or the volume knob on the selected field); the subsquare's centre shows below. Set / Back. Set keeps an 8-character `qth` whose first six match |

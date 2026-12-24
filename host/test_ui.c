@@ -104,6 +104,34 @@ int main(void)
     ui_spectrum_updated(); ui_draw();
     ppm("main");
 
+    /* the decoder text: a tap enlarges it (waterfall on the top 20 %, 12 lines), another tap
+     * anywhere on it puts the normal layout back; held, it clears */
+    {
+        tapxy(200, 300);
+        CHECK(ui_decoder_enlarged(), "a tap on the decoder text enlarges it");
+        for (int i = 0; i < 9; ++i) { char l[48]; snprintf(l, sizeof l, "0415%02d  -%d +0.1 %4d ~ CQ DX%d", 15 + i, i, 1000 + 100 * i, i); ui_decode_line(l); }
+        ui_spectrum_updated(); ui_draw(); ppm("dec_big");
+        CHECK(fb[64 + 16 + 20][200][0] + fb[64 + 16 + 20][200][1] + fb[64 + 16 + 20][200][2] > 0, "waterfall at the top");
+        tapxy(200, 140);                                  /* the text starts at y 128 now */
+        CHECK(!ui_decoder_enlarged(), "a tap on the enlarged text puts the normal layout back");
+        tapxy(200, 100);                                  /* the spectrum: tunes, does not enlarge */
+        CHECK(!ui_decoder_enlarged(), "a tap on the spectrum does not enlarge the text");
+        holdxy(200, 300);
+        CHECK(!ui_decode_at(0), "the decoder text held: cleared");
+        S.decoder = DEC_OFF; tapxy(200, 300);
+        CHECK(!ui_decoder_enlarged(), "no decoder: nothing to enlarge");
+        /* AUDIO / RF at the right of the info strip (no MAP / AZIMUTH without a map decoder) */
+        ui_full_redraw(); ui_draw();
+        tapxy(410, 72);
+        CHECK(S.scope_flip == 1, "AUDIO / RF: a tap switches the scope");
+        ui_draw(); tapxy(410, 72);
+        CHECK(S.scope_flip == 0, "AUDIO / RF: a second tap switches back");
+        S.freq_hz = 7107300; S.decoder = DEC_FT8;
+        ui_decode_line("041500 -12 +0.1 1234 ~ CQ VK3TR QF22");
+        ui_decode_line("041500  -3 -0.2  987 ~ JA1XYZ K1ABC FN42");
+        ui_full_redraw(); ui_draw();
+    }
+
     /* screen positions (ui/ui.c) */
     #define NAV(i)      tapxy(24, (i) * 320 / 6 + 26)            /* 0 BAND 1 MODE 2 FILTER 3 DSP 4 DECODE 5 MENU */
     #define NAVHOLD(i)  holdxy(24, (i) * 320 / 6 + 26)
@@ -603,12 +631,16 @@ int main(void)
         ui_decode_line("2345 OOK 27p mark 469-531 us gap 969-2000 us PPM 26b:E580A680");
         ui_decode_line_replace("WH2 id 123 ", "2346 WH2 id 123 19.4 C 53 %");
         ui_decode_line_replace("Nexus-TH id 22 ch1 ", "2346 Nexus-TH id 22 ch1 10.0 C 50 %");   /* a different sensor */
-        CHECK(ui_decode_at(0) && strstr(ui_decode_at(0), "OOK") && ui_decode_at(2) && strstr(ui_decode_at(2), "id 22 ch1") && !ui_decode_at(3),
-              "a new sensor scrolls the oldest line off (%s)", ui_decode_at(0) ? ui_decode_at(0) : "-");
+        CHECK(ui_decode_at(3) && strstr(ui_decode_at(3), "id 22 ch1") && !ui_decode_at(4), "a new sensor adds a line");
         ui_decode_line_replace("WH2 id 123 ", "2347 WH2 id 123 19.6 C 52 %");
-        CHECK(!strncmp(ui_decode_at(0), "2345 OOK", 8) &&
-              !strcmp(ui_decode_at(1), "2346 Nexus-TH id 22 ch1 10.0 C 50 %") && !strcmp(ui_decode_at(2), "2347 WH2 id 123 19.6 C 52 %") && !ui_decode_at(3),
-              "the sensor's line replaced and moved last (%s | %s | %s)", ui_decode_at(0), ui_decode_at(1), ui_decode_at(2));
+        CHECK(!strncmp(ui_decode_at(0), "2345 Nexus-TH id 229", 20) && !strncmp(ui_decode_at(1), "2345 OOK", 8) &&
+              !strcmp(ui_decode_at(2), "2346 Nexus-TH id 22 ch1 10.0 C 50 %") && !strcmp(ui_decode_at(3), "2347 WH2 id 123 19.6 C 52 %") && !ui_decode_at(4),
+              "the sensor's line replaced and moved last (%s | %s | %s | %s)", ui_decode_at(0), ui_decode_at(1), ui_decode_at(2), ui_decode_at(3));
+        /* 12 lines kept (the enlarged decoder text), the oldest scroll off */
+        ui_clear_decodes();
+        for (int i = 0; i < 14; ++i) { char l[16]; snprintf(l, sizeof l, "line %d", i); ui_decode_line(l); }
+        CHECK(ui_decode_at(0) && !strcmp(ui_decode_at(0), "line 2") && ui_decode_at(11) && !strcmp(ui_decode_at(11), "line 13") && !ui_decode_at(12),
+              "12 lines kept (%s .. %s)", ui_decode_at(0) ? ui_decode_at(0) : "-", ui_decode_at(11) ? ui_decode_at(11) : "-");
         ui_clear_decodes();
         ui_decode_line("RS41 S1234567 #4321");
         ui_decode_line("-37.81234 144.96321 12345m +5.1m/s");

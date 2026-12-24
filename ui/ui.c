@@ -47,8 +47,11 @@
 #define CHIP_H    16
 #define INFO_H    16
 #define SCALE_H   16
-#define DEC_LINES 3
+#define DEC_LINES 3                          /* decoder lines under the waterfall */
 #define DEC_LH    15
+#define DEC_BIG_WF ((CONT_H - INFO_H) / 5)   /* decoder text enlarged: the waterfall keeps the top 20 % */
+#define DEC_BIG   ((CONT_H - INFO_H - DEC_BIG_WF) / DEC_LH)   /* and the text the rest: 12 lines */
+#define DEC_MAX   DEC_BIG                    /* lines kept */
 #define DEC_W     53                         /* characters per decode line (font_tiny) */
 
 const uint32_t ui_steps[UI_NSTEPS] = { 10, 100, 1000, 5000, 9000, 10000, 12500, 25000, 100000 };
@@ -70,7 +73,7 @@ static view_t s_view;
 static int    s_sel = -1;                    /* selected row of a list, or field */
 static int    s_cat[2];                      /* category shown in MENU [0] and DSP [1] */
 static int    s_band_tab, s_band_page;       /* BAND: 0 amateur, 1 broadcast, 2 memories (page) */
-static char   s_dec[DEC_LINES][56];
+static char   s_dec[DEC_MAX][56];
 static int    s_ndec;
 static bool   s_dec_dirty = true, s_full = true, s_content_dirty = true, s_spec_dirty;
 static char   s_keys[16];                    /* keypad entry */
@@ -1270,8 +1273,9 @@ static void draw_geo_panel(void)
     int x0, y0, sc = geo_scale(&x0, &y0);
     int px = x0 + (s_qr_n + 4) * sc + 8, w = (CX1 - px) / font_tiny.w, y = CONT_Y + INFO_H + 4, row = 0;
     const int rows = 11;                                /* 3 lines, wrapped, + the URI */
+    const int first = s_ndec > DEC_LINES ? s_ndec - DEC_LINES : 0;   /* the last three lines */
     for (int i = 0; i < DEC_LINES && row < rows - 1; ++i) {
-        const char *l = i < s_ndec ? s_dec[i] : "";
+        const char *l = first + i < s_ndec ? s_dec[first + i] : "";
         int len = (int)strlen(l);
         for (int k = 0; (k == 0 || k < len) && row < rows - 1; ++row) {
             int take = len - k;
@@ -1361,8 +1365,21 @@ static void draw_map(bool all)
  * Info strip (zoom and span, decoder, stereo / RDS, MAP), spectrum, frequency scale
  * with the amateur bands marked under it, waterfall, decoder lines. */
 
+/* the decoder text enlarged (a tap on it): the waterfall on the top 20 %, no spectrum and no
+ * scale, the text below; another tap puts the normal layout back */
+static bool s_dec_big;
+static bool dec_big(void) { return s_dec_big && S->decoder != DEC_OFF; }
+
+/* *y_scale is -1 when there is no scale (decoder text enlarged) */
 static int spec_heights(int *hs, int *hw, int *y_spec, int *y_scale, int *y_wf, int *y_dec)
 {
+    if (dec_big()) {
+        *hs = 0; *hw = DEC_BIG_WF;
+        *y_spec = *y_wf = CONT_Y + INFO_H;
+        *y_scale = -1;
+        *y_dec = *y_wf + *hw;
+        return CONT_H - INFO_H - DEC_BIG_WF;
+    }
     int dec = S->decoder != DEC_OFF ? DEC_LINES * DEC_LH : 0;
     int avail = CONT_H - INFO_H - SCALE_H - dec;
     *hs = avail * S->pan_percent / 100;
@@ -1409,18 +1426,23 @@ static void draw_scale(int y)
     }
 }
 
-static void draw_decodes(int y)
+static void draw_decodes(int y)                          /* the newest lines, the oldest at the top */
 {
-    for (int i = 0; i < DEC_LINES; ++i)
-        gfx_text_field(CX + 3, y + i * DEC_LH, &font_tiny, i < s_ndec ? s_dec[i] : "", DEC_W, i == s_ndec - 1 ? FG : FG, BG);
+    const int n = dec_big() ? DEC_BIG : DEC_LINES, first = s_ndec > n ? s_ndec - n : 0;
+    for (int i = 0; i < n; ++i)
+        gfx_text_field(CX + 3, y + i * DEC_LH, &font_tiny, first + i < s_ndec ? s_dec[first + i] : "", DEC_W, FG, BG);
 }
 
 /* the two other views, "MAP / AZIMUTH", each a switch, at the right; top at y */
-static void draw_view_switch(int y)
+static int view_switch_w(void)
 {
     int w = 0;
     for (int m = 0; m < MV_N; ++m) if (m != s_map_view) w += tiny_w(MV_NAME[m]) + 8;
-    w += tiny_w(" / ");
+    return w + tiny_w(" / ");
+}
+static void draw_view_switch(int y)
+{
+    int w = view_switch_w();
     int bx = CX1 - 2 - w;
     for (int m = 0; m < MV_N; ++m) {
         s_mv_w[m] = 0;
@@ -1443,6 +1465,29 @@ static bool mv_tap(int x)                                /* a tap on a view swit
     return false;
 }
 
+/* AUDIO / RF: a switch at the right of the info strip (left of MAP / AZIMUTH) to the other
+ * scope; it names the one a tap shows. Only where the scope is on screen. */
+static int s_sc_x, s_sc_w;
+static const char *scope_sw_name(void) { return ST->audio_scope ? "RF" : "AUDIO"; }
+static bool scope_sw_shown(void)
+{
+    return s_view == V_MAIN && !map_layout() && !sstv_layout() && !geo_layout() && !az_layout();
+}
+static void draw_scope_switch(int y)
+{
+    const char *t = scope_sw_name();
+    int tw = tiny_w(t) + 8, right = map_decoder() ? CX1 - 2 - view_switch_w() - 8 : CX1 - 2;
+    s_sc_x = right - tw; s_sc_w = tw;
+    gfx_fill(s_sc_x, y, tw, INFO_H - 1, ACC_BG);
+    gfx_text(s_sc_x + 4, y, &font_tiny, t, ACC, ACC_BG);
+}
+static bool scope_sw_tap(int x)
+{
+    if (!s_sc_w || !scope_sw_shown() || x < s_sc_x - 3 || x >= s_sc_x + s_sc_w + 3) return false;
+    S->scope_flip ^= 1; s_content_dirty = true; s_haptic = true;
+    return true;
+}
+
 static void draw_info(void)
 {
     char b[96];
@@ -1454,7 +1499,8 @@ static void draw_info(void)
     if (ST->audio_scope) snprintf(z, sizeof z, "audio %.1f kHz", span / 1000.0f);
     else snprintf(z, sizeof z, "x%d %.0f kHz", S->zoom, span / 1000.0f);
     bool md = map_decoder();
-    snprintf(b, sizeof b, "%s|%s|%d|%.8s|%d%d", z, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "", md, s_map_view);
+    bool ss = scope_sw_shown();
+    snprintf(b, sizeof b, "%s|%s|%d|%.8s|%d%d%d", z, dec, S->mode == DM_WFM && ST->stereo, S->mode == DM_WFM ? ST->rds_ps : "", md, s_map_view, ss);
     if (!changed(E_INFO, b)) return;
     gfx_fill(CX, CONT_Y, CW, INFO_H, BG);
     gfx_text(CX + 4, CONT_Y + 1, &font_tiny, z, FG, BG);
@@ -1463,6 +1509,8 @@ static void draw_info(void)
     if (S->mode == DM_WFM && ST->stereo) { gfx_text(x, CONT_Y + 1, &font_tiny, "STEREO", ACC, BG); x += tiny_w("STEREO") + 10; }
     if (S->mode == DM_WFM && ST->rds_ps[0]) gfx_text(x, CONT_Y + 1, &font_tiny, ST->rds_ps, AMBER, BG);
     if (md) draw_view_switch(CONT_Y + 1);                /* the map / scope switch */
+    s_sc_w = 0;
+    if (ss) draw_scope_switch(CONT_Y + 1);
 }
 
 static void draw_main_content(bool all)
@@ -1483,14 +1531,14 @@ static void draw_main_content(bool all)
     if (all) {
         gfx_fill(CX, CONT_Y, CW, CONT_H, BG);
         s_cache[E_INFO][0] = 0;
-        draw_scale(ysc);
+        if (ysc >= 0) draw_scale(ysc);
         s_dec_dirty = true;
         s_spec_dirty = true;
     }
     /* the scale follows tuning and zoom (centre and Hz per column), not only full redraws */
     static uint32_t sc_centre; static float sc_hpc;
     static bool sc_audio;
-    if (!all && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc || ST->audio_scope != sc_audio) && !sstv_layout() && !gl && !ml) draw_scale(ysc);
+    if (!all && ysc >= 0 && (ST->centre_hz != sc_centre || ST->hz_per_col != sc_hpc || ST->audio_scope != sc_audio) && !sstv_layout() && !gl && !ml) draw_scale(ysc);
     sc_centre = ST->centre_hz; sc_hpc = ST->hz_per_col; sc_audio = ST->audio_scope;
     draw_info();
     if (ml) {                                         /* the spot map instead of panorama + lines */
@@ -1970,10 +2018,11 @@ bool ui_in_menu(void) { return s_view != V_MAIN; }
 
 void ui_decode_line(const char *line)
 {
-    if (s_ndec == DEC_LINES) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_LINES - 1)); s_ndec--; }
+    if (s_ndec == DEC_MAX) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_MAX - 1)); s_ndec--; }
     snprintf(s_dec[s_ndec++], sizeof s_dec[0], "%s", line);
     s_dec_dirty = true;
 }
+bool ui_decoder_enlarged(void) { return dec_big(); }
 const char *ui_decode_at(int i) { return i >= 0 && i < s_ndec ? s_dec[i] : NULL; }
 void ui_decode_line_replace(const char *key, const char *line)
 {
@@ -1993,7 +2042,7 @@ void ui_decode_text(const char *t)
         char *l = s_dec[s_ndec - 1];
         size_t n = strlen(l);
         if (*t == '\n' || n >= W) {
-            if (s_ndec == DEC_LINES) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_LINES - 1)); s_ndec--; }
+            if (s_ndec == DEC_MAX) { memmove(s_dec[0], s_dec[1], sizeof s_dec[0] * (DEC_MAX - 1)); s_ndec--; }
             s_dec[s_ndec++][0] = 0;
             if (*t == '\n') continue;
             l = s_dec[s_ndec - 1]; n = 0;
@@ -2105,6 +2154,7 @@ static ui_action_t tap(int x, int y)
     if (y < CONT_Y) return tap_chip(x);
     switch (s_view) {
     case V_MAIN: {
+        if (y < CONT_Y + INFO_H && scope_sw_tap(x)) return a;               /* AUDIO / RF */
         if (map_decoder() && y < CONT_Y + INFO_H && mv_tap(x)) return a;   /* SCOPE / MAP / AZIMUTH */
         if (sstv_layout()) {                           /* picture: full size */
             if (x < SSTV_PX) { s_view = V_SSTV; s_img_full_dirty = true; }
@@ -2116,7 +2166,7 @@ static ui_action_t tap(int x, int y)
         }
         int hs, hw, ys, ysc, yw, yd;
         int dec = spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd);
-        if (dec && y >= yd) { a.kind = UIA_CLEAR_DECODES; ui_clear_decodes(); }
+        if (dec && y >= yd) { s_dec_big = !dec_big(); s_content_dirty = true; s_haptic = true; }   /* enlarge / back */
         else if (y >= ys && y < yd && ST->hz_per_col > 0 && !ST->audio_scope) {   /* tune to the tapped spot, nearest kHz */
             double f = ST->centre_hz + (x - CX - SPEC_W / 2) * (double)ST->hz_per_col;
             if (f > 50000) S->freq_hz = (uint32_t)(f / 1000.0 + 0.5) * 1000u;
@@ -2191,6 +2241,13 @@ static ui_action_t long_press(int x, int y)
     if (s_view == V_MAIN && map_layout() && y >= MAP_Y && y < MAP_Y + MAP_H) {   /* map -> audio scope */
         set_map_view(MV_SCOPE); s_content_dirty = true; s_haptic = true;
         return a;
+    }
+    if (s_view == V_MAIN && x >= CX && x < CX1 && !sstv_layout() && !geo_layout() && !map_layout() && !az_layout()) {
+        int hs, hw, ys, ysc, yw, yd;
+        if (spec_heights(&hs, &hw, &ys, &ysc, &yw, &yd) && y >= yd) {          /* decoder text held: clear it */
+            ui_clear_decodes(); s_haptic = true; a.kind = UIA_CLEAR_DECODES;
+            return a;
+        }
     }
     if (map_decoder() && in_spectrum(x, y)) {                                  /* audio scope -> map */
         set_map_view(MV_MAP); s_content_dirty = true; s_haptic = true;

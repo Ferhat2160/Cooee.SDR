@@ -402,7 +402,11 @@ static void siq_set_shifts(void)
 static float s_spec_off_hz;                     /* spectrum centre - LO (set by retune) */
 /* FT8/FT4/WSPR: the scope and waterfall show the receiver's audio, 0-3 kHz (WSJT-X wide
  * graph); a long press there shows the spot map instead (ui.c) */
-static bool audio_scope(void) { return s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4 || s_set.decoder == DEC_WSPR; }
+static bool audio_scope(void)
+{
+    bool dflt = s_set.decoder == DEC_FT8 || s_set.decoder == DEC_FT4 || s_set.decoder == DEC_WSPR;
+    return dflt != (s_set.scope_flip != 0);                /* the AUDIO / RF button swaps them */
+}
 
 /* IF gain only (RF AGC): same LO, so msi001_tune() writes just reg1; decoders and the
  * channel shift are left alone. The squelch threshold follows the gain (apply_audio). */
@@ -466,6 +470,7 @@ static void retune(void)
     if (s_st.audio_scope) {                          /* audio: 0 Hz at column 0, the passband shaded, no marker */
         float ahpc = SPEC_AUD_SPAN_HZ / SPEC_COLS, f0 = fabsf(a), f1 = fabsf(b);
         if (f0 > f1) { float t = f0; f0 = f1; f1 = t; }
+        if (a < 0 && b > 0) { f0 = (float)lo_e; f1 = (float)hi_e; }   /* AM, FM, SAM: the audio is lo..hi */
         s_spec.marker_x = -1;
         s_spec.band_x0 = (int)lroundf(f0 / ahpc);
         s_spec.band_x1 = (int)lroundf(f1 / ahpc);
@@ -1497,7 +1502,8 @@ static void apply_settings(void)
         if (rf_agc_on()) rf_agc_init(&s_rfagc, s_hw_valid && s_hw.rf_gain < RF_GAIN_AGC ? s_hw.rf_gain : 40);
     }
     if (s_hw_valid && CH(decoder)) decoder_preset(s_set.decoder);
-    bool tune_needed = CH(decoder) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
+    if (s_hw_valid && CH(decoder)) s_set.scope_flip = 0;   /* a new decoder starts on its own scope */
+    bool tune_needed = CH(decoder) || CH(scope_flip) || CH(freq_hz) || CH(rf_gain) || CH(lna_gr) || CH(mix_gr) || CH(fcorr_hz) || CH(zoom) || CH(mode) || CH(bw_lo) || CH(bw_hi);
     if (CH(mode) || CH(bw_lo) || CH(bw_hi) || CH(sam_sb)) {
         set_demod(s_set.mode, s_set.bw_lo[s_set.mode], s_set.bw_hi[s_set.mode]);
         if (s_hw_valid && (CH(mode) || CH(sam_sb)))

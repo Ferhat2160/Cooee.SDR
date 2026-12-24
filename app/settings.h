@@ -128,6 +128,10 @@ typedef struct {
      * would read as +-10 kHz, so settings_load puts the default back where ism_bw_ok is 0. */
     uint8_t  ism_bw;
     uint8_t  ism_bw_ok;
+    /* the AUDIO / RF button: 1 shows the other scope than the decoder's own (audio with
+     * FT8/FT4/WSPR, RF otherwise: the audio scope in any mode). Choosing a decoder sets it
+     * back to 0; zero in older records is right. */
+    uint8_t  scope_flip;
 } settings_t;
 #define TC_K_MIN  2867             /* |k|: 0.7 .. 1.4 */
 #define TC_K_MAX  5734

@@ -90,6 +90,7 @@ void ui_spectrum_updated(void);                         /* new spectrum row push
 void ui_decode_line(const char *line);
 /* the same, but first removes a line that contains key (one line per sender, the latest last) */
 void ui_decode_line_replace(const char *key, const char *line);
+bool ui_decoder_enlarged(void);                         /* the decoder text enlarged (a tap on it) */
 const char *ui_decode_at(int i);                       /* decoder line i (0 = oldest), NULL past the last */
 void ui_decode_text(const char *text);                  /* CW/RTTY: append to the last line, wrap, \n = new line */
 void ui_clear_decodes(void);

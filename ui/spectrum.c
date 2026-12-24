@@ -106,6 +106,7 @@ void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
 {
     SPEC_RAM static trace_ctx t;
     t.s = s; t.h = h_spec;
+    if (h_spec > 0) {                                         /* no spectrum when the decoder text is enlarged */
     for (int i = 0; i < SPEC_W; ++i) t.top[i] = (uint8_t)(level(s, s->avg_db[i]) * (h_spec - 1) / 255);
     for (int i = 0; i < SPEC_W; ++i) {
         int a = t.top[i], b = i ? t.top[i - 1] : a;
@@ -114,6 +115,7 @@ void spec_draw_at(spec_t *s, int x, int y, int h_spec, int y_wf, int h_wf)
         t.lo[i] = (uint8_t)lo; t.hi[i] = (uint8_t)hi;
     }
     gfx_rows(x, y, SPEC_W, h_spec, row_trace, &t);
+    }
     SPEC_RAM static wf_ctx w; static int pal_ready;     /* pal_ready (zeroed .bss): w.pal is filled before first use */
     w.s = s;
     if (!pal_ready || s_pal_id != s->pal_id) {
