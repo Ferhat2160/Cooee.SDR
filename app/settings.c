@@ -99,7 +99,7 @@ void settings_am_recall(settings_t *s, int lo, int hi)
 
 void settings_sanitize(settings_t *s)
 {
-    CLAMP(s->freq_hz, 10000u, 2000000000u);
+    CLAMP(s->freq_hz, 1000u, 2000000000u);
     if (s->anf_mode > 2) s->anf_mode = 0;
     if (s->touch_filter > 3) s->touch_filter = 1;
     if (s->man_gain < -60 || s->man_gain > 60) s->man_gain = 20;
@@ -158,7 +158,7 @@ void settings_sanitize(settings_t *s)
         c->used &= 1;
         if (!c->used) { memset(c, 0, sizeof *c); continue; }
         if (c->mode >= DM_COUNT) c->mode = DM_AM;
-        CLAMP(c->freq_hz, 10000u, 2000000000u);
+        CLAMP(c->freq_hz, 1000u, 2000000000u);
     }
 }
 
