@@ -381,7 +381,13 @@ static void apply_audio(void)
 }
 
 /* MESH: LO on the channel centre (LoRa is wider than the I/Q; keep it symmetric) */
-static uint32_t if_shift(void) { return s_set.mode == DM_WFM || s_set.decoder == DEC_MESH ? WFM_SHIFT_HZ : IF_SHIFT_HZ; }
+static uint32_t if_shift(void)
+{
+    if (s_set.mode == DM_WFM || s_set.decoder == DEC_MESH || s_set.freq_hz <= IF_SHIFT_HZ)
+        return WFM_SHIFT_HZ;
+    return IF_SHIFT_HZ;
+}
+
 
 /* where the taps' channels sit in the I/Q (dial, or AIS A/B either side of it) */
 static void siq_set_shifts(void)
